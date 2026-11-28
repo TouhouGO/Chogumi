@@ -152,7 +152,7 @@ class AuthRepositoryTest {
         val handler = Handler()
         val (repo, tokenStore) = buildRepo(handler)
         val url = repo.buildAuthorizeUrl()
-        assertTrue(url.startsWith("https://bgm.tv/oauth/authorize?client_id=cid&response_type=code"))
+        assertTrue(url.startsWith("https://next.bgm.tv/oauth/authorize?client_id=cid&response_type=code"))
         assertTrue(url.contains("redirect_uri=chogumi%3A%2F%2Foauth%2Fcallback"))
         val parsedUrl = Url(url)
         assertEquals(expectedScope, parsedUrl.parameters["scope"])
@@ -378,7 +378,7 @@ class AuthRepositoryTest {
             "/signup/captcha" -> respond(byteArrayOf(0x47), HttpStatusCode.OK)
             "/FollowTheRabbit" ->
                 if ((request.body as FormDataContent).formData["captcha_challenge_field"] == "abcd") {
-                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.SetCookie, "chii_auth=AUTH; path=/"))
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.SetCookie, "chii_auth=AUTH; Domain=.bgm.tv; Path=/; Secure"))
                 } else {
                     respond("""<div class="message"><p class="text">验证码错误</p></div>""", HttpStatusCode.OK)
                 }
@@ -396,6 +396,8 @@ class AuthRepositoryTest {
         assertTrue(repo.loginWithPassword(attempt, "a@b.c", "pw", "abcd"), "登录应当成功")
 
         val authorizeRequest = webRequests.single { it.url.encodedPath == "/oauth/authorize" }
+        assertEquals("next.bgm.tv", authorizeRequest.url.host)
+        assertEquals("chii_auth=AUTH", authorizeRequest.headers[HttpHeaders.Cookie])
         assertEquals(expectedScope, authorizeRequest.url.parameters["scope"])
         assertTrue(authorizeRequest.url.parameters["state"]!!.isNotBlank())
         assertTrue(repo.isLoggedIn.value)

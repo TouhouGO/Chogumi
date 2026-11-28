@@ -26,8 +26,8 @@ class AuthApiTest {
     )
 
     private val tokenJson =
-        """{"access_token":"at123","expires_in":604800,"token_type":"Bearer",
-            "scope":null,"refresh_token":"rt456","user_id":"42"}"""
+        """{"access_token":"at123","expires_in":1209600,"token_type":"Bearer",
+            "scope":"read:user write:user","refresh_token":"rt456","user_id":"42"}"""
 
     private fun makeApi(status: HttpStatusCode, content: String): Pair<AuthApi, MockEngine> {
         val engine = MockEngine {
@@ -47,10 +47,11 @@ class AuthApiTest {
         val result = api.exchangeCode("the_code")
         assertEquals("at123", result.accessToken)
         assertEquals("rt456", result.refreshToken)
-        assertEquals(604800, result.expiresIn)
+        assertEquals(1209600, result.expiresIn)
+        assertEquals("read:user write:user", result.scope)
         assertEquals("42", result.userId)
         val request = engine.requestHistory.single()
-        assertEquals("bgm.tv", request.url.host)
+        assertEquals("next.bgm.tv", request.url.host)
         assertEquals("/oauth/access_token", request.url.encodedPath)
     }
 
@@ -59,7 +60,7 @@ class AuthApiTest {
         val (api, _) = makeApi(HttpStatusCode.OK, tokenJson)
         val raw = api.authorizeUrl("st-1")
         val url = io.ktor.http.Url(raw)
-        assertEquals("bgm.tv", url.host)
+        assertEquals("next.bgm.tv", url.host)
         assertEquals("/oauth/authorize", url.encodedPath)
         assertEquals("bgmtest", url.parameters["client_id"])
         assertEquals("code", url.parameters["response_type"])
@@ -78,6 +79,7 @@ class AuthApiTest {
         val (api, engine) = makeApi(HttpStatusCode.OK, tokenJson)
         api.refresh("old_rt")
         val request = engine.requestHistory.single()
+        assertEquals("bgm.tv", request.url.host)
         assertEquals("/oauth/access_token", request.url.encodedPath)
         val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
         assertEquals("refresh_token", body["grant_type"]?.jsonPrimitive?.content)

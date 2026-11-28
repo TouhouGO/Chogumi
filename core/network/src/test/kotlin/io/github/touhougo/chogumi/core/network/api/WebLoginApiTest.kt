@@ -50,12 +50,13 @@ class WebLoginApiTest {
         return """
             <form action="/subject_search" method="get"><input type="hidden" name="cat" value="all"></form>
             <form id='authForm'$actionAttr method='post' name='auth'>
-            <input type='hidden' name='formhash' value='f0f0'>
-            <input type='hidden' name='redirect_uri' value=''>
+            <input type='hidden' name='csrf_token' value='form-nonce'>
+            <input type='hidden' name='redirect_uri' value='${config.redirectUri}'>
             <input type='hidden' name='client_id' value='cid'>
+            <input type='hidden' name='state' value='s'>
             <input type='hidden' name='scope' value='$scope'>
             <input type='text' name='note' value='不提交'>
-            <input class='inputBtn' type='submit' name='submit' value='授权'>
+            <button type='submit'>授权</button>
             </form>
         """.trimIndent()
     }
@@ -93,7 +94,7 @@ class WebLoginApiTest {
                         HttpStatusCode.Found,
                         headersOf(
                             HttpHeaders.Location to listOf("/"),
-                            HttpHeaders.SetCookie to listOf("chii_auth=AUTH; path=/", "chii_sec=deleted; path=/", "chii_sid=delete; path=/"),
+                            HttpHeaders.SetCookie to listOf("chii_auth=AUTH; Domain=.bgm.tv; Path=/; Secure", "chii_sec=deleted; path=/", "chii_sid=delete; path=/"),
                         ),
                     )
                 }
@@ -127,14 +128,14 @@ class WebLoginApiTest {
         assertEquals("chii_auth=AUTH", submitted.headers[HttpHeaders.Cookie])
         assertEquals(
             mapOf(
-                "formhash" to listOf("f0f0"),
-                "redirect_uri" to listOf(""),
+                "csrf_token" to listOf("form-nonce"),
+                "redirect_uri" to listOf(config.redirectUri),
                 "client_id" to listOf("cid"),
+                "state" to listOf("s"),
                 "scope" to listOf(expectedScope),
-                "submit" to listOf("授权"),
             ),
             submitted.form().entries().associate { (name, values) -> name to values },
-            "只交隐藏字段与授权按钮",
+            "只交授权表单的隐藏字段，无名按钮和搜索表单不提交",
         )
     }
 
@@ -146,6 +147,37 @@ class WebLoginApiTest {
 
         assertEquals("CODE", api.authorize(attempt, authorizeUrl))
         assertEquals(HttpMethod.Get, requests.last().method)
+    }
+
+    @Test
+    fun `新站授权只带域允许的登录Cookie_临时Cookie不回写旧站`() = runTest {
+        for ((attributes, shared) in listOf("Domain=.bgm.tv; Path=/" to true, "Path=/" to false, "Domain=bgm.tv; Path=/settings" to false)) {
+            requests.clear()
+            val api = api { request ->
+                when (request.url.encodedPath) {
+                    "/login" -> respond(loginPage, HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "web_only=legacy; Path=/"))
+                    "/FollowTheRabbit" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.SetCookie, "chii_auth=session%2Bvalue; Secure; $attributes"))
+                    "/oauth/authorize" -> if (request.method == HttpMethod.Get) {
+                        respond(authorizePage(expectedScope), HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "csrf-secret=nonce%3Asignature; Secure; HttpOnly"))
+                    } else {
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "${config.redirectUri}?code=CODE&state=s"))
+                    }
+                    else -> error("不应请求其他端点")
+                }
+            }
+            val attempt = api.start()
+            api.signIn(attempt, "a@b.c", "pw", "abcd")
+            val webCookie = attempt.session.cookie
+            assertEquals("CODE", api.authorize(attempt, authorizeUrl))
+            assertEquals(listOf("bgm.tv", "bgm.tv", "next.bgm.tv", "next.bgm.tv"), requests.map { it.url.host })
+            val carried = if (shared) listOf("chii_auth=session%2Bvalue") else emptyList()
+            val (page, submit) = requests.takeLast(2)
+            assertEquals(carried, page.headers[HttpHeaders.Cookie]?.split("; ").orEmpty())
+            assertEquals(carried + "csrf-secret=nonce%3Asignature", submit.headers[HttpHeaders.Cookie]?.split("; ").orEmpty())
+            assertEquals("form-nonce", submit.form()["csrf_token"])
+            assertEquals(expectedScope, submit.form()["scope"])
+            assertEquals(webCookie, attempt.session.cookie)
+        }
     }
 
     @Test
@@ -235,6 +267,6 @@ class WebLoginApiTest {
         val e = assertFailsWith<FailureException> { api.authorize(attempt, authorizeUrl) }
 
         assertEquals(Failure.BadResponse, e.failure)
-        assertEquals(listOf("bgm.tv", "bgm.tv"), requests.map { it.url.host })
+        assertEquals(listOf("bgm.tv", "next.bgm.tv"), requests.map { it.url.host })
     }
 }
