@@ -131,6 +131,23 @@ class LoginDirectRouteNoticeTest {
         assertTrue(notice?.retry != null, "旧图还在框里时要带重试")
     }
 
+    @Test
+    fun `离屏时验证码加载失败_进入登录页自动重取并提示试试直连`() = runBlocking {
+        val attempts = AtomicInteger()
+        val repository = repository(loginPage = {
+            attempts.incrementAndGet()
+            throw IOException("connection reset")
+        })
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable) }
+        awaitUntil("离屏首次取验证码已失败") { viewModel.uiState.value.captcha is Load.Failed }
+        val before = attempts.get()
+        assertNull(viewModel.failures.current.value, "离屏失败不攒提示")
+
+        withContext(main.dispatcher) { viewModel.enterPage() }
+        awaitUntil("进页后重取验证码并提示试试直连") { attempts.get() > before && viewModel.failures.current.value != null }
+        assertEquals(TryDirectRoute, viewModel.failures.current.value?.action)
+    }
+
     private companion object {
         const val LOGIN_PAGE = """<form id="loginForm" method="post" action="/FollowTheRabbit"><input type="hidden" name="formhash" value="f0f0" /></form>"""
     }

@@ -40,7 +40,7 @@ class PrivacyApiTest {
     }
 
     @Test
-    fun `403 缺少令牌权限是授权缺少权限_不当成账号注册未满 60 天`() = runTest {
+    fun `403 缺少令牌权限是授权缺少权限_不当成账号设置限制`() = runTest {
         val missingScope = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to write:user","statusCode":403}"""
         assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), patchFailure(HttpStatusCode.Forbidden, missingScope))
     }

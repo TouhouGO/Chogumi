@@ -256,7 +256,7 @@ class NsfwPreferenceRepositoryTest {
         val result = h.repository.setShowNsfw(true)
 
         assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), assertIs<Outcome.Failed>(result).failure)
-        assertTrue(h.repository.cached()!!.canSetNsfwSubject, "令牌缺少权限不是账号未满 60 天，不能把账号记成不可改")
+        assertTrue(h.repository.cached()!!.canSetNsfwSubject, "令牌缺少权限不是账号受限，不能把账号记成不可改")
         assertFalse(h.repository.showNsfw())
     }
 

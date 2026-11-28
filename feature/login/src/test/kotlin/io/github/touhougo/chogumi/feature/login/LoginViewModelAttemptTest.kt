@@ -57,6 +57,10 @@ class LoginViewModelAttemptTest {
     /** 非 null 时 `/v0/me` 停到放行为止，让第一次提交确定地还在途。 */
     private var meGate: CompletableDeferred<Unit>? = null
 
+    /** 非 null 时网页表单提交停到放行为止，模拟密码登录在途。 */
+    private var signInGate: CompletableDeferred<Unit>? = null
+    private val signInRequests = AtomicInteger()
+
     private var meStatus = HttpStatusCode.OK
 
     private val repository = testAuthRepository(
@@ -81,6 +85,11 @@ class LoginViewModelAttemptTest {
                     respond(LOGIN_PAGE, HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "chii_sid=s1; path=/"))
                 }
                 "/signup/captcha" -> respond(byteArrayOf(0x47, 0x49, 0x46, 0x38), HttpStatusCode.OK)
+                "/FollowTheRabbit" -> {
+                    signInRequests.incrementAndGet()
+                    signInGate?.await()
+                    respond("""<div class="message"><p class="text">验证码错误</p></div>""", HttpStatusCode.OK)
+                }
                 else -> error("不该打开网页：${request.url}")
             }
         },
@@ -207,6 +216,40 @@ class LoginViewModelAttemptTest {
             assertEquals("", viewModel.uiState.value.manualToken)
         }
         assertEquals(0, meRequests.get(), "空令牌不提交")
+    }
+
+    @Test
+    fun `密码登录在途离开页面后失败_仍换掉已消耗的登录尝试与验证码`() = runBlocking {
+        val gate = CompletableDeferred<Unit>().also { signInGate = it }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute).also { it.enterPage() } }
+        awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
+        withContext(main.dispatcher) {
+            viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "wrong"))
+            viewModel.onPasswordLogin()
+        }
+        awaitUntil("密码登录已提交到服务端") { signInRequests.get() == 1 }
+
+        withContext(main.dispatcher) { viewModel.leavePage(PageExit.ABANDON) }
+        gate.complete(Unit)
+
+        awaitUntil("离屏失败后重取新的登录尝试与验证码") { loginPages.get() == 2 && viewModel.uiState.value.captcha is Load.Ready }
+        assertEquals("", viewModel.uiState.value.form.captcha, "已消耗的验证码输入应清空")
+    }
+
+    @Test
+    fun `提交在途时点浏览器授权_不打断当前提交也不打开浏览器`() = runBlocking {
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        val gate = CompletableDeferred<Unit>().also { meGate = it }
+        val opened = mutableListOf<String>()
+        withContext(main.dispatcher) {
+            viewModel.onManualTokenChange("token")
+            viewModel.onManualTokenSubmit()
+            viewModel.onBrowserLogin { opened += it }
+        }
+        awaitUntil("令牌提交到达服务端") { meRequests.get() == 1 }
+        gate.complete(Unit)
+        awaitUntil("令牌登录成功") { repository.isLoggedIn.value }
+        assertEquals(emptyList(), opened, "提交在途时不发起浏览器授权")
     }
 
     private companion object {

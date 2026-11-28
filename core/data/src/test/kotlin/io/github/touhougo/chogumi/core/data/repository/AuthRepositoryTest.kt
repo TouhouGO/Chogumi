@@ -327,13 +327,74 @@ class AuthRepositoryTest {
             File(directory, "tokens.preferences_pb")
         }
         @Volatile var failWrites = false
+        var beforeWrite: (suspend () -> Unit)? = null
 
         override val data: Flow<Preferences> = real.data
 
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+            beforeWrite?.invoke()
             if (failWrites) throw IOException("磁盘满")
             return real.updateData(transform)
         }
+    }
+
+    @Test
+    fun `上一次登录收尾清理期间新发起的浏览器授权不被清掉`() = runTest {
+        val handler = Handler().apply { meGate = CompletableDeferred() }
+        lateinit var dataStore: ControllableDataStore
+        val (repo, tokenStore) = buildRepo(handler) { scope ->
+            dataStore = ControllableDataStore(scope)
+            TokenStore(dataStore)
+        }
+        repo.ensureInitialized()
+        val login = launch { repo.loginWithToken("half") }
+        handler.meEntered.await()
+
+        val clearEntered = CompletableDeferred<Unit>()
+        val clearRelease = CompletableDeferred<Unit>()
+        val clearCalls = AtomicInteger()
+        dataStore.beforeWrite = {
+            if (clearCalls.incrementAndGet() == 1) {
+                clearEntered.complete(Unit)
+                clearRelease.await()
+            }
+        }
+        login.cancel()
+        clearEntered.await()
+        assertTrue(repo.loginProcessing.value, "清理尚未完成时仍在处理中")
+
+        val freshUrl = async { repo.buildAuthorizeUrl() }
+        clearRelease.complete(Unit)
+        login.join()
+        val state = requireNotNull(Url(freshUrl.await()).parameters["state"])
+
+        assertFalse(repo.loginProcessing.value)
+        handler.meGate = null
+        assertTrue(repo.onCallback(code = "the_code", state = state), "收尾清理之后保留新发起的浏览器授权")
+        assertEquals("at", tokenStore.accessToken())
+    }
+
+    @Test
+    fun `从未发起授权或已消费授权后收到回调均按无待处理安静忽略`() = runTest {
+        val handler = Handler()
+        val (repo, _) = buildRepo(handler)
+
+        assertFalse(repo.onCallback(code = "forged", state = "forged"))
+        assertNull(repo.loginError.value?.reason, "冷启动无待处理授权时回调安静忽略")
+        repo.onCallbackError(error = "access_denied", state = "forged")
+        assertNull(repo.loginError.value?.reason, "冷启动无待处理授权时错误回调安静忽略")
+
+        val state = requireNotNull(Url(repo.buildAuthorizeUrl()).parameters["state"])
+        repo.onCallbackError(error = "access_denied", state = state)
+        val denied = requireNotNull(repo.loginError.value)
+        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), denied.reason)
+        assertTrue(repo.claimLoginError(denied))
+
+        assertFalse(repo.onCallback(code = "forged", state = "forged"))
+        assertNull(repo.loginError.value?.reason, "state 已消费后伪造回调按无待处理授权安静忽略")
+        repo.onCallbackError(error = "access_denied", state = "")
+        assertNull(repo.loginError.value?.reason, "state 已消费后缺少 state 的错误回调安静忽略")
+        assertEquals(0, handler.tokenRequests.get())
     }
 
     @Test

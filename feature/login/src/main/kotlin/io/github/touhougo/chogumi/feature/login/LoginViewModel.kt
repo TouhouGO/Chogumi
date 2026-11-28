@@ -79,13 +79,22 @@ class LoginViewModel(
             .launchIn(viewModelScope)
     }
 
-    internal fun enterPage() { attachedPages++ }
+    internal fun enterPage() {
+        if (attachedPages++ == 0 && !authRepository.isLoggedIn.value && !submitting && currentState.captcha is Load.Failed) {
+            loadCaptcha(attempt = null)
+        }
+    }
 
-    internal fun leavePage(abandon: Boolean) {
+    internal fun leavePage(exit: PageExit) {
         attachedPages--
-        if (attachedPages == 0 && abandon) {
-            resetNotices()
-            authRepository.abandonLogin()
+        if (attachedPages > 0) return
+        when (exit) {
+            PageExit.RETAIN -> Unit
+            PageExit.COVER -> { resetNotices() }
+            PageExit.ABANDON -> {
+                resetNotices()
+                authRepository.abandonLogin()
+            }
         }
     }
 
@@ -152,16 +161,21 @@ class LoginViewModel(
         val form = currentState.form
         val attempt = currentState.captcha.valueOrNull()?.attempt
         if (!form.complete || attempt == null || submitting) return
-        val owner = resetNotices()
+        resetNotices()
         loginJob = viewModelScope.launch {
-            // 结果经 isLoggedIn / loginError 回流到 UI。没登录上时网站要的是新的一次登录、新的验证码。
-            if (!authRepository.loginWithPassword(attempt, form.email.trim(), form.password, form.captcha.trim()) && owner == noticeRound) {
+            // 结果经 isLoggedIn / loginError 回流到 UI。没登录上时网站要的是新的一次登录、新的验证码；
+            // 提交出去的 attempt 已经消耗，即使等待期间离开了页面也要换掉它。
+            if (!authRepository.loginWithPassword(attempt, form.email.trim(), form.password, form.captcha.trim()) &&
+                !authRepository.isLoggedIn.value &&
+                currentState.captcha.valueOrNull()?.attempt === attempt
+            ) {
                 loadCaptcha(attempt = null)
             }
         }
     }
 
     fun onBrowserLogin(onReady: (url: String) -> Unit) {
+        if (submitting) return
         val owner = resetNotices()
         viewModelScope.launch {
             val result = storageOutcomeOf { authRepository.buildAuthorizeUrl() }
@@ -200,6 +214,9 @@ class LoginViewModel(
 }
 
 private const val CAPTCHA_SECTION = "captcha"
+
+/** 登录页离开组合时的归宿：配置重建原样保留；被设置页暂时盖住只清提示；真正离开则一并放弃在途授权。 */
+internal enum class PageExit { RETAIN, COVER, ABANDON }
 
 /** 提示条上的「试试直连」：点了去设置的「网络」页（[LoginScreen] 认出它）。 */
 internal val TryDirectRoute = NoticeAction(R.string.login_try_direct)

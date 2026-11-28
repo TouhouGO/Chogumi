@@ -165,17 +165,35 @@ internal fun LoginScreen(
 
     val activity = loginViewModelOwner()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val exitTracker = remember(viewModel, activity) { ChildCoverTracker() }
+    val openNetwork = {
+        exitTracker.coveredBySettings = true
+        onNetworkClick()
+    }
+    val openSettings = {
+        exitTracker.coveredBySettings = true
+        onSettingsClick()
+    }
     DisposableEffect(viewModel, activity) {
+        exitTracker.coveredBySettings = false
         viewModel.enterPage()
         onDispose {
             val leaving = !activity.isChangingConfigurations && (activity.isFinishing || activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-            viewModel.leavePage(abandon = leaving)
+            val exit = when {
+                !leaving -> PageExit.RETAIN
+                !activity.isFinishing && exitTracker.coveredBySettings -> PageExit.COVER
+                else -> PageExit.ABANDON
+            }
+            viewModel.leavePage(exit)
         }
     }
     LaunchedEffect(viewModel, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.deliverLoginFailures() }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            exitTracker.coveredBySettings = false
+            viewModel.deliverLoginFailures()
+        }
     }
-    FailureNoticeEffect(viewModel.failures, snackbarHostState, onAction = { if (it === TryDirectRoute) onNetworkClick() })
+    FailureNoticeEffect(viewModel.failures, snackbarHostState, onAction = { if (it === TryDirectRoute) openNetwork() })
 
     LoginContent(
         processing = uiState.processing,
@@ -187,8 +205,8 @@ internal fun LoginScreen(
         onBrowserLogin = { dialog = LoginDialog.BROWSER },
         onManualToken = { dialog = LoginDialog.MANUAL_TOKEN },
         onBack = onBack,
-        onNetworkClick = onNetworkClick,
-        onSettingsClick = onSettingsClick,
+        onNetworkClick = openNetwork,
+        onSettingsClick = openSettings,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
     )
@@ -217,6 +235,8 @@ internal fun LoginScreen(
 
 /** 登录页上开着的对话框：同一时刻最多一个。 */
 private enum class LoginDialog { NONE, BROWSER, MANUAL_TOKEN }
+
+private class ChildCoverTracker { var coveredBySettings = false }
 
 /** [LoginScreen] 的画面本身，不碰 ViewModel：截图用例直接画它。[captcha] 是验证码图（GIF）的字节。 */
 @Composable
