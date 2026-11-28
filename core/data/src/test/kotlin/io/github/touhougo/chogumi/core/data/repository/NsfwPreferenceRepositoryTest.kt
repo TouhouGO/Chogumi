@@ -229,7 +229,7 @@ class NsfwPreferenceRepositoryTest {
 
         val result = h.repository.setShowNsfw(true)
 
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), assertIs<Outcome.Failed>(result).failure)
+        assertEquals(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED), assertIs<Outcome.Failed>(result).failure)
         // 服务端是权威：记下"不可改"，UI 据此切禁用态
         assertFalse(h.repository.cached()!!.canSetNsfwSubject)
         assertFalse(h.repository.showNsfw(), "被拒后开关不得停在用户拨到的位置")

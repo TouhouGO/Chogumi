@@ -87,8 +87,8 @@ fun oauthCallbackFailure(error: String?): Failure = when (val oauth = OAuthError
 
 /** 业务规则拒绝的具体原因。 */
 enum class RejectReason {
-    /** bgm.tv 账号注册满 60 天才能开启 NSFW。 */
-    NSFW_ACCOUNT_TOO_NEW,
+    /** 服务端明确拒绝当前账号修改 NSFW 偏好，未说明具体的资格限制。 */
+    NSFW_SETTING_NOT_ALLOWED,
 
     /** bgm.tv 的隐私设置接口暂时不可用（PATCH /p1/privacy 恒 500），只能去网页端改。 */
     PRIVACY_SETTING_UNAVAILABLE,

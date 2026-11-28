@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -99,7 +100,11 @@ class LoginViewModelAttemptTest {
     fun `登上后丢掉这次登录与填过的字_登出后备好新的一次`() = runBlocking {
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
         awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
-        withContext(main.dispatcher) { viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "abcd")) }
+        withContext(main.dispatcher) {
+            viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "abcd"))
+            viewModel.onManualTokenSubmit()
+        }
+        assertEquals(NoticeText.Resource(R.string.login_token_required), viewModel.failures.current.value?.text)
 
         assertTrue(repository.loginWithToken("token"), "令牌登录应当成功")
         awaitUntil("登上后表单清空") { viewModel.uiState.value.form == PasswordForm() }
@@ -108,6 +113,7 @@ class LoginViewModelAttemptTest {
 
         repository.logout()
         awaitUntil("登出后新的一次登录备好了") { loginPages.get() == 2 && viewModel.uiState.value.captcha is Load.Ready }
+        assertNull(viewModel.failures.current.value?.text, "登出后同一个登录页不能重放登录前的提示")
     }
 
     @Test
@@ -117,6 +123,7 @@ class LoginViewModelAttemptTest {
         awaitUntil("回调已经到达仓库") { repository.loginError.value != null }
 
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
         awaitUntil("登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
         val notice = viewModel.failures.current.value
         assertEquals(NoticeText.Reason(Failure.Http(403, OAuthError.ACCESS_DENIED)), notice?.text)
@@ -124,6 +131,7 @@ class LoginViewModelAttemptTest {
         cancelAndAwait(listOf(viewModel.viewModelScope))
 
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
         awaitUntil("重建的登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
         assertNull(viewModel.failures.current.value, "已交付的拒绝不应再提示")
     }
@@ -174,6 +182,7 @@ class LoginViewModelAttemptTest {
     fun `令牌登录失败后输入仍为空`() = runBlocking {
         meStatus = HttpStatusCode.Unauthorized
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
         withContext(main.dispatcher) {
             viewModel.onManualTokenChange(SYNTHETIC_TOKEN)
             viewModel.onManualTokenSubmit()

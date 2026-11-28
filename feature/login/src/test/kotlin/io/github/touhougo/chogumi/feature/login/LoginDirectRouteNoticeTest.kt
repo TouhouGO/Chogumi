@@ -65,7 +65,7 @@ class LoginDirectRouteNoticeTest {
 
     private suspend fun open(hint: DirectRouteHint, loginPage: MockRequestHandleScope.() -> HttpResponseData?) {
         val repository = repository(loginPage)
-        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, hint) }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, hint).also { it.enterPage() } }
         // 提示在失败落到页面状态之前发出：看到失败时该有的提示已经在了
         awaitUntil("验证码取不到") { viewModel.uiState.value.captcha is Load.Failed }
     }
@@ -107,7 +107,7 @@ class LoginDirectRouteNoticeTest {
     private suspend fun refreshFails(second: MockRequestHandleScope.() -> HttpResponseData) {
         val captchas = AtomicInteger()
         val repository = repository(loginPage = { null }, captcha = { if (captchas.incrementAndGet() > 1) second() else null })
-        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable) }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable).also { it.enterPage() } }
         awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
         withContext(main.dispatcher) { viewModel.onCaptchaRefresh() }
         awaitUntil("换图失败的提示") { viewModel.failures.current.value != null }

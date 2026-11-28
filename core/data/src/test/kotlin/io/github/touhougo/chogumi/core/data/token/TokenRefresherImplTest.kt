@@ -151,6 +151,27 @@ class TokenRefresherImplTest {
     }
 
     @Test
+    fun `刷新时切号_旧账号的配置错误不报告给新账号`() = runTest {
+        signIn()
+        val arrived = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val subject = refresher {
+            arrived.complete(Unit)
+            release.await()
+            json(HttpStatusCode.BadRequest, """{"code":"INVALID_CLIENT_SECRET","error":"Bad Request"}""")
+        }
+
+        val refreshing = async { outcomeOf { subject.refresh("at-1") } }
+        arrived.await()
+        val other = store.completeSession(store.beginSession("other-at", refreshToken = "other-rt"), userId = 2, username = "other")
+        release.complete(Unit)
+
+        assertEquals(Outcome.Failed(Failure.SessionChanged), refreshing.await())
+        assertEquals(other, store.session())
+        assertEquals("other-rt", store.refreshGrant()?.refreshToken)
+    }
+
+    @Test
     fun `刷新途中换了账号_新令牌不写给新账号`() = runTest {
         signIn()
         val arrived = CompletableDeferred<Unit>()

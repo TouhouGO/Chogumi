@@ -35,7 +35,7 @@ class PrivacyApiTest {
     @Test
     fun `403 只有明确拒绝修改 NSFW 偏好才是账号限制`() = runTest {
         val prose = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to set nsfw subject preference","statusCode":403}"""
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden, prose))
+        assertEquals(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED), patchFailure(HttpStatusCode.Forbidden, prose))
         assertEquals(Failure.Http(403), patchFailure(HttpStatusCode.Forbidden))
     }
 

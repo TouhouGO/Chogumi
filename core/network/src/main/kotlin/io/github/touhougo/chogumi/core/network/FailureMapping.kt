@@ -79,7 +79,7 @@ private fun rejectionOf(status: Int, code: String?, description: String?, detail
     status == HttpStatusCode.Forbidden.value && isTokenScopeMissing(code, description, detail) ->
         Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)
     status == HttpStatusCode.Forbidden.value && code == "NOT_ALLOWED" && detail == "you don't have permission to set nsfw subject preference" ->
-        Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW)
+        Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED)
     else -> null
 }
 

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import io.github.touhougo.chogumi.core.data.token.TokenStore
+import io.github.touhougo.chogumi.core.data.token.OAuthStateMatch
 import io.github.touhougo.chogumi.core.data.web.CookieCipher
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.OAuthError
@@ -162,7 +163,7 @@ class AuthRepositoryTest {
         assertTrue(repo.onCallback(code = "the_code", state = state))
         assertTrue(repo.isLoggedIn.value)
         // 用过即删：state 在校验时已消费
-        assertFalse(tokenStore.consumeOAuthState(state))
+        assertEquals(OAuthStateMatch.NO_PENDING, tokenStore.consumeOAuthState(state))
         assertEquals("at", tokenStore.accessToken())
         assertEquals("rt", tokenStore.refreshGrant()?.refreshToken)
         assertEquals(42, tokenStore.session().userId)
@@ -294,7 +295,7 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun `回调里本机写入失败 收成登录失败而不是冲出作用域`() = runTest {
+    fun `成功与拒绝回调的 state 写盘失败均报告存储失败且保留授权`() = runTest {
         lateinit var dataStore: ControllableDataStore
         val (repo) = buildRepo(Handler()) { scope ->
             dataStore = ControllableDataStore(scope)
@@ -304,9 +305,19 @@ class AuthRepositoryTest {
         val state = repo.buildAuthorizeUrl().substringAfter("state=")
         dataStore.failWrites = true
 
-        repo.handleCallback(code = "the_code", state = state)
-
-        awaitUntil("本机写入失败记为登录失败") { repo.loginError.value != null }
+        for (callback in listOf<() -> Unit>(
+            { repo.handleCallback(code = "the_code", state = state) },
+            { repo.handleCallbackError(error = "access_denied", state = state) },
+        )) {
+            callback()
+            awaitUntil("本机写入失败记为登录失败") { repo.loginError.value != null }
+            val pending = requireNotNull(repo.loginError.value)
+            assertEquals(Failure.Storage, pending.reason)
+            assertTrue(repo.claimLoginError(pending))
+        }
+        dataStore.failWrites = false
+        repo.onCallbackError("access_denied", state)
+        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value?.reason)
     }
 
     /** 包着真实 DataStore：可以让写入抛 [IOException]。 */
@@ -451,7 +462,7 @@ class AuthRepositoryTest {
 
         assertFalse(repo.onCallback(code = "stale-code", state = staleState))
         assertFalse(repo.isLoggedIn.value)
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value?.reason)
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CAPTCHA_WRONG), repo.loginError.value?.reason)
         assertEquals(0, handler.tokenRequests.get())
         assertNull(tokenStore.accessToken())
     }
@@ -466,7 +477,7 @@ class AuthRepositoryTest {
 
         assertFalse(repo.isLoggedIn.value)
         assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value?.reason)
-        assertFalse(tokenStore.consumeOAuthState(state), "匹配后的 state 必须一次性消费")
+        assertEquals(OAuthStateMatch.NO_PENDING, tokenStore.consumeOAuthState(state), "匹配后的 state 必须一次性消费")
 
         val state2 = repo.buildAuthorizeUrl().substringAfter("state=")
         assertNull(repo.loginError.value, "开始新一轮浏览器授权清空上次错误")
@@ -486,6 +497,18 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun `重新打开浏览器授权后迟到的旧拒绝不盖过新授权`() = runTest {
+        val (repo) = buildRepo(Handler())
+        val earlier = requireNotNull(Url(repo.buildAuthorizeUrl()).parameters["state"])
+        val current = requireNotNull(Url(repo.buildAuthorizeUrl()).parameters["state"])
+
+        repo.onCallbackError("access_denied", earlier)
+        assertNull(repo.loginError.value?.reason, "旧回调不属于新一轮授权")
+        repo.onCallbackError("access_denied", current)
+        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value?.reason)
+    }
+
+    @Test
     fun `伪造或过期的错误回调不消费真 state 且不影响已登录会话`() = runTest {
         val handler = Handler()
         val (repo, tokenStore) = buildRepo(handler)
@@ -493,7 +516,7 @@ class AuthRepositoryTest {
 
         repo.onCallbackError(error = "access_denied", state = "forged_state")
         assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value?.reason)
-        assertTrue(tokenStore.consumeOAuthState(validState), "伪造错误回调不能消费真 state")
+        assertEquals(OAuthStateMatch.MATCHED, tokenStore.consumeOAuthState(validState), "伪造错误回调不能消费真 state")
 
         assertTrue(repo.loginWithToken("active-token"))
         repo.onCallbackError(error = "access_denied", state = "forged_state")

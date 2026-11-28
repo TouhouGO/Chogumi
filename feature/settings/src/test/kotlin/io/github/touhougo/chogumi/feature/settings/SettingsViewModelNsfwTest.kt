@@ -870,7 +870,7 @@ class SettingsViewModelNsfwTest {
     // ---- 状态三：已登录但无权修改 ----
 
     @Test
-    fun `canSetNsfwSubject为false时禁用并显示60天提示`() {
+    fun `canSetNsfwSubject为false时禁用且不发起修改`() {
         val h = harness {
             when {
                 path.endsWith("/v0/me") -> me()
@@ -997,7 +997,7 @@ class SettingsViewModelNsfwTest {
 
         h.content.onNsfwChange(true)
 
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), h.content.failures.awaitFailure().reasonOrNull())
+        assertEquals(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED), h.content.failures.awaitFailure().reasonOrNull())
         val state = h.content.uiState.value
         // 关键断言：必须切到 **Locked**（禁用态），而不是停在 Editable。
         // 服务端已明确拒绝，界面若仍是"可改"，用户会反复拨动、每次都被拒。

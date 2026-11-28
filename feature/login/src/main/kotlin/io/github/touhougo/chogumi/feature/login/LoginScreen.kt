@@ -48,6 +48,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,8 +78,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.touhougo.chogumi.core.ui.composables.ConfirmDialog
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.map
@@ -143,7 +147,7 @@ fun LoginScreen(
  * 登录页；放在各自的导航页里，每处各开一次网站登录、各要一张验证码，切个 tab 填了一半的表单就换成另一张图。
  */
 @Composable
-internal fun loginViewModelOwner(): ViewModelStoreOwner = checkNotNull(LocalActivity.current as? ComponentActivity)
+internal fun loginViewModelOwner(): ComponentActivity = checkNotNull(LocalActivity.current as? ComponentActivity)
 
 /** [LoginScreen] 拿到全 App 那一份 [viewModel] 之后的整页。 */
 @Composable
@@ -159,6 +163,18 @@ internal fun LoginScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var dialog by rememberSaveable { mutableStateOf(LoginDialog.NONE) }
 
+    val activity = loginViewModelOwner()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(viewModel, activity) {
+        viewModel.enterPage()
+        onDispose {
+            val leaving = !activity.isChangingConfigurations && (activity.isFinishing || activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            viewModel.leavePage(abandon = leaving)
+        }
+    }
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.deliverLoginFailures() }
+    }
     FailureNoticeEffect(viewModel.failures, snackbarHostState, onAction = { if (it === TryDirectRoute) onNetworkClick() })
 
     LoginContent(

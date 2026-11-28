@@ -13,8 +13,11 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.foundation.OAuthError
+import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.testing.VisualCapture
 import io.github.touhougo.chogumi.core.ui.testing.saveScreenshot
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
@@ -35,11 +38,13 @@ class LoginScreenshotTest {
     private var processing by mutableStateOf(false)
     private var form by mutableStateOf(PasswordForm())
     private var captcha by mutableStateOf<Load<ByteArray>>(Load.Pending)
+    private val failures = FailureNotices()
 
-    @Test
-    fun 未登录页各状态各存一张截图() {
+    private fun showLogin() {
         composeRule.setContent {
             ChogumiTheme {
+                val snackbar = remember { SnackbarHostState() }
+                FailureNoticeEffect(failures, snackbar)
                 LoginContent(
                     processing = processing,
                     form = form,
@@ -51,11 +56,25 @@ class LoginScreenshotTest {
                     onManualToken = {},
                     onBack = {},
                     onNetworkClick = {},
-                            onSettingsClick = {},
-                    snackbarHostState = remember { SnackbarHostState() },
+                    onSettingsClick = {},
+                    snackbarHostState = snackbar,
                 )
             }
         }
+    }
+
+    @Test
+    fun 浏览器授权被拒后的登录页() {
+        captcha = Load.Ready(sampleCaptcha())
+        showLogin()
+        composeRule.runOnIdle { failures.post(Failure.Http(403, OAuthError.ACCESS_DENIED)) }
+        composeRule.waitForIdle()
+        saveScreenshot("login", "oauth-denied", composeRule.onRoot().captureToImage().asAndroidBitmap())
+    }
+
+    @Test
+    fun 未登录页各状态各存一张截图() {
+        showLogin()
         val filled = PasswordForm(email = "fixture_user@example.com", password = "password", captcha = "abcd")
         listOf(
             "route" to { processing = false },

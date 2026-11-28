@@ -20,7 +20,7 @@ import io.ktor.http.contentType
  * ## 为什么 NSFW 显示开关要用这个端点
  *
  * 服务端把「是否允许看 NSFW」的判定权收在**账号**上（`p1` 的 `auth.allowNsfw`），
- * 它由三项共同决定：账号开了 `show_nsfw_subject`、注册满 60 天、未被封禁。
+ * 服务端按 `show_nsfw_subject`、账号资格和访问限制决定，本机不推导这些条件。
  * 客户端本地开关**绕不过**这个判定（服务端照样剔除），所以本地开关只能是
  * 「服务端偏好的缓存」，不能是真源 —— 见 `NsfwPreferenceRepository`。
  *
@@ -32,7 +32,7 @@ import io.ktor.http.contentType
  *
  * ## 403 的语义
  *
- * PATCH 的错误由 [toFailure] 统一分类。只有 [RejectReason.NSFW_ACCOUNT_TOO_NEW] 会让数据层把 `canSetNsfwSubject` 置 false；
+ * PATCH 的错误由 [toFailure] 统一分类。只有 [RejectReason.NSFW_SETTING_NOT_ALLOWED] 会让数据层把 `canSetNsfwSubject` 置 false；
  * 缺 `write:user` 或未说明原因的 403 都不改变缓存的可修改性。
  *
  * ## 500 的语义（2026-09-28 实测）

@@ -46,8 +46,8 @@ class FailureTextTest {
     @Test
     fun `业务拒绝给可操作的说明`() {
         assertEquals(
-            NoticeText.Resource(R.string.failure_rule_nsfw_account_too_new),
-            Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW).notice(),
+            NoticeText.Resource(R.string.settings_nsfw_locked),
+            Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED).notice(),
         )
         assertEquals(
             NoticeText.Resource(R.string.failure_rule_privacy_setting_unavailable),
