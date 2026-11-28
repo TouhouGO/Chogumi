@@ -49,6 +49,7 @@ class LinkManifestContractTest {
     fun `登录授权页与站外地址不由自己接`() {
         assertEquals(emptyList<String>(), handlers("https://bgm.tv/oauth/authorize?client_id=x"))
         assertEquals(emptyList<String>(), handlers("https://next.bgm.tv/oauth/authorize?client_id=x"))
+        assertEquals(emptyList<String>(), handlers("https://next.bgm.tv/demo/login"))
         assertEquals(emptyList<String>(), handlers("https://example.com/subject/1"))
     }
 

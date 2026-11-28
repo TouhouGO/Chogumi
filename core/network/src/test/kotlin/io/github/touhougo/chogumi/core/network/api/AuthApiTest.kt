@@ -1,7 +1,10 @@
 package io.github.touhougo.chogumi.core.network.api
 
+import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.OAuthError
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.createTokenHttpClient
+import io.github.touhougo.chogumi.core.network.toFailure
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
@@ -79,7 +82,7 @@ class AuthApiTest {
         val (api, engine) = makeApi(HttpStatusCode.OK, tokenJson)
         api.refresh("old_rt")
         val request = engine.requestHistory.single()
-        assertEquals("bgm.tv", request.url.host)
+        assertEquals("next.bgm.tv", request.url.host)
         assertEquals("/oauth/access_token", request.url.encodedPath)
         val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
         assertEquals("refresh_token", body["grant_type"]?.jsonPrimitive?.content)
@@ -96,5 +99,22 @@ class AuthApiTest {
             """{"error":"invalid_client","error_description":"bad secret"}""",
         )
         assertFailsWith<ClientRequestException> { api.exchangeCode("code") }
+    }
+
+    @Test
+    fun `新站 token 端点 400 Fastify 错误体经 toFailure 认出授权失效`() = runTest {
+        val (exchangeApi, _) = makeApi(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_AUTHORIZATION_CODE","error":"Bad Request","message":"invalid authorization code"}""",
+        )
+        val exchangeEx = assertFailsWith<ClientRequestException> { exchangeApi.exchangeCode("expired_code") }
+        assertEquals(Failure.Http(400, OAuthError.INVALID_GRANT), exchangeEx.toFailure())
+
+        val (refreshApi, _) = makeApi(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_REFRESH_TOKEN","error":"Bad Request","message":"invalid refresh token"}""",
+        )
+        val refreshEx = assertFailsWith<ClientRequestException> { refreshApi.refresh("expired_rt") }
+        assertEquals(Failure.Http(400, OAuthError.INVALID_GRANT), refreshEx.toFailure())
     }
 }

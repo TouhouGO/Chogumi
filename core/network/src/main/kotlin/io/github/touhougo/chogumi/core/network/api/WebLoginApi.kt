@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.foundation.BGM_SITE
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.RejectReason
+import io.github.touhougo.chogumi.core.foundation.oauthCallbackFailure
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.model.web.WebSession
 import io.ktor.client.HttpClient
@@ -160,21 +161,26 @@ class WebLoginApi(
         ) {
             withCookies(submitUrl)
         }
-        return callbackCodeOf(submitted) ?: throw FailureException(Failure.BadResponse)
+        callbackCodeOf(submitted)?.let { return it }
+        if (submitted.status.value >= 400) throw FailureException(Failure.Http(submitted.status.value))
+        throw FailureException(Failure.BadResponse)
     }
 
     private fun authorizeEndpoint(value: String, base: HttpUrl? = null): HttpUrl {
         val url = if (base == null) value.toHttpUrlOrNull() else base.resolve(value)
-        if (url == null || url.newBuilder().query(null).build() != AUTHORIZE_ENDPOINT.toHttpUrl()) throw FailureException(Failure.BadResponse)
+        if (url == null || url.newBuilder().query(null).fragment(null).build() != AUTHORIZE_ENDPOINT.toHttpUrl()) {
+            throw FailureException(Failure.BadResponse)
+        }
         return url
     }
 
-    /** 跳到回调地址的响应里的授权码；不是跳回回调地址返回 null。 */
+    /** 跳到回调地址的响应里的授权码；不是跳回回调地址返回 null；回调携带错误码或缺 code 时按对应失败抛出。 */
     private fun callbackCodeOf(response: HttpResponse): String? {
         if (response.status.value !in 300..399) return null
         val location = response.headers[HttpHeaders.Location] ?: return null
-        if (location.substringBefore('?') != config.redirectUri) return null
-        return Url(location).parameters["code"]?.takeIf { it.isNotBlank() } ?: throw FailureException(Failure.BadResponse)
+        if (location.substringBefore('#').substringBefore('?') != config.redirectUri) return null
+        val params = Url(location).parameters
+        return params["code"]?.takeIf { it.isNotBlank() } ?: throw FailureException(oauthCallbackFailure(params["error"]))
     }
 
     private fun requireOk(response: HttpResponse) {

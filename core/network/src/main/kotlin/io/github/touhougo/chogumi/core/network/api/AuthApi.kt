@@ -1,6 +1,5 @@
 package io.github.touhougo.chogumi.core.network.api
 
-import io.github.touhougo.chogumi.core.foundation.BGM_SITE
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.NEXT_API_HOST
 import io.github.touhougo.chogumi.core.network.model.TokenRequestDto
@@ -42,7 +41,7 @@ class AuthApi(
 
     /** 用 refresh_token 换新 token。bgm.tv 的授权文档把 redirect_uri 列为刷新的必填参数，和换授权码时同一个值。 */
     suspend fun refresh(refreshToken: String): TokenResponseDto =
-        client.post("$BGM_SITE$TOKEN_PATH") {
+        client.post("$NEXT_API_HOST$TOKEN_PATH") {
             contentType(ContentType.Application.Json)
             setBody(
                 TokenRequestDto(

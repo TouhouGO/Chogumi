@@ -3,6 +3,7 @@ package io.github.touhougo.chogumi.core.network.api
 import java.util.concurrent.CopyOnWriteArrayList
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
+import io.github.touhougo.chogumi.core.foundation.OAuthError
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.createWebHttpClient
@@ -268,5 +269,90 @@ class WebLoginApiTest {
 
         assertEquals(Failure.BadResponse, e.failure)
         assertEquals(listOf("bgm.tv", "next.bgm.tv"), requests.map { it.url.host })
+    }
+
+    @Test
+    fun `提交授权表单回 4xx 或 5xx 时按 HTTP 状态码失败_非回调 2xx 与 3xx 仍按坏响应`() = runTest {
+        val cases = listOf(
+            Triple(HttpStatusCode.BadRequest, headersOf(), Failure.Http(400)),
+            Triple(HttpStatusCode.InternalServerError, headersOf(), Failure.Http(500)),
+            Triple(HttpStatusCode.OK, headersOf(), Failure.BadResponse),
+            Triple(HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/demo/login"), Failure.BadResponse),
+        )
+        for ((status, headers, expected) in cases) {
+            val api = api { request ->
+                when {
+                    request.url.encodedPath == "/login" -> respond(loginPage, HttpStatusCode.OK)
+                    request.url.encodedPath == "/oauth/authorize" && request.method == HttpMethod.Get ->
+                        respond(authorizePage(expectedScope), HttpStatusCode.OK)
+                    request.url.encodedPath == "/oauth/authorize" && request.method == HttpMethod.Post ->
+                        respond("error", status, headers)
+                    else -> respond("", HttpStatusCode.NotFound)
+                }
+            }
+            val attempt = api.start()
+            val e = assertFailsWith<FailureException>("status=${status.value}") { api.authorize(attempt, authorizeUrl) }
+            assertEquals(expected, e.failure, "status=${status.value}")
+        }
+    }
+
+    @Test
+    fun `授权回调携带可识别 OAuth 错误码时按具体原因失败`() = runTest {
+        val cases = listOf(
+            "access_denied" to Failure.Http(403, OAuthError.ACCESS_DENIED),
+            "invalid_client" to Failure.Http(400, OAuthError.INVALID_CLIENT),
+            "invalid_grant" to Failure.Http(400, OAuthError.INVALID_GRANT),
+        )
+        for ((errorCode, expected) in cases) {
+            val api = api { request ->
+                when (request.url.encodedPath) {
+                    "/login" -> respond(loginPage, HttpStatusCode.OK)
+                    "/oauth/authorize" -> respond(
+                        "",
+                        HttpStatusCode.Found,
+                        headersOf(HttpHeaders.Location, "${config.redirectUri}?error=$errorCode&state=s"),
+                    )
+                    else -> respond("", HttpStatusCode.NotFound)
+                }
+            }
+            val attempt = api.start()
+            val e = assertFailsWith<FailureException>(errorCode) { api.authorize(attempt, authorizeUrl) }
+            assertEquals(expected, e.failure, errorCode)
+        }
+    }
+
+    @Test
+    fun `授权回调携带未识别错误码或缺少 code 时按坏响应失败`() = runTest {
+        for (location in listOf(
+            "${config.redirectUri}?error=invalid_scope&state=s",
+            "${config.redirectUri}?state=s",
+        )) {
+            val api = api { request ->
+                when (request.url.encodedPath) {
+                    "/login" -> respond(loginPage, HttpStatusCode.OK)
+                    "/oauth/authorize" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    else -> respond("", HttpStatusCode.NotFound)
+                }
+            }
+            val attempt = api.start()
+            val e = assertFailsWith<FailureException>(location) { api.authorize(attempt, authorizeUrl) }
+            assertEquals(Failure.BadResponse, e.failure, location)
+        }
+    }
+
+    @Test
+    fun `授权表单 action 带片段时仍通过端点校验`() = runTest {
+        val api = api { request ->
+            when {
+                request.url.encodedPath == "/login" -> respond(loginPage, HttpStatusCode.OK)
+                request.url.encodedPath == "/oauth/authorize" && request.method == HttpMethod.Get ->
+                    respond(authorizePage(expectedScope, action = "/oauth/authorize#submit"), HttpStatusCode.OK)
+                request.url.encodedPath == "/oauth/authorize" && request.method == HttpMethod.Post ->
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "${config.redirectUri}?code=CODE&state=s"))
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val attempt = api.start()
+        assertEquals("CODE", api.authorize(attempt, authorizeUrl))
     }
 }

@@ -90,17 +90,23 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 
 #### 令牌的有效期与刷新
 
-- 账号密码登录与浏览器授权共用 `next.bgm.tv/oauth/authorize`，授权码只向同站的 `/oauth/access_token` 换令牌（`AuthApi.exchangeCode`）。
-  每次新授权发一张 OAuth 令牌；有效期以 `expires_in` 为准（新站源码为 1209600 秒，即 14 天），客户端改不了。
-  手动填的 Access Token 原样存下，不新发。应用不创建个人令牌。
+- 账号密码登录与浏览器授权共用 `https://next.bgm.tv/oauth/authorize`，换令牌（`AuthApi.exchangeCode`）与刷新令牌
+  （`AuthApi.refresh`）统一走 `https://next.bgm.tv/oauth/access_token`。每次新授权发一张 OAuth 令牌；服务端源码中
+  授权码有效期 60 秒、访问令牌有效期 14 天（`expires_in` 1209600 秒），客户端改不了。手动填的 Access Token 原样存下，
+  不新发。应用不创建个人令牌。
 - `next.bgm.tv/oauth/authorize` 的 `parseScope` 按半角逗号 `,` 切分并逐项校验；为空时落回 `EpochDefaultScope`，其中不含 `write:topic`。
-  这不是旧站入口的契约：内置登录实测，`bgm.tv/oauth/authorize` 收到下面这组权限后以 302 回调 `error=invalid_scope`，没有发授权码。
+  旧站 `bgm.tv/oauth/authorize` 收到下面这组权限后以 302 回调 `error=invalid_scope`，没有发授权码（内置登录实测）。
   `AuthApi.authorizeUrl` 显式带上应用所需的 12 项权限（`collection`、`indices`、`topic`、`relationship`、`notify`、`user` 的 `read` 与 `write`；应用不调用 `/p1/wiki/*`，
   不请求 `read:wiki` 与 `write:wiki`）；授权页表单含隐藏字段 `<input type='hidden' name='scope'>`，`WebLoginApi.authorize`
   照隐藏字段原样提交。
-- 续期不迁移已有凭据：请求挨 401 时 `TokenRefresherImpl` 仍调用 `bgm.tv/oauth/access_token`，不按 `expires_in` 主动刷新。
-  刷新请求带 `grant_type`、`client_id`、`client_secret`、`refresh_token`、`redirect_uri`，不申请新权限。缺少权限时要重新授权；
-  新站签发的令牌到期后能否在旧站续刷尚未线上实测，首次登录成功不能作为续期已验证的依据。
+- 登录靠刷新延续：请求挨 401 时 `TokenRefresherImpl` 调 `AuthApi.refresh`（`https://next.bgm.tv/oauth/access_token`）换一对新令牌，
+  不按 `expires_in` 主动刷新。刷新请求带 `grant_type`、`client_id`、`client_secret`、`refresh_token`、`redirect_uri`
+  （与换授权码同一个值），不申请新权限。据服务端源码（`chii_oauth_refresh_tokens` 表），新站刷新读同一张刷新令牌表并沿用
+  `refresh.scope`，可无缝续刷新旧两处签发的刷新令牌而无需强退；缺少权限时仍要重新登录走一次新授权。令牌到期后的线上续期未实测（推断）。
+- `next.bgm.tv/oauth/access_token` 的错误体采用 Fastify JSON 格式（`error` 为 HTTP 状态短语，机器错误码在 `code` 字段，
+  如 `INVALID_AUTHORIZATION_CODE`、`INVALID_REFRESH_TOKEN`、`INVALID_CLIENT_ID`、`INVALID_CLIENT_SECRET`、`APP_NONEXISTENCE`），
+  由 `OAuthError.of` 统一映射；授权回调带 `?error=...` 时由 `oauthCallbackFailure` 映射（浏览器回调须先核对并消费 `state`）。
+- 账号密码表单登录与网页会话（`WebSession`）仍留在旧站 `bgm.tv`，与新站 OAuth 令牌流程分离（§1.7）。
 - 登出只清本机的令牌，不在服务端作废：OAuth 没有公开的作废接口，令牌页的删除是 next.bgm.tv 的网页操作，不在接口合同里。
   旧令牌到期自然失效。
 
