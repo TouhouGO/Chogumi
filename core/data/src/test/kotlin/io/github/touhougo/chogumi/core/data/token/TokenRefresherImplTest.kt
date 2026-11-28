@@ -1,8 +1,14 @@
 package io.github.touhougo.chogumi.core.data.token
 
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.data.util.outcomeOf
+import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.OAuthError
+import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.api.AuthApi
+import io.github.touhougo.chogumi.core.network.api.UserApi
+import io.github.touhougo.chogumi.core.network.createHttpClient
 import io.github.touhougo.chogumi.core.network.createTokenHttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -74,14 +80,41 @@ class TokenRefresherImplTest {
     }
 
     @Test
+    fun `刷新端点拒绝应用或未说明原因时原请求报告原因并保留全部凭据`() = runTest {
+        val session = signIn()
+        val cookie = StoredWebSession("sealed-test-cookie")
+        store.saveWebSession(session, cookie)
+        for ((status, body, expected) in listOf(
+            Triple(HttpStatusCode.BadRequest, """{"code":"INVALID_CLIENT_SECRET","error":"Bad Request"}""", Failure.Http(400, OAuthError.INVALID_CLIENT)),
+            Triple(HttpStatusCode.BadRequest, """{"code":"REDIRECT_URI_MISMATCH","error":"Bad Request"}""", Failure.Http(400, OAuthError.INVALID_REQUEST)),
+            Triple(HttpStatusCode.BadRequest, "{}", Failure.Http(400)),
+            Triple(HttpStatusCode.Unauthorized, "{}", Failure.Http(401)),
+            Triple(HttpStatusCode.TooManyRequests, "{}", Failure.Http(429)),
+        )) {
+            val client = resources.own(
+                createHttpClient(
+                    store, refresher { json(status, body) }, "test",
+                    engine = MockEngine { json(HttpStatusCode.Unauthorized, "{}") }, customizers = emptyList(),
+                ),
+            )
+            val result = outcomeOf { UserApi(client).getMe(store.tokenFor(session)) }
+            assertEquals(session, store.session(), "刷新端点没有否定用户令牌")
+            assertEquals("at-1", store.accessToken())
+            assertEquals("rt-1", store.refreshGrant()?.refreshToken)
+            assertEquals(cookie, store.webSessionFor(session))
+            assertEquals(Outcome.Failed(expected), result)
+        }
+    }
+
+    @Test
     fun `服务端拒绝刷新令牌_清空会话`() = runTest {
-        signIn()
+        for (body in listOf("""{"error":"invalid_grant"}""", """{"code":"INVALID_REFRESH_TOKEN","error":"Bad Request"}""")) {
+            signIn()
 
-        val ok = refresher { json(HttpStatusCode.BadRequest, """{"error":"invalid_grant"}""") }.refresh("at-1")
-
-        assertFalse(ok)
-        assertFalse(store.session().authenticated)
-        assertNull(store.accessToken())
+            assertFalse(refresher { json(HttpStatusCode.BadRequest, body) }.refresh("at-1"))
+            assertFalse(store.session().authenticated)
+            assertNull(store.accessToken())
+        }
     }
 
     @Test

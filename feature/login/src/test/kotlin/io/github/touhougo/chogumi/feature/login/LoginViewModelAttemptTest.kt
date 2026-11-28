@@ -4,22 +4,27 @@ import androidx.lifecycle.viewModelScope
 import io.github.touhougo.chogumi.core.common.notice.NoticeText
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
+import io.github.touhougo.chogumi.core.data.repository.cancelAndAwait
 import io.github.touhougo.chogumi.core.data.repository.testAuthRepository
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.data.repository.testWebClient
+import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.foundation.OAuthError
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.res.R
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +111,24 @@ class LoginViewModelAttemptTest {
     }
 
     @Test
+    fun `浏览器拒绝早于登录页创建时提示一次_重建不重放`() = runBlocking {
+        val state = requireNotNull(Url(repository.buildAuthorizeUrl()).parameters["state"])
+        repository.handleCallbackError("access_denied", state)
+        awaitUntil("回调已经到达仓库") { repository.loginError.value != null }
+
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        awaitUntil("登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
+        val notice = viewModel.failures.current.value
+        assertEquals(NoticeText.Reason(Failure.Http(403, OAuthError.ACCESS_DENIED)), notice?.text)
+        viewModel.failures.consume(requireNotNull(notice))
+        cancelAndAwait(listOf(viewModel.viewModelScope))
+
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        awaitUntil("重建的登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
+        assertNull(viewModel.failures.current.value, "已交付的拒绝不应再提示")
+    }
+
+    @Test
     fun `令牌登录在途时再点提交_不发第二次`() = runBlocking {
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
         val gate = CompletableDeferred<Unit>().also { meGate = it }
@@ -156,7 +179,7 @@ class LoginViewModelAttemptTest {
             viewModel.onManualTokenSubmit()
             assertEquals("", viewModel.uiState.value.manualToken, "失败结果回来前就清空输入")
         }
-        awaitUntil("令牌登录失败") { repository.loginError.value != null }
+        awaitUntil("登录页收到令牌登录失败") { viewModel.failures.current.value != null }
 
         assertEquals("", viewModel.uiState.value.manualToken, "失败也不把令牌留在表单里")
     }

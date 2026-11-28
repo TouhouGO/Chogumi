@@ -17,9 +17,10 @@ Chogumi 是 bgm.tv（Bangumi）的第三方 Android 客户端，由个人维护�
 
 ## 登录凭据
 
-- 浏览器登录：在系统浏览器（Custom Tab）里完成 bgm.tv 的 OAuth 授权，App 只拿到访问令牌。
-- 账号密码登录：账号和密码只提交给 `bgm.tv`，App 不保存密码，只保存 bgm.tv 返回的网页会话 Cookie。
-- 访问令牌存在 App 私有目录里；Cookie 用 Android Keystore 的密钥加密后存放。两者都不进系统备份，也不随换机迁移。
+- 浏览器登录：在系统浏览器（Custom Tab）里完成授权，App 用授权码向 `next.bgm.tv` 换取访问令牌和刷新令牌，不取得浏览器的网页会话 Cookie。
+- 账号密码登录：账号和密码只提交给 `bgm.tv`，App 不保存密码。App 使用适用于 `next.bgm.tv` 授权页的登录 Cookie 完成授权，保存访问令牌、刷新令牌和旧站网页会话 Cookie。授权表单的临时 Cookie 不保存。
+- 手动输入 Access Token：只保存输入的访问令牌，没有刷新令牌或网页会话 Cookie。
+- 令牌存在 App 私有目录里；网页会话 Cookie 用 Android Keystore 的密钥加密后存放。这些凭据都不进系统备份，也不随换机迁移。
 
 ## 本机存储
 

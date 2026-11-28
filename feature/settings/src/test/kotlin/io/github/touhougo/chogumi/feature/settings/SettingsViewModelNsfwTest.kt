@@ -44,7 +44,6 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
@@ -318,7 +317,13 @@ class SettingsViewModelNsfwTest {
                 )
             }
 
-        fun privacyForbidden(): HttpResponseData = with(handle) { respondError(HttpStatusCode.Forbidden) }
+        fun privacyForbidden(): HttpResponseData = with(handle) {
+            respond(
+                """{"code":"NOT_ALLOWED","message":"you don't have permission to set nsfw subject preference"}""",
+                HttpStatusCode.Forbidden,
+                headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
 
         /** /p1/privacy PATCH 命中 5xx（线上实测形态）。 */
         fun privacyServerError(): HttpResponseData = with(handle) {

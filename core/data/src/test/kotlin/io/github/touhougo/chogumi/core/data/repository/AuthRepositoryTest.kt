@@ -179,7 +179,7 @@ class AuthRepositoryTest {
         assertFalse(repo.onCallback(code = "code", state = "wrong_state"))
         assertFalse(repo.isLoggedIn.value)
         assertEquals(0, handler.tokenRequests.get())
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value, "回调对不上不是换了号")
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value?.reason, "回调对不上不是换了号")
     }
 
     @Test
@@ -272,7 +272,7 @@ class AuthRepositoryTest {
         val state = url.substringAfter("state=")
         assertFalse(repo.onCallback(code = "c", state = state))
         assertFalse(repo.isLoggedIn.value)
-        assertEquals(Failure.Http(401), repo.loginError.value)
+        assertEquals(Failure.Http(401), repo.loginError.value?.reason)
         assertEquals(1, handler.tokenRequests.get())
         assertEquals(1, handler.meRequests.get(), "失败必须来自携带新令牌访问当前用户")
         assertEquals(listOf("Bearer at"), handler.authorizationHeaders())
@@ -434,7 +434,7 @@ class AuthRepositoryTest {
         assertFalse(repo.loginWithPassword(attempt, "a@b.c", "pw", "wrong"))
 
         assertFalse(repo.isLoggedIn.value)
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CAPTCHA_WRONG), repo.loginError.value)
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CAPTCHA_WRONG), repo.loginError.value?.reason)
         assertEquals(0, handler.tokenRequests.get())
         assertNull(tokenStore.webSessionFor(tokenStore.session()))
     }
@@ -447,11 +447,11 @@ class AuthRepositoryTest {
         val attempt = (repo.passwordCaptcha(attempt = null) as Outcome.Success).value.attempt
 
         assertFalse(repo.loginWithPassword(attempt, "a@b.c", "pw", "wrong"))
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CAPTCHA_WRONG), repo.loginError.value)
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CAPTCHA_WRONG), repo.loginError.value?.reason)
 
         assertFalse(repo.onCallback(code = "stale-code", state = staleState))
         assertFalse(repo.isLoggedIn.value)
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value)
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value?.reason)
         assertEquals(0, handler.tokenRequests.get())
         assertNull(tokenStore.accessToken())
     }
@@ -465,13 +465,24 @@ class AuthRepositoryTest {
         repo.onCallbackError(error = "access_denied", state = state)
 
         assertFalse(repo.isLoggedIn.value)
-        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value)
+        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value?.reason)
         assertFalse(tokenStore.consumeOAuthState(state), "匹配后的 state 必须一次性消费")
 
         val state2 = repo.buildAuthorizeUrl().substringAfter("state=")
         assertNull(repo.loginError.value, "开始新一轮浏览器授权清空上次错误")
         repo.onCallbackError(error = "invalid_scope", state = state2)
-        assertEquals(Failure.BadResponse, repo.loginError.value)
+        assertEquals(Failure.BadResponse, repo.loginError.value?.reason)
+    }
+
+    @Test
+    fun `已登录账号冷启动收到迟到的拒绝时不留下待提示的失败`() = runTest {
+        val (repo, tokenStore) = buildRepo(Handler())
+        val signedIn = tokenStore.completeSession(tokenStore.beginSession("account-token"), 42, "fixture_user")
+
+        repo.onCallbackError(error = "access_denied", state = "expired")
+
+        assertNull(repo.loginError.value?.reason, "已经登录的账号没有在等待授权")
+        assertEquals(signedIn, tokenStore.session())
     }
 
     @Test
@@ -481,7 +492,7 @@ class AuthRepositoryTest {
         val validState = repo.buildAuthorizeUrl().substringAfter("state=")
 
         repo.onCallbackError(error = "access_denied", state = "forged_state")
-        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value)
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value?.reason)
         assertTrue(tokenStore.consumeOAuthState(validState), "伪造错误回调不能消费真 state")
 
         assertTrue(repo.loginWithToken("active-token"))

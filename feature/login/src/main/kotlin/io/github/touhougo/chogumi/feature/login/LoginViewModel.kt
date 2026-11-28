@@ -18,7 +18,6 @@ import io.github.touhougo.chogumi.core.netroute.looksUnreachable
 import io.github.touhougo.chogumi.core.res.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -70,11 +69,9 @@ class LoginViewModel(
             .onEach { processing -> updateState { it.copy(processing = processing) } }
             .launchIn(viewModelScope)
 
-        // 只提示本 ViewModel 在时发生的失败：订阅时已有的那条属于它之前的界面（Activity 结束过又重开），早已提示过。
         authRepository.loginError
-            .drop(1)
             .filterNotNull()
-            .onEach(::postFailure)
+            .onEach { pending -> if (authRepository.claimLoginError(pending)) postFailure(pending.reason) }
             .launchIn(viewModelScope)
 
         authRepository.isLoggedIn

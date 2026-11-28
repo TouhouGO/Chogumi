@@ -86,13 +86,11 @@ class NsfwPreferenceRepositoryTest {
             )
         }
 
-        /** PATCH 被拒：账号当前无权修改。 */
         fun forbidden(): HttpResponseData = with(handle) { respondError(HttpStatusCode.Forbidden) }
 
-        /** 接口因令牌缺少 [scope] 被 403 拒绝。 */
-        fun scopeForbidden(scope: String): HttpResponseData = with(handle) {
+        fun notAllowed(permission: String): HttpResponseData = with(handle) {
             respond(
-                content = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to $scope","statusCode":403}""",
+                content = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to $permission","statusCode":403}""",
                 status = HttpStatusCode.Forbidden,
                 headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
             )
@@ -224,8 +222,8 @@ class NsfwPreferenceRepositoryTest {
     // ---- 403 ----
 
     @Test
-    fun `PATCH返回403视为账号无权修改_提示且置canSet为false`() = runTest {
-        val h = harness { if (isPatch) forbidden() else ok(allowNsfw = false, showNsfwSubject = false, canSet = false) }
+    fun `PATCH明确拒绝账号修改NSFW时提示且置canSet为false`() = runTest {
+        val h = harness { if (isPatch) notAllowed("set nsfw subject preference") else ok(allowNsfw = false, canSet = true) }
         h.tokenStore.loginAs(1001)
         h.repository.refresh()
 
@@ -238,8 +236,20 @@ class NsfwPreferenceRepositoryTest {
     }
 
     @Test
+    fun `PATCH未说明原因的403不改账号可修改性`() = runTest {
+        val harness = harness { if (isPatch) forbidden() else ok(allowNsfw = false, canSet = true) }
+        harness.tokenStore.loginAs(1001)
+        val before = assertIs<Outcome.Success<NsfwPreference>>(harness.repository.refresh()).value
+
+        val result = harness.repository.setShowNsfw(true)
+
+        assertEquals(before, harness.repository.cached(), "未知 403 不得锁定已确认可改的开关")
+        assertEquals(Failure.Http(403), assertIs<Outcome.Failed>(result).failure)
+    }
+
+    @Test
     fun `PATCH返回缺少令牌权限403是授权缺少权限_保留已缓存的canSet`() = runTest {
-        val h = harness { if (isPatch) scopeForbidden("write:user") else ok(allowNsfw = false, showNsfwSubject = false, canSet = true) }
+        val h = harness { if (isPatch) notAllowed("write:user") else ok(allowNsfw = false, showNsfwSubject = false, canSet = true) }
         h.tokenStore.loginAs(1001)
         h.repository.refresh()
 
@@ -342,7 +352,7 @@ class NsfwPreferenceRepositoryTest {
     fun `网页提交后回读缺少令牌权限403保留授权缺少权限_不当成去网页端改`() = runTest {
         val site = TestWebSite(userId = 1001)
         site.pages["/settings"] = settingsPage(nsfwChecked = false)
-        val h = harness(site) { if (isPatch) serverError() else scopeForbidden("read:user") }
+        val h = harness(site) { if (isPatch) serverError() else notAllowed("read:user") }
         h.tokenStore.loginAs(1001)
         testWebSessionRepository(h.tokenStore, site.client).save(h.tokenStore.session(), WebSession("chii_auth=c00k1e"))
 

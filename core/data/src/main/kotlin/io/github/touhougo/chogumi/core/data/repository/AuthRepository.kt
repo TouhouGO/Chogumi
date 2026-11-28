@@ -35,6 +35,9 @@ class LoginAttempt internal constructor(internal val web: WebLoginAttempt)
 /** 账号密码登录的一张验证码图（GIF），连同它所属的那次登录：提交时把 [attempt] 交回 [AuthRepository.loginWithPassword]。 */
 class PasswordCaptcha(val attempt: LoginAttempt, val image: ByteArray)
 
+/** 等待交给登录页的一次失败；原因相同的两次失败也有不同身份。 */
+class PendingLoginFailure internal constructor(val reason: Failure)
+
 /** 本地会话唯一来源；初始化失败与确认游客严格区分，业务网络不阻塞启动。 */
 class AuthRepository(
     private val authApi: AuthApi,
@@ -50,11 +53,17 @@ class AuthRepository(
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
     private val _loginProcessing = MutableStateFlow(false)
     val loginProcessing: StateFlow<Boolean> = _loginProcessing.asStateFlow()
-    /** 最近一次登录失败的原因；开始新一次登录时清空。 */
-    private val _loginError = MutableStateFlow<Failure?>(null)
-    val loginError: StateFlow<Failure?> = _loginError.asStateFlow()
+    /** 当前待交付的失败，开始登录或登出时清空；登录页通过 [claimLoginError] 取走。 */
+    private val _loginError = MutableStateFlow<PendingLoginFailure?>(null)
+    val loginError: StateFlow<PendingLoginFailure?> = _loginError.asStateFlow()
     private val initializationMutex = Mutex()
     private val loginMutex = Mutex()
+
+    fun claimLoginError(pending: PendingLoginFailure): Boolean = _loginError.compareAndSet(pending, null)
+
+    private fun reportLoginError(reason: Failure) {
+        _loginError.value = PendingLoginFailure(reason)
+    }
 
     init {
         scope.launch {
@@ -152,7 +161,7 @@ class AuthRepository(
     fun handleCallback(code: String, state: String) {
         scope.launch {
             outcomeOf { onCallback(code, state) }.failureOrNull()?.let {
-                if (!_isLoggedIn.value) _loginError.value = it
+                if (!_isLoggedIn.value) reportLoginError(it)
             }
         }
     }
@@ -177,7 +186,7 @@ class AuthRepository(
     fun handleCallbackError(error: String, state: String) {
         scope.launch {
             outcomeOf { onCallbackError(error, state) }.failureOrNull()?.let {
-                if (!_isLoggedIn.value) _loginError.value = it
+                if (!_isLoggedIn.value) reportLoginError(it)
             }
         }
     }
@@ -185,15 +194,15 @@ class AuthRepository(
     internal suspend fun onCallbackError(error: String, state: String) {
         loginMutex.withLock {
             if (!verifyCallbackState(state)) return@withLock
-            if (!_isLoggedIn.value) _loginError.value = oauthCallbackFailure(error)
+            reportLoginError(oauthCallbackFailure(error))
         }
     }
 
     private suspend fun verifyCallbackState(state: String): Boolean {
+        ensureInitialized()
+        if (_sessionState.value !is SessionState.Unauthenticated) return false
         if (tokenStore.consumeOAuthState(state)) return true
-        // 对不上：伪造的、空的，或是已被一次登录作废的授权。回调不属于当前登录流程，账号并没有变。
-        // 已登录时没有人在等这次回调（登录页只对游客开着），不提示：否则它留到下次打开登录页才冒出来。
-        if (!_isLoggedIn.value) _loginError.value = Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH)
+        reportLoginError(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH))
         return false
     }
 
@@ -223,7 +232,7 @@ class AuthRepository(
                 if (withWeb != null) webSessions.save(completed, withWeb.session)
                 tokenStore.commitForSession(completed) { setState(completed.toState()) }
             }
-            (outcome as? Outcome.Failed)?.let { _loginError.value = it.failure }
+            (outcome as? Outcome.Failed)?.let { reportLoginError(it.failure) }
             return outcome is Outcome.Success
         } finally {
             // 没登成就清掉写了一半的令牌：失败时，以及途中被取消时（outcome 还是 null）。换了号时令牌已归新的那次登录，不动。
@@ -248,7 +257,7 @@ class AuthRepository(
             }
             // 换了号：随后的 sessionFlow 负责同步最新身份。
             if (cleaned is Outcome.Failed) {
-                _loginError.value = cleaned.failure
+                reportLoginError(cleaned.failure)
                 setState(SessionState.InitializationError)
             } else if (synced is Outcome.Failed && synced.failure != Failure.SessionChanged) {
                 setState(SessionState.InitializationError)

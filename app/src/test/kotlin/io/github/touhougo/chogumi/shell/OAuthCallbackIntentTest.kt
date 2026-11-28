@@ -69,12 +69,12 @@ class OAuthCallbackIntentTest {
 
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied&state=$state")
 
-            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value)
+            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value?.reason)
             assertFalse(auth.isLoggedIn.value)
 
             val stateWithFragment = auth.buildAuthorizeUrl().substringAfter("state=")
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied&state=$stateWithFragment#frag")
-            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value)
+            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value?.reason)
         } finally {
             resources.close()
         }
@@ -89,15 +89,15 @@ class OAuthCallbackIntentTest {
             val scopeJob = resources.scope.coroutineContext[Job]!!
 
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied&state=forged")
-            assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), auth.loginError.value)
+            assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), auth.loginError.value?.reason)
 
             val validState = auth.buildAuthorizeUrl().substringAfter("state=")
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied")
-            assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), auth.loginError.value)
+            assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), auth.loginError.value?.reason)
 
             // 缺少 state 的回调没有消费掉有效 state，后续真回调仍生效
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied&state=$validState")
-            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value)
+            assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), auth.loginError.value?.reason)
 
             assertTrue(auth.loginWithToken("active-token"))
             dispatch(activity, scopeJob, "chogumi://oauth/callback?error=access_denied&state=forged")
