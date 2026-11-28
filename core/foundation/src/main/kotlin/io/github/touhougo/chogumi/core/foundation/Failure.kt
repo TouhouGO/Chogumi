@@ -99,6 +99,9 @@ enum class RejectReason {
     /** 这件事只有网页能做，要 bgm.tv 网页登录：还没有网页会话，或者网页那边已经登出、过期。 */
     WEB_LOGIN_REQUIRED,
 
+    /** 当前登录授权缺少接口要求的权限范围（p1 缺 `<read|write>:<domain>`，或 v0 回 `insufficient token scope`），退出后重新登录才能补齐。 */
+    TOKEN_SCOPE_MISSING,
+
     /** 账号密码登录：验证码填错了（网站出错页这样说）。 */
     LOGIN_CAPTCHA_WRONG,
 

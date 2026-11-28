@@ -19,6 +19,7 @@ import io.ktor.client.request.forms.FormDataContent
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import java.io.File
 import java.io.IOException
@@ -50,6 +51,10 @@ class AuthRepositoryTest {
 
 
     private val config = AuthConfig("cid", "secret", "chogumi://oauth/callback")
+    private val expectedScope =
+        "read:collection,write:collection,read:indices,write:indices,read:topic,write:topic," +
+            "read:relationship,write:relationship,read:notify,write:notify,read:user,write:user"
+    private val webRequests = ConcurrentRequestRecorder()
 
     private class Handler {
         val tokenRequests = AtomicInteger()
@@ -149,7 +154,10 @@ class AuthRepositoryTest {
         val url = repo.buildAuthorizeUrl()
         assertTrue(url.startsWith("https://bgm.tv/oauth/authorize?client_id=cid&response_type=code"))
         assertTrue(url.contains("redirect_uri=chogumi%3A%2F%2Foauth%2Fcallback"))
+        val parsedUrl = Url(url)
+        assertEquals(expectedScope, parsedUrl.parameters["scope"])
         val state = url.substringAfter("state=")
+        assertEquals(state, parsedUrl.parameters["state"])
         assertTrue(repo.onCallback(code = "the_code", state = state))
         assertTrue(repo.isLoggedIn.value)
         // 用过即删：state 在校验时已消费
@@ -364,6 +372,7 @@ class AuthRepositoryTest {
 
     /** bgm.tv 网页：验证码 abcd 才登录成功（发 chii_auth），授权过本应用，授权页直接跳回回调地址带 code。 */
     private val webSite = testWebClient { request ->
+        webRequests.record(request)
         when (request.url.encodedPath) {
             "/login" -> respond("""<input type="hidden" name="formhash" value="f0f0" />""", HttpStatusCode.OK)
             "/signup/captcha" -> respond(byteArrayOf(0x47), HttpStatusCode.OK)
@@ -386,6 +395,9 @@ class AuthRepositoryTest {
 
         assertTrue(repo.loginWithPassword(attempt, "a@b.c", "pw", "abcd"), "登录应当成功")
 
+        val authorizeRequest = webRequests.single { it.url.encodedPath == "/oauth/authorize" }
+        assertEquals(expectedScope, authorizeRequest.url.parameters["scope"])
+        assertTrue(authorizeRequest.url.parameters["state"]!!.isNotBlank())
         assertTrue(repo.isLoggedIn.value)
         assertEquals("at", tokenStore.accessToken())
         assertEquals(1, handler.tokenRequests.get())

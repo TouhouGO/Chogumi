@@ -89,6 +89,15 @@ class NsfwPreferenceRepositoryTest {
         /** PATCH 被拒：账号当前无权修改。 */
         fun forbidden(): HttpResponseData = with(handle) { respondError(HttpStatusCode.Forbidden) }
 
+        /** 接口因令牌缺少 [scope] 被 403 拒绝。 */
+        fun scopeForbidden(scope: String): HttpResponseData = with(handle) {
+            respond(
+                content = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to $scope","statusCode":403}""",
+                status = HttpStatusCode.Forbidden,
+                headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
+
         /** PATCH 命中服务端 5xx：端点整体不可用（线上实测的形态）。 */
         fun serverError(): HttpResponseData = with(handle) {
             respond(
@@ -228,6 +237,19 @@ class NsfwPreferenceRepositoryTest {
         assertFalse(h.repository.showNsfw(), "被拒后开关不得停在用户拨到的位置")
     }
 
+    @Test
+    fun `PATCH返回缺少令牌权限403是授权缺少权限_保留已缓存的canSet`() = runTest {
+        val h = harness { if (isPatch) scopeForbidden("write:user") else ok(allowNsfw = false, showNsfwSubject = false, canSet = true) }
+        h.tokenStore.loginAs(1001)
+        h.repository.refresh()
+
+        val result = h.repository.setShowNsfw(true)
+
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), assertIs<Outcome.Failed>(result).failure)
+        assertTrue(h.repository.cached()!!.canSetNsfwSubject, "令牌缺少权限不是账号未满 60 天，不能把账号记成不可改")
+        assertFalse(h.repository.showNsfw())
+    }
+
     // ---- 5xx：端点整体不可用（2026-09-28 线上实测） ----
 
     @Test
@@ -314,6 +336,20 @@ class NsfwPreferenceRepositoryTest {
         val result = h.repository.setShowNsfw(true)
 
         assertEquals(Failure.Rejected(RejectReason.PRIVACY_SETTING_UNAVAILABLE), assertIs<Outcome.Failed>(result).failure)
+    }
+
+    @Test
+    fun `网页提交后回读缺少令牌权限403保留授权缺少权限_不当成去网页端改`() = runTest {
+        val site = TestWebSite(userId = 1001)
+        site.pages["/settings"] = settingsPage(nsfwChecked = false)
+        val h = harness(site) { if (isPatch) serverError() else scopeForbidden("read:user") }
+        h.tokenStore.loginAs(1001)
+        testWebSessionRepository(h.tokenStore, site.client).save(h.tokenStore.session(), WebSession("chii_auth=c00k1e"))
+
+        val result = h.repository.setShowNsfw(true)
+
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), assertIs<Outcome.Failed>(result).failure)
+        assertEquals(listOf("https://bgm.tv/settings"), site.submitted.map { it.first })
     }
 
     // ---- 请求体形状 ----

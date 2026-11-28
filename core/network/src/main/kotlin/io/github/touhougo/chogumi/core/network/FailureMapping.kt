@@ -22,7 +22,7 @@ import kotlinx.serialization.SerializationException
 /**
  * 异常 → 失败原因（[Failure]），**全仓唯一的判定处**。文案不在这里：界面按语言取（core:ui `Failure.text()`）。
  *
- * 服务端错误体（v0 与 p1 都是英文）只用来认 OAuth / p1 错误码，原文从不上屏；认不出的异常记为 [Failure.Unknown]，
+ * 服务端错误体（v0 与 p1 都是英文）只用来认 OAuth / p1 错误码与令牌缺权限，原文从不上屏；认不出的异常记为 [Failure.Unknown]，
  * 并写一行不含消息与参数的诊断（类型链 + 代码位置），排障用。这行经 Ktor 默认 logger 走 SLF4J，
  * 只有调试包带了 SLF4J 实现（app 的 `debugImplementation(libs.slf4j.simple)`），所以只在调试包里看得到。
  */
@@ -32,7 +32,10 @@ internal suspend fun Throwable.toFailure(logger: Logger): Failure = when (this) 
     is FailureException -> failure
     // 数据层拿它回退到 POST 创建收藏；漏到这里时仍是它本来的 404，不是认不出的异常
     is CollectionNotCollectedException -> Failure.Http(HttpStatusCode.NotFound.value)
-    is ResponseException -> errorBody().let { body -> rejectionOf(body?.code) ?: Failure.Http(response.status.value, OAuthError.of(body?.error)) }
+    is ResponseException -> errorBody().let { body ->
+        val status = response.status.value
+        rejectionOf(status, body?.code, body?.description, body?.message) ?: Failure.Http(status, OAuthError.of(body?.error))
+    }
     is SerializationException -> Failure.BadResponse
     else -> networkFailure() ?: run {
         // 诊断失败不能影响结果
@@ -62,14 +65,25 @@ internal fun Throwable.isRetryableNetworkFailure(): Boolean = networkFailure().l
 private suspend fun ResponseException.errorBody(): ErrorDetailDto? = runCatching { response.body<ErrorDetailDto>() }.getOrNull()
 
 /**
- * p1 错误码里能直接说清原因的：人机验证没过（`CAPTCHA_ERROR`）、非公开小组没加入（`NOT_JOIN_PRIVATE_GROUP_ERROR`）。
- * 两者服务端都回 401，按状态码会被说成登录失效。其余错误码按状态码处理。
+ * 服务端错误体里能直接说清原因的拒绝：
+ * - p1 人机验证没过（`CAPTCHA_ERROR`）、非公开小组没加入（`NOT_JOIN_PRIVATE_GROUP_ERROR`）：服务端都回 401，按状态码会被说成登录失效；
+ * - 令牌缺少接口要求的权限范围：p1 回 403 `NOT_ALLOWED` 且说明为 `you don't have permission to <read|write>:<domain>`
+ *   （禁言、关帖、未满 60 天改 NSFW 等业务 403 同用 `NOT_ALLOWED`，末尾是英文短语，仍按状态码交给上层），
+ *   v0 回 403 且 `description` 为 `insufficient token scope`。
  */
-private fun rejectionOf(code: String?): Failure? = when (code) {
-    "CAPTCHA_ERROR" -> Failure.Rejected(RejectReason.VERIFICATION_FAILED)
-    "NOT_JOIN_PRIVATE_GROUP_ERROR" -> Failure.Rejected(RejectReason.GROUP_MEMBERS_ONLY)
+private fun rejectionOf(status: Int, code: String?, description: String?, detail: String?): Failure? = when {
+    code == "CAPTCHA_ERROR" -> Failure.Rejected(RejectReason.VERIFICATION_FAILED)
+    code == "NOT_JOIN_PRIVATE_GROUP_ERROR" -> Failure.Rejected(RejectReason.GROUP_MEMBERS_ONLY)
+    status == HttpStatusCode.Forbidden.value && isTokenScopeMissing(code, description, detail) ->
+        Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)
     else -> null
 }
+
+private fun isTokenScopeMissing(code: String?, description: String?, detail: String?): Boolean =
+    description == "insufficient token scope" ||
+        (code == "NOT_ALLOWED" && detail != null && SCOPE_DENIED_MESSAGE.matches(detail))
+
+private val SCOPE_DENIED_MESSAGE = Regex("^you don't have permission to (?:read|write):[a-z_]+$")
 
 /** 未分类异常的诊断指纹：原因链有界且按身份去重，保留原始异常和转换边界的位置；不含任何消息。 */
 private fun Throwable.unknownErrorDiagnostic(): String {

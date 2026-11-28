@@ -6,7 +6,10 @@ import io.github.touhougo.chogumi.core.network.testApiClient
 import io.github.touhougo.chogumi.core.network.toFailure
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
@@ -14,14 +17,32 @@ import kotlinx.coroutines.test.runTest
 /** 改 NSFW 偏好被拒时，失败原因由接口层直接给出，经 `toFailure()` 原样取回，不落成「未知错误」。 */
 class PrivacyApiTest {
 
-    private suspend fun patchFailure(status: HttpStatusCode): Failure {
-        val api = PrivacyApi(testApiClient(MockEngine { respond(content = "{}", status = status) }))
+    private suspend fun patchFailure(status: HttpStatusCode, body: String = "{}"): Failure {
+        val api = PrivacyApi(
+            testApiClient(
+                MockEngine {
+                    respond(
+                        content = body,
+                        status = status,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                },
+            ),
+        )
         return runCatching { api.patchShowNsfw("token-a", value = true) }.exceptionOrNull()!!.toFailure()
     }
 
     @Test
     fun `403 是账号注册未满 60 天`() = runTest {
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden))
+        val prose = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to set nsfw subject preference","statusCode":403}"""
+        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden, prose))
+        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden, "{}"))
+    }
+
+    @Test
+    fun `403 缺少令牌权限是授权缺少权限_不当成账号注册未满 60 天`() = runTest {
+        val missingScope = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to write:user","statusCode":403}"""
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), patchFailure(HttpStatusCode.Forbidden, missingScope))
     }
 
     @Test

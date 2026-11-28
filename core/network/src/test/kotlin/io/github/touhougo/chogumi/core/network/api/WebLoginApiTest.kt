@@ -26,7 +26,13 @@ import kotlinx.coroutines.test.runTest
 class WebLoginApiTest {
 
     private val config = AuthConfig("cid", "secret", "chogumi://oauth/callback")
-    private val authorizeUrl = "https://bgm.tv/oauth/authorize?client_id=cid&response_type=code&redirect_uri=chogumi%3A%2F%2Foauth%2Fcallback&state=s"
+    private val expectedScope =
+        "read:collection,write:collection,read:indices,write:indices,read:topic,write:topic," +
+            "read:relationship,write:relationship,read:notify,write:notify,read:user,write:user"
+    private val authorizeUrl = AuthApi(
+        createWebHttpClient(MockEngine { error("unused") }, customizers = emptyList()),
+        config,
+    ).authorizeUrl("s")
 
     private val loginPage = """
         <form id="loginForm" method="post" action="/FollowTheRabbit">
@@ -38,17 +44,21 @@ class WebLoginApiTest {
     private fun errorPage(text: String) =
         """<div id="colunmNotice"><div class="message"><h2>出错了</h2><p class="text">$text</p></div></div>"""
 
-    /** 授权页：授权表单之外还有一张搜索表单（GET），只该提交授权那张。 */
-    private val authorizePage = """
-        <form action="/subject_search" method="get"><input type="hidden" name="cat" value="all"></form>
-        <form action="/oauth/authorize?client_id=cid&amp;response_type=code&amp;state=s" method="post" name="new_authorization">
-        <input type="hidden" name="formhash" value="f0f0">
-        <input type="hidden" name="redirect_uri" value="">
-        <input type="hidden" name="client_id" value="cid">
-        <input type="text" name="note" value="不提交">
-        <input class="inputBtn" type="submit" name="submit" value="授权">
-        </form>
-    """.trimIndent()
+    /** 授权页：与 `templates/oauth/authorize.liquid` 一致（空 action、隐藏 scope），另带一张 GET 搜索表单，只该提交授权那张。 */
+    private fun authorizePage(scope: String, action: String = ""): String {
+        val actionAttr = if (action.isEmpty()) "" else """ action="$action""""
+        return """
+            <form action="/subject_search" method="get"><input type="hidden" name="cat" value="all"></form>
+            <form id='authForm'$actionAttr method='post' name='auth'>
+            <input type='hidden' name='formhash' value='f0f0'>
+            <input type='hidden' name='redirect_uri' value=''>
+            <input type='hidden' name='client_id' value='cid'>
+            <input type='hidden' name='scope' value='$scope'>
+            <input type='text' name='note' value='不提交'>
+            <input class='inputBtn' type='submit' name='submit' value='授权'>
+            </form>
+        """.trimIndent()
+    }
 
     private val captchaImage = byteArrayOf(0x47, 0x49, 0x46, 0x38)
 
@@ -89,7 +99,8 @@ class WebLoginApiTest {
                 }
             }
             "/oauth/authorize" -> when {
-                request.method == HttpMethod.Get && !alreadyAuthorized -> respond(authorizePage, HttpStatusCode.OK)
+                request.method == HttpMethod.Get && !alreadyAuthorized ->
+                    respond(authorizePage(request.url.parameters["scope"].orEmpty()), HttpStatusCode.OK)
                 else -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "chogumi://oauth/callback?code=CODE&state=s"))
             }
             else -> respond("", HttpStatusCode.NotFound)
@@ -112,10 +123,16 @@ class WebLoginApiTest {
         assertEquals("CODE", api.authorize(attempt, authorizeUrl))
         val submitted = requests.last()
         assertEquals(HttpMethod.Post, submitted.method)
-        assertEquals("https://bgm.tv/oauth/authorize?client_id=cid&response_type=code&state=s", submitted.url.toString())
+        assertEquals(authorizeUrl, submitted.url.toString())
         assertEquals("chii_auth=AUTH", submitted.headers[HttpHeaders.Cookie])
         assertEquals(
-            mapOf("formhash" to listOf("f0f0"), "redirect_uri" to listOf(""), "client_id" to listOf("cid"), "submit" to listOf("授权")),
+            mapOf(
+                "formhash" to listOf("f0f0"),
+                "redirect_uri" to listOf(""),
+                "client_id" to listOf("cid"),
+                "scope" to listOf(expectedScope),
+                "submit" to listOf("授权"),
+            ),
             submitted.form().entries().associate { (name, values) -> name to values },
             "只交隐藏字段与授权按钮",
         )
@@ -207,7 +224,10 @@ class WebLoginApiTest {
         val api = api { request ->
             when (request.url.encodedPath) {
                 "/login" -> respond(loginPage, HttpStatusCode.OK)
-                else -> respond(authorizePage.replace("/oauth/authorize?", "https://evil.example/oauth/authorize?"), HttpStatusCode.OK)
+                else -> respond(
+                    authorizePage(expectedScope, action = "https://evil.example/oauth/authorize?client_id=cid"),
+                    HttpStatusCode.OK,
+                )
             }
         }
         val attempt = api.start()

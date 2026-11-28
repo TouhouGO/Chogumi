@@ -37,7 +37,7 @@ suspend inline fun <T> outcomeOf(block: () -> T): Outcome<T> = try {
 
 /**
  * 这个写接口在服务端稳定 5xx（Bangumi 那边的故障，与请求形态无关）：改用网页做同一件事（[onWeb]：带网页会话打开操作链接，
- * 再回读接口确认）。网页也没做成时，界面要能照着做：没有网页会话（要账号密码登录）、途中没登录或换了号、网络不通，原样给出；
+ * 再回读接口确认）。网页也没做成时，界面要能照着做：没有网页会话（要账号密码登录）、令牌缺少回读权限、途中没登录或换了号、网络不通，原样给出；
  * 其余（网页报错、回读仍未生效）换成「去网页端操作」的 [reason]。不是 5xx 的失败原样。
  *
  * 超时不补：超时后不知道服务端做没做，而这里的网页那一步是「点一次操作链接」（解除好友、绝交、取消收藏角色、删动态），
@@ -69,6 +69,7 @@ private suspend fun <T> Outcome<T>.onWebWhen(reason: RejectReason, onWeb: suspen
 /** 网页那一步的失败里，换成「去网页端操作」反而误导的那些。 */
 private fun Failure.keptFromWeb(): Boolean = when (this) {
     Failure.Rejected(RejectReason.WEB_LOGIN_REQUIRED),
+    Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING),
     Failure.NotLoggedIn,
     Failure.SessionChanged,
     Failure.Offline,
@@ -79,7 +80,8 @@ private fun Failure.keptFromWeb(): Boolean = when (this) {
 }
 
 /**
- * 发言类写接口被 403 拒绝（服务端的 `NOT_ALLOWED`）：失败原因换成说得清的 [reason]。别的失败原样。
+ * 发言类写接口被业务 403 拒绝（服务端的 `NOT_ALLOWED`）：失败原因换成说得清的 [reason]。
+ * 已被 [toFailure] 认出具体原因的拒绝（如 [RejectReason.TOKEN_SCOPE_MISSING]）与其他失败原样保留。
  * 发帖、回复、发动态 → [RejectReason.POSTING_NOT_ALLOWED]（账号被禁言、话题已关闭）；
  * 改自己的楼 → [RejectReason.EDIT_NOT_ALLOWED]（楼下已有回复、话题已关闭）。
  */
