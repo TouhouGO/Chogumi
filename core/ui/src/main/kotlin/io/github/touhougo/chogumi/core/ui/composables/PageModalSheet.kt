@@ -72,6 +72,8 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.navigation.LocalPageSheetLayer
 import io.github.touhougo.chogumi.core.ui.common.navigation.PageSheetSlotHost
+import io.github.touhougo.chogumi.core.ui.common.navigation.nextPageSheetOrder
+import io.github.touhougo.chogumi.core.ui.common.navigation.syncPageSheetOrder
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -126,7 +128,9 @@ fun PageModalSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val id = rememberSaveable { UUID.randomUUID().toString() }
-    PageSheetSlotHost(id) {
+    val order = rememberSaveable { nextPageSheetOrder() }
+    syncPageSheetOrder(order)
+    PageSheetSlotHost(id, order) {
         SheetLayer(id, onDismiss, fullHeight, !fullHeight && !growsWithContent, containerColor, hideRequested, inputFocus, snackbar, content)
     }
 }
@@ -241,8 +245,8 @@ private fun SheetLayer(
     val shown = !closing
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        // 一登记就接管返回键：首开动画还没开始时按返回，关的是面板，不是退出所在页
-        isBackEnabled = shown,
+        // 一登记就接管返回键，多张叠放时只由最上面那张还开着的面板接管
+        isBackEnabled = shown && layer?.isTopOpenSheet(id) != false,
         onBackCompleted = hide,
     )
 
