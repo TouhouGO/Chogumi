@@ -212,20 +212,13 @@ class FailureMappingTest {
     }
 
     @Test
-    fun `p1 业务 403 仍按状态码交给上层区分原因`() = runTest {
-        // 关帖、未满 60 天改 NSFW 等业务拒绝同用 NOT_ALLOWED，但 message 是英文短语而非 <read|write>:<domain>
+    fun `p1 关帖的 403 按状态码交给上层`() = runTest {
         val closedTopic = failureFor(
             HttpStatusCode.Forbidden,
             """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to reply to a closed topic","statusCode":403}""",
             url = "https://next.bgm.tv/p1/subjects/-/topics/1/replies",
         )
-        val nsfwDenied = failureFor(
-            HttpStatusCode.Forbidden,
-            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to set nsfw subject preference","statusCode":403}""",
-            url = "https://next.bgm.tv/p1/privacy",
-        )
         assertEquals(Failure.Http(403), closedTopic)
-        assertEquals(Failure.Http(403), nsfwDenied)
     }
 
     @Test

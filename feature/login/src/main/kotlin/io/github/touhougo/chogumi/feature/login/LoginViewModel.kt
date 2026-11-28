@@ -7,10 +7,13 @@ import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.AuthRepository
 import io.github.touhougo.chogumi.core.data.repository.LoginAttempt
 import io.github.touhougo.chogumi.core.data.repository.PasswordCaptcha
-import io.github.touhougo.chogumi.core.data.util.launchWrite
 import io.github.touhougo.chogumi.core.data.util.loadOutcome
+import io.github.touhougo.chogumi.core.data.util.outcomeOf
+import io.github.touhougo.chogumi.core.data.util.storageOutcomeOf
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.hiddenFailureOf
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.netroute.DirectRouteHint
@@ -18,7 +21,6 @@ import io.github.touhougo.chogumi.core.netroute.looksUnreachable
 import io.github.touhougo.chogumi.core.res.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -62,6 +64,8 @@ class LoginViewModel(
      * 同一帧里点两下它还是 false，所以重复提交拦在这里。
      */
     private var loginJob: Job? = null
+    private var attachedPages = 0
+    private var noticeRound = 0L
 
     private val submitting: Boolean get() = currentState.processing || loginJob?.isActive == true
 
@@ -70,16 +74,39 @@ class LoginViewModel(
             .onEach { processing -> updateState { it.copy(processing = processing) } }
             .launchIn(viewModelScope)
 
-        // 只提示本 ViewModel 在时发生的失败：订阅时已有的那条属于它之前的界面（Activity 结束过又重开），早已提示过。
-        authRepository.loginError
-            .drop(1)
-            .filterNotNull()
-            .onEach(::postFailure)
-            .launchIn(viewModelScope)
-
         authRepository.isLoggedIn
             .onEach { loggedIn -> if (loggedIn) discardAttempt() else loadCaptcha(attempt = null) }
             .launchIn(viewModelScope)
+    }
+
+    internal fun enterPage() {
+        if (attachedPages++ == 0 && !authRepository.isLoggedIn.value && !submitting && currentState.captcha is Load.Failed) {
+            loadCaptcha(attempt = null)
+        }
+    }
+
+    internal fun leavePage(exit: PageExit) {
+        attachedPages--
+        if (attachedPages > 0) return
+        when (exit) {
+            PageExit.RETAIN -> Unit
+            PageExit.COVER -> { resetNotices() }
+            PageExit.ABANDON -> {
+                resetNotices()
+                authRepository.abandonLogin()
+            }
+        }
+    }
+
+    internal suspend fun deliverLoginFailures() {
+        authRepository.loginError.filterNotNull().collect { pending ->
+            if (authRepository.claimLoginError(pending)) postFailure(pending.reason)
+        }
+    }
+
+    private fun resetNotices(): Long {
+        failures.current.value?.let(failures::consume)
+        return ++noticeRound
     }
 
     private fun suggestsDirect(failure: Failure) = directAvailable.value && looksUnreachable(failure)
@@ -102,6 +129,7 @@ class LoginViewModel(
 
     /** 登上了：这次登录用完了，填过的字（含密码）不留到下次登出后。 */
     private fun discardAttempt() {
+        resetNotices()
         cancelSection(CAPTCHA_SECTION)
         updateState { LoginUiState(processing = it.processing) }
     }
@@ -117,10 +145,13 @@ class LoginViewModel(
 
     /** 换一张验证码，填过的字作废。 */
     private fun loadCaptcha(attempt: LoginAttempt?) {
+        val owner = noticeRound
         updateState { it.copy(form = it.form.copy(captcha = "")) }
         // 验证码的失败提示只在这一处定（区块自己不发）：在结果落到页面状态之前，页面看到失败时提示已经在了
         launchSection(CAPTCHA_SECTION, failures = null, {
-            loadOutcome { authRepository.passwordCaptcha(attempt) }.onEach { noticeCaptchaFailure(it, attempt) }
+            loadOutcome { authRepository.passwordCaptcha(attempt) }.onEach {
+                if (owner == noticeRound && attachedPages > 0) noticeCaptchaFailure(it, attempt)
+            }
         }, { it.captcha }) {
             copy(captcha = it)
         }
@@ -130,17 +161,30 @@ class LoginViewModel(
         val form = currentState.form
         val attempt = currentState.captcha.valueOrNull()?.attempt
         if (!form.complete || attempt == null || submitting) return
+        resetNotices()
         loginJob = viewModelScope.launch {
-            // 结果经 isLoggedIn / loginError 回流到 UI。没登录上时网站要的是新的一次登录、新的验证码。
-            if (!authRepository.loginWithPassword(attempt, form.email.trim(), form.password, form.captcha.trim())) {
+            // 结果经 isLoggedIn / loginError 回流到 UI。没登录上时网站要的是新的一次登录、新的验证码；
+            // 提交出去的 attempt 已经消耗，即使等待期间离开了页面也要换掉它。
+            if (!authRepository.loginWithPassword(attempt, form.email.trim(), form.password, form.captcha.trim()) &&
+                !authRepository.isLoggedIn.value &&
+                currentState.captcha.valueOrNull()?.attempt === attempt
+            ) {
                 loadCaptcha(attempt = null)
             }
         }
     }
 
     fun onBrowserLogin(onReady: (url: String) -> Unit) {
-        viewModelScope.launchWrite(failures) {
-            onReady(authRepository.buildAuthorizeUrl())
+        if (submitting) return
+        val owner = resetNotices()
+        viewModelScope.launch {
+            val result = storageOutcomeOf { authRepository.buildAuthorizeUrl() }
+            if (owner != noticeRound) return@launch
+            val failure = when (result) {
+                is Outcome.Success -> outcomeOf { onReady(result.value) }.failureOrNull()
+                is Outcome.Failed -> result.failure
+            }
+            if (failure != null && owner == noticeRound) failures.post(failure)
         }
     }
 
@@ -152,6 +196,7 @@ class LoginViewModel(
 
     fun onManualTokenSubmit() {
         if (submitting) return
+        resetNotices()
 
         val token = currentState.manualToken.trim()
         clearManualToken()
@@ -169,6 +214,9 @@ class LoginViewModel(
 }
 
 private const val CAPTCHA_SECTION = "captcha"
+
+/** 登录页离开组合时的归宿：配置重建原样保留；被设置页暂时盖住只清提示；真正离开则一并放弃在途授权。 */
+internal enum class PageExit { RETAIN, COVER, ABANDON }
 
 /** 提示条上的「试试直连」：点了去设置的「网络」页（[LoginScreen] 认出它）。 */
 internal val TryDirectRoute = NoticeAction(R.string.login_try_direct)

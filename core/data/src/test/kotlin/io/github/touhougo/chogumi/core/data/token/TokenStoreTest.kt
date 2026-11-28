@@ -5,9 +5,7 @@ import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class TokenStoreTest {
     @get:org.junit.Rule
@@ -22,9 +20,9 @@ class TokenStoreTest {
         assertEquals("rt", s.refreshGrant()?.refreshToken)
         assertEquals(42, s.session().userId)
         assertEquals("fixture_user", s.session().username)
-        assertFalse(s.consumeOAuthState("forged"), "对不上的不消费")
-        assertTrue(s.consumeOAuthState("state123"))
-        assertFalse(s.consumeOAuthState("state123"), "state 用过即删")
+        assertEquals(OAuthStateMatch.MISMATCH, s.consumeOAuthState("forged"), "对不上的不消费")
+        assertEquals(OAuthStateMatch.MATCHED, s.consumeOAuthState("state123"))
+        assertEquals(OAuthStateMatch.NO_PENDING, s.consumeOAuthState("state123"), "state 用过即删")
     }
 
     @Test

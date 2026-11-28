@@ -220,7 +220,7 @@ class SessionFailureRecoveryTest {
         try { auth.loginWithToken("fixture-token") } catch (e: Exception) { escaped = e }
         assertNull("登录清理失败不能裸抛", escaped)
         assertFalse(auth.loginProcessing.value)
-        assertEquals(Failure.Storage, auth.loginError.value)
+        assertEquals(Failure.Storage, auth.loginError.value?.reason)
         assertEquals(SessionState.InitializationError, auth.sessionState.value)
         failWrites = false
         auth.ensureInitialized()

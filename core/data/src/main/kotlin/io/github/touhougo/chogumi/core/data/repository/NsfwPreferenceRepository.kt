@@ -27,8 +27,7 @@ import kotlinx.coroutines.flow.map
 /**
  * 服务端隐私偏好里与 NSFW 显示相关的三项。
  *
- * [allowNsfw] 是**服务端算出来的最终结论**（开关打开 && 注册满 60 天 && 未封禁），
- * 客户端不得自行推导 —— 60 天这条客户端算不出来，只能信服务端。
+ * [allowNsfw] 是服务端根据开关与账号资格算出的最终结论，客户端不自行推导。
  */
 data class NsfwPreference(
     val allowNsfw: Boolean,
@@ -111,8 +110,8 @@ class NsfwPreferenceRepository(
     /**
      * 切换 `show_nsfw_subject`，成功后以**响应体**写缓存。
      *
-     * 服务端 403 表示账号当前无权修改（[RejectReason.NSFW_ACCOUNT_TOO_NEW]，"注册满 60 天后可开启"），同步把
-     * `canSetNsfwSubject` 置 false（服务端是权威），UI 据此切到禁用态。
+     * 仅在服务端明确拒绝账号修改偏好（[RejectReason.NSFW_SETTING_NOT_ALLOWED]）时把 `canSetNsfwSubject` 置 false；
+     * 缺少令牌权限或未知的 403 只提示，不改缓存。
      *
      * 接口在服务端恒 5xx（guide §1.2）：改用网页会话提交个人设置页的表单（[onWebIfUnconfirmed]），做完回读隐私设置，
      * `showNsfwSubject` 对上才算做成，并以回读的结果写缓存。接口超时也这样补：表单是整张提交、把这一项设成目标值，
@@ -157,7 +156,7 @@ class NsfwPreferenceRepository(
      *   **注意它是 CancellationException 的子类**，但语义是"换号了、结果作废"，
      *   不是"协程被取消"。若照直 `throw`，用户在刷新途中换号就会打死观察者，
      *   正是"换号后不再刷新"的成因；[outcomeOf] 先于取消分支认出它；
-     * - 网络/解析/写缓存失败 → 失败（服务端拒绝改 NSFW 偏好的两种原因由 PrivacyApi 直接给出）。
+     * - 网络/解析/写缓存失败 → 失败。
      *
      * 失败只写错误态、不落地任何值，避免把 A 账号的响应写进 B 账号分区。
      */
@@ -189,8 +188,7 @@ class NsfwPreferenceRepository(
                     }
                 }
                 val written = outcomeOf { block(session, token, store) }
-                // 403 才记下「不可改」；网络或网页失败不改变账号权限。存储失败也在同一 Outcome 边界内。
-                if (written is Outcome.Failed && written.failure == Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW)) {
+                if (written is Outcome.Failed && written.failure == Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED)) {
                     tokenStore.commitForSession(session) { onForbidden(userId) }
                 }
                 when (written) {

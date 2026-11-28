@@ -59,7 +59,6 @@ class ContentSettingsViewModel(
             when (result) {
                 is Outcome.Success -> settleNsfw(session, round, result.value.toState())
                 is Outcome.Failed -> {
-                    // 403 已在缓存里记下禁用；缓存读失败仍结束在途态，只保留同一会话的已确认值。
                     val restored = outcomeOf { nsfwPreferenceRepository.cached(session) }
                     if (!ownsNsfw(session, round) || (restored as? Outcome.Failed)?.failure == Failure.SessionChanged) return@launch
                     val next = when (restored) {

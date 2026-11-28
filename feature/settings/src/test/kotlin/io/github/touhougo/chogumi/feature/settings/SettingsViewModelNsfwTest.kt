@@ -44,7 +44,6 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
@@ -318,7 +317,13 @@ class SettingsViewModelNsfwTest {
                 )
             }
 
-        fun privacyForbidden(): HttpResponseData = with(handle) { respondError(HttpStatusCode.Forbidden) }
+        fun privacyForbidden(): HttpResponseData = with(handle) {
+            respond(
+                """{"code":"NOT_ALLOWED","message":"you don't have permission to set nsfw subject preference"}""",
+                HttpStatusCode.Forbidden,
+                headersOf("Content-Type", ContentType.Application.Json.toString()),
+            )
+        }
 
         /** /p1/privacy PATCH 命中 5xx（线上实测形态）。 */
         fun privacyServerError(): HttpResponseData = with(handle) {
@@ -865,7 +870,7 @@ class SettingsViewModelNsfwTest {
     // ---- 状态三：已登录但无权修改 ----
 
     @Test
-    fun `canSetNsfwSubject为false时禁用并显示60天提示`() {
+    fun `canSetNsfwSubject为false时禁用且不发起修改`() {
         val h = harness {
             when {
                 path.endsWith("/v0/me") -> me()
@@ -992,7 +997,7 @@ class SettingsViewModelNsfwTest {
 
         h.content.onNsfwChange(true)
 
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), h.content.failures.awaitFailure().reasonOrNull())
+        assertEquals(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED), h.content.failures.awaitFailure().reasonOrNull())
         val state = h.content.uiState.value
         // 关键断言：必须切到 **Locked**（禁用态），而不是停在 Editable。
         // 服务端已明确拒绝，界面若仍是"可改"，用户会反复拨动、每次都被拒。

@@ -69,14 +69,17 @@ private suspend fun ResponseException.errorBody(): ErrorDetailDto? = runCatching
  * 服务端错误体里能直接说清原因的拒绝：
  * - p1 人机验证没过（`CAPTCHA_ERROR`）、非公开小组没加入（`NOT_JOIN_PRIVATE_GROUP_ERROR`）：服务端都回 401，按状态码会被说成登录失效；
  * - 令牌缺少接口要求的权限范围：p1 回 403 `NOT_ALLOWED` 且说明为 `you don't have permission to <read|write>:<domain>`
- *   （禁言、关帖、未满 60 天改 NSFW 等业务 403 同用 `NOT_ALLOWED`，末尾是英文短语，仍按状态码交给上层），
+ *   （禁言、关帖等普通业务拒绝仍按状态码交给上层），
  *   v0 回 403 且 `description` 为 `insufficient token scope`。
+ * - 只有明确拒绝修改 NSFW 偏好才表示账号不可改；认不出的 403 不改变账号权限。
  */
 private fun rejectionOf(status: Int, code: String?, description: String?, detail: String?): Failure? = when {
     code == "CAPTCHA_ERROR" -> Failure.Rejected(RejectReason.VERIFICATION_FAILED)
     code == "NOT_JOIN_PRIVATE_GROUP_ERROR" -> Failure.Rejected(RejectReason.GROUP_MEMBERS_ONLY)
     status == HttpStatusCode.Forbidden.value && isTokenScopeMissing(code, description, detail) ->
         Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)
+    status == HttpStatusCode.Forbidden.value && code == "NOT_ALLOWED" && detail == "you don't have permission to set nsfw subject preference" ->
+        Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED)
     else -> null
 }
 

@@ -105,7 +105,10 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
   `refresh.scope`，可无缝续刷新旧两处签发的刷新令牌而无需强退；缺少权限时仍要重新登录走一次新授权。令牌到期后的线上续期未实测（推断）。
 - `next.bgm.tv/oauth/access_token` 的错误体采用 Fastify JSON 格式（`error` 为 HTTP 状态短语，机器错误码在 `code` 字段，
   如 `INVALID_AUTHORIZATION_CODE`、`INVALID_REFRESH_TOKEN`、`INVALID_CLIENT_ID`、`INVALID_CLIENT_SECRET`、`APP_NONEXISTENCE`），
-  由 `OAuthError.of` 统一映射；授权回调带 `?error=...` 时由 `oauthCallbackFailure` 映射（浏览器回调须先核对并消费 `state`）。
+  由 `OAuthError.of` 统一映射。续期只有在 400 / 401 且错误明确为 `invalid_grant`（含 `INVALID_REFRESH_TOKEN`）时才清当前会话；
+  应用凭据或回调配置错误、限流等其他 4xx，由原请求报告刷新端点的失败，保留令牌和网页会话。
+- 浏览器回调先恢复本机会话：只有确认是游客才原子核对并消费 `state`；有待处理授权但不匹配时保留真 `state`，没有待处理授权时安静忽略。本机核对写盘失败只报存储失败，不建议改网络。匹配的 `?error=...` 由 `oauthCallbackFailure` 分类。
+- 表单与验证码在 Activity 内共享，失败提示属于产生它的登录尝试。浏览器或顶栏打开的设置页盖住登录页、以及配置重建都不代表放弃：属于本次登录的失败留到登录页恢复前台时领取；回到验证码加载失败的登录页会自动重取。离开最后一个登录页、开始下一次登录或登录成功后，旧提示及其重试动作不带到下一次；登出不重放。
 - 账号密码表单登录与网页会话（`WebSession`）仍留在旧站 `bgm.tv`，与新站 OAuth 令牌流程分离（§1.7）。
 - 登出只清本机的令牌，不在服务端作废：OAuth 没有公开的作废接口，令牌页的删除是 next.bgm.tv 的网页操作，不在接口合同里。
   旧令牌到期自然失效。
@@ -119,8 +122,8 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 `CLIENT_SECRET` 经 `BuildConfig` 编入 APK，混淆不能让它保密。当前接受这一风险；待 bgm.tv 服务端支持 PKCE 后，
 改用带 PKCE 的公共客户端。
 
-登录失败或取消后的凭证清理也可能写盘失败：`AuthRepository.login` 在同一收尾里接住存储失败、始终结束忙态，
-再尝试作废 OAuth state 与同步会话。清理失败进入本地恢复失败态，恢复存储后由 `ensureInitialized` 清掉未完成的会话。
+登录失败或取消后的凭证清理也可能写盘失败：`AuthRepository.login` 在同一收尾里接住存储失败、作废本次之前或途中的 OAuth state 并同步会话，
+最后统一结束忙态。清理失败进入本地恢复失败态，恢复存储后由 `ensureInitialized` 清掉未完成的会话。
 
 ### 1.4 多身份 HTTP 客户端
 
@@ -246,6 +249,7 @@ flowchart LR
 - OAuth 令牌缺少接口所需 `scope` 时的 403（服务端源码核实）：`/p1/*` 的 `requireScope` 返回 403，响应体为 `code: "NOT_ALLOWED"`、
   `message: "you don't have permission to <read|write>:<domain>"`（同为 `NOT_ALLOWED` 的业务拒绝如发帖受限、账号注册未满天数，
   `message` 是普通英文句子而非 `<read|write>:<domain>`）；`/v0/*` 缺权限返回 403，响应体 `description` 为 `"insufficient token scope"`。
+- `PATCH /p1/privacy`（服务端源码核实，账号资格拒绝未线上实测）：403 `NOT_ALLOWED` 且明确拒绝 `set nsfw subject preference` 表示当前账号不能修改。资格判定包含注册时间和受限账号名单，响应不区分原因。客户端仅在这种拒绝时把缓存的 `canSetNsfwSubject` 置 false；缺少 scope 仍提示重新授权，未知 403 不改变可修改性。
 - core:network 的 DTO 同时绑定 OpenAPI 合同，没有调用方不等于死代码；删之前在 `tools/openapi` 跑
   `node refresh.mjs --check && node check-coverage.mjs`。
 - 关联的 `offprint`：省略或 false = 只有非单行本，true = 只有单行本（1003）；要全部就两次请求按 id 去重。`order` 是卷号。

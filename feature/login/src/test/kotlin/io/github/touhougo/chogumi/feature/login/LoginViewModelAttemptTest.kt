@@ -4,28 +4,34 @@ import androidx.lifecycle.viewModelScope
 import io.github.touhougo.chogumi.core.common.notice.NoticeText
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
+import io.github.touhougo.chogumi.core.data.repository.cancelAndAwait
 import io.github.touhougo.chogumi.core.data.repository.testAuthRepository
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.data.repository.testWebClient
+import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.foundation.OAuthError
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.res.R
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -51,6 +57,10 @@ class LoginViewModelAttemptTest {
     /** 非 null 时 `/v0/me` 停到放行为止，让第一次提交确定地还在途。 */
     private var meGate: CompletableDeferred<Unit>? = null
 
+    /** 非 null 时网页表单提交停到放行为止，模拟密码登录在途。 */
+    private var signInGate: CompletableDeferred<Unit>? = null
+    private val signInRequests = AtomicInteger()
+
     private var meStatus = HttpStatusCode.OK
 
     private val repository = testAuthRepository(
@@ -75,6 +85,11 @@ class LoginViewModelAttemptTest {
                     respond(LOGIN_PAGE, HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "chii_sid=s1; path=/"))
                 }
                 "/signup/captcha" -> respond(byteArrayOf(0x47, 0x49, 0x46, 0x38), HttpStatusCode.OK)
+                "/FollowTheRabbit" -> {
+                    signInRequests.incrementAndGet()
+                    signInGate?.await()
+                    respond("""<div class="message"><p class="text">验证码错误</p></div>""", HttpStatusCode.OK)
+                }
                 else -> error("不该打开网页：${request.url}")
             }
         },
@@ -94,7 +109,11 @@ class LoginViewModelAttemptTest {
     fun `登上后丢掉这次登录与填过的字_登出后备好新的一次`() = runBlocking {
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
         awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
-        withContext(main.dispatcher) { viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "abcd")) }
+        withContext(main.dispatcher) {
+            viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "abcd"))
+            viewModel.onManualTokenSubmit()
+        }
+        assertEquals(NoticeText.Resource(R.string.login_token_required), viewModel.failures.current.value?.text)
 
         assertTrue(repository.loginWithToken("token"), "令牌登录应当成功")
         awaitUntil("登上后表单清空") { viewModel.uiState.value.form == PasswordForm() }
@@ -103,6 +122,27 @@ class LoginViewModelAttemptTest {
 
         repository.logout()
         awaitUntil("登出后新的一次登录备好了") { loginPages.get() == 2 && viewModel.uiState.value.captcha is Load.Ready }
+        assertNull(viewModel.failures.current.value?.text, "登出后同一个登录页不能重放登录前的提示")
+    }
+
+    @Test
+    fun `浏览器拒绝早于登录页创建时提示一次_重建不重放`() = runBlocking {
+        val state = requireNotNull(Url(repository.buildAuthorizeUrl()).parameters["state"])
+        repository.handleCallbackError("access_denied", state)
+        awaitUntil("回调已经到达仓库") { repository.loginError.value != null }
+
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
+        awaitUntil("登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
+        val notice = viewModel.failures.current.value
+        assertEquals(NoticeText.Reason(Failure.Http(403, OAuthError.ACCESS_DENIED)), notice?.text)
+        viewModel.failures.consume(requireNotNull(notice))
+        cancelAndAwait(listOf(viewModel.viewModelScope))
+
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
+        awaitUntil("重建的登录页已订阅并收到验证码") { viewModel.uiState.value.captcha is Load.Ready }
+        assertNull(viewModel.failures.current.value, "已交付的拒绝不应再提示")
     }
 
     @Test
@@ -151,12 +191,13 @@ class LoginViewModelAttemptTest {
     fun `令牌登录失败后输入仍为空`() = runBlocking {
         meStatus = HttpStatusCode.Unauthorized
         viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        viewModel.viewModelScope.launch { viewModel.deliverLoginFailures() }
         withContext(main.dispatcher) {
             viewModel.onManualTokenChange(SYNTHETIC_TOKEN)
             viewModel.onManualTokenSubmit()
             assertEquals("", viewModel.uiState.value.manualToken, "失败结果回来前就清空输入")
         }
-        awaitUntil("令牌登录失败") { repository.loginError.value != null }
+        awaitUntil("登录页收到令牌登录失败") { viewModel.failures.current.value != null }
 
         assertEquals("", viewModel.uiState.value.manualToken, "失败也不把令牌留在表单里")
     }
@@ -175,6 +216,40 @@ class LoginViewModelAttemptTest {
             assertEquals("", viewModel.uiState.value.manualToken)
         }
         assertEquals(0, meRequests.get(), "空令牌不提交")
+    }
+
+    @Test
+    fun `密码登录在途离开页面后失败_仍换掉已消耗的登录尝试与验证码`() = runBlocking {
+        val gate = CompletableDeferred<Unit>().also { signInGate = it }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute).also { it.enterPage() } }
+        awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
+        withContext(main.dispatcher) {
+            viewModel.onFormChange(PasswordForm(email = "a@b.c", password = "pw", captcha = "wrong"))
+            viewModel.onPasswordLogin()
+        }
+        awaitUntil("密码登录已提交到服务端") { signInRequests.get() == 1 }
+
+        withContext(main.dispatcher) { viewModel.leavePage(PageExit.ABANDON) }
+        gate.complete(Unit)
+
+        awaitUntil("离屏失败后重取新的登录尝试与验证码") { loginPages.get() == 2 && viewModel.uiState.value.captcha is Load.Ready }
+        assertEquals("", viewModel.uiState.value.form.captcha, "已消耗的验证码输入应清空")
+    }
+
+    @Test
+    fun `提交在途时点浏览器授权_不打断当前提交也不打开浏览器`() = runBlocking {
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, NoDirectRoute) }
+        val gate = CompletableDeferred<Unit>().also { meGate = it }
+        val opened = mutableListOf<String>()
+        withContext(main.dispatcher) {
+            viewModel.onManualTokenChange("token")
+            viewModel.onManualTokenSubmit()
+            viewModel.onBrowserLogin { opened += it }
+        }
+        awaitUntil("令牌提交到达服务端") { meRequests.get() == 1 }
+        gate.complete(Unit)
+        awaitUntil("令牌登录成功") { repository.isLoggedIn.value }
+        assertEquals(emptyList(), opened, "提交在途时不发起浏览器授权")
     }
 
     private companion object {

@@ -4,13 +4,13 @@ import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.foundation.oauthCallbackFailure
 import io.github.touhougo.chogumi.core.data.token.AccountSession
+import io.github.touhougo.chogumi.core.data.token.OAuthStateMatch
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
 import io.github.touhougo.chogumi.core.data.util.recoverStorageReads
 import io.github.touhougo.chogumi.core.data.util.storageOutcomeOf
 import io.github.touhougo.chogumi.core.data.web.WebSessionRepository
 import io.github.touhougo.chogumi.core.foundation.Outcome
-import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.model.SessionState
 import io.github.touhougo.chogumi.core.model.SignedInAccount
 import io.github.touhougo.chogumi.core.network.api.AuthApi
@@ -19,6 +19,7 @@ import io.github.touhougo.chogumi.core.network.api.WebLoginApi
 import io.github.touhougo.chogumi.core.network.api.WebLoginAttempt
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,9 @@ class LoginAttempt internal constructor(internal val web: WebLoginAttempt)
 /** 账号密码登录的一张验证码图（GIF），连同它所属的那次登录：提交时把 [attempt] 交回 [AuthRepository.loginWithPassword]。 */
 class PasswordCaptcha(val attempt: LoginAttempt, val image: ByteArray)
 
+/** 等待交给登录页的一次失败；原因相同的两次失败也有不同身份。 */
+class PendingLoginFailure internal constructor(val reason: Failure)
+
 /** 本地会话唯一来源；初始化失败与确认游客严格区分，业务网络不阻塞启动。 */
 class AuthRepository(
     private val authApi: AuthApi,
@@ -50,11 +54,77 @@ class AuthRepository(
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
     private val _loginProcessing = MutableStateFlow(false)
     val loginProcessing: StateFlow<Boolean> = _loginProcessing.asStateFlow()
-    /** 最近一次登录失败的原因；开始新一次登录时清空。 */
-    private val _loginError = MutableStateFlow<Failure?>(null)
-    val loginError: StateFlow<Failure?> = _loginError.asStateFlow()
+    /** 当前待交付的失败，开始登录或登出时清空；登录页通过 [claimLoginError] 取走。 */
+    private val _loginError = MutableStateFlow<PendingLoginFailure?>(null)
+    val loginError: StateFlow<PendingLoginFailure?> = _loginError.asStateFlow()
     private val initializationMutex = Mutex()
     private val loginMutex = Mutex()
+    private val oauthStateMutex = Mutex()
+    private class LoginRound(var browserState: String?)
+    private enum class CallbackPrecheck { IGNORE, MISMATCH, CHECK_STORE }
+    private val restoredRound = LoginRound(null)
+    private val statePrefix = "${UUID.randomUUID()}."
+    @Volatile private var round = restoredRound
+
+    fun claimLoginError(pending: PendingLoginFailure): Boolean = _loginError.compareAndSet(pending, null)
+
+    @Synchronized
+    private fun beginRound(browserState: String? = null): LoginRound {
+        val next = LoginRound(browserState)
+        round = next
+        _loginError.value = null
+        return next
+    }
+
+    @Synchronized
+    private fun isActiveBrowserRound(owner: LoginRound, state: String): Boolean =
+        owner === round && owner.browserState == state
+
+    @Synchronized
+    private fun currentBrowserState(): String? = round.browserState
+
+    @Synchronized
+    private fun clearPendingBrowserState() {
+        round.browserState = null
+    }
+
+    @Synchronized
+    private fun precheckCallbackState(owner: LoginRound, state: String): CallbackPrecheck {
+        if (_sessionState.value !is SessionState.Unauthenticated || owner !== round) return CallbackPrecheck.IGNORE
+        if (owner === restoredRound) return CallbackPrecheck.CHECK_STORE
+        val expected = owner.browserState ?: return CallbackPrecheck.IGNORE
+        if (expected == state) return CallbackPrecheck.CHECK_STORE
+        return if (state.startsWith(statePrefix)) CallbackPrecheck.IGNORE else CallbackPrecheck.MISMATCH
+    }
+
+    @Synchronized
+    private fun finishCallbackMatch(owner: LoginRound): Boolean {
+        if (_sessionState.value !is SessionState.Unauthenticated || owner !== round) return false
+        owner.browserState = null
+        _loginError.value = null
+        return true
+    }
+
+    @Synchronized
+    private fun updateLoginError(owner: LoginRound, reason: Failure?): Boolean {
+        if (owner !== round) return false
+        _loginError.value = reason?.let(::PendingLoginFailure)
+        return true
+    }
+
+    /** 离开登录流程时使在途结果失去提示资格；只清本次浏览器授权，不动随后发起的授权。 */
+    @Synchronized
+    fun abandonLogin() {
+        val hadPending = round === restoredRound || round.browserState != null
+        beginRound()
+        if (hadPending) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            storageOutcomeOf {
+                oauthStateMutex.withLock {
+                    if (currentBrowserState() == null) tokenStore.clearOAuthState()
+                }
+            }
+        }
+    }
 
     init {
         scope.launch {
@@ -110,11 +180,13 @@ class AuthRepository(
         _isLoggedIn.value = state is SessionState.Authenticated
     }
 
-    /** 浏览器 OAuth 登录的授权地址；state 存下来，回调时核对（[onCallback] / [onCallbackError]）。 */
+    /** 每次浏览器授权发独立的随机 state。同进程前缀只用来静默丢弃过期回调；授权始终取决于一次性核对完整的持久 state。 */
     suspend fun buildAuthorizeUrl(): String {
-        val state = UUID.randomUUID().toString()
-        tokenStore.saveOAuthState(state)
-        _loginError.value = null
+        val state = "$statePrefix${UUID.randomUUID()}"
+        val owner = beginRound(state)
+        oauthStateMutex.withLock {
+            if (isActiveBrowserRound(owner, state)) tokenStore.saveOAuthState(state)
+        }
         return authApi.authorizeUrl(state)
     }
 
@@ -132,9 +204,10 @@ class AuthRepository(
      * 成功后令牌与网页会话（Cookie）都存下，结果与失败原因同其他登录方式（[isLoggedIn] / [loginError]）。
      * 授权在应用内直接完成，不经浏览器回调，所以 state 不必存下核对。
      */
-    suspend fun loginWithPassword(attempt: LoginAttempt, email: String, password: String, captcha: String): Boolean =
-        loginMutex.withLock {
-            login(withWeb = attempt.web) {
+    suspend fun loginWithPassword(attempt: LoginAttempt, email: String, password: String, captcha: String): Boolean {
+        val owner = beginRound()
+        return loginMutex.withLock {
+            login(owner, withWeb = attempt.web) {
                 webLoginApi.signIn(attempt.web, email, password, captcha)
                 val code = webLoginApi.authorize(attempt.web, authApi.authorizeUrl(UUID.randomUUID().toString()))
                 val before = tokenStore.session()
@@ -143,6 +216,7 @@ class AuthRepository(
                 tokenStore.beginSession(token.accessToken, token.refreshToken)
             }
         }
+    }
 
     /**
      * 浏览器 OAuth 回调交到这里：在 App 级作用域里换令牌。回调到达的时刻正是旋转、切深浅色最常见的时候，
@@ -150,18 +224,15 @@ class AuthRepository(
      * 不冲出 [scope]（它没有异常处理器）。
      */
     fun handleCallback(code: String, state: String) {
-        scope.launch {
-            outcomeOf { onCallback(code, state) }.failureOrNull()?.let {
-                if (!_isLoggedIn.value) _loginError.value = it
-            }
-        }
+        scope.launch { onCallback(code, state) }
     }
 
     internal suspend fun onCallback(code: String, state: String): Boolean {
+        val owner = round
         return loginMutex.withLock {
             // 核对 state 与换令牌同在登录权里：等着的回调核对时，前一次登录已经结束、作废了它之前和途中发起的授权（见 [login]）。
-            if (!verifyCallbackState(state)) return@withLock false
-            login {
+            if (!verifyCallbackState(owner, state)) return@withLock false
+            login(owner) {
                 val before = tokenStore.session()
                 val token = authApi.exchangeCode(code)
                 tokenStore.requireCurrent(before)
@@ -175,32 +246,47 @@ class AuthRepository(
      * 防止伪造或过期的深链冒充授权失败；本机读写失败同样收成登录失败，不冲出 [scope]。
      */
     fun handleCallbackError(error: String, state: String) {
-        scope.launch {
-            outcomeOf { onCallbackError(error, state) }.failureOrNull()?.let {
-                if (!_isLoggedIn.value) _loginError.value = it
+        scope.launch { onCallbackError(error, state) }
+    }
+
+    internal suspend fun onCallbackError(error: String, state: String) {
+        val owner = round
+        loginMutex.withLock {
+            if (verifyCallbackState(owner, state)) updateLoginError(owner, oauthCallbackFailure(error))
+        }
+    }
+
+    private suspend fun verifyCallbackState(owner: LoginRound, state: String): Boolean {
+        ensureInitialized()
+        return oauthStateMutex.withLock {
+            when (precheckCallbackState(owner, state)) {
+                CallbackPrecheck.IGNORE -> false
+                CallbackPrecheck.MISMATCH -> {
+                    updateLoginError(owner, Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH))
+                    false
+                }
+                CallbackPrecheck.CHECK_STORE -> when (val stored = storageOutcomeOf { tokenStore.consumeOAuthState(state) }) {
+                    is Outcome.Success -> when (stored.value) {
+                        OAuthStateMatch.MATCHED -> finishCallbackMatch(owner)
+                        OAuthStateMatch.MISMATCH -> {
+                            updateLoginError(owner, Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH))
+                            false
+                        }
+                        OAuthStateMatch.NO_PENDING -> false
+                    }
+                    is Outcome.Failed -> {
+                        updateLoginError(owner, stored.failure)
+                        false
+                    }
+                }
             }
         }
     }
 
-    internal suspend fun onCallbackError(error: String, state: String) {
-        loginMutex.withLock {
-            if (!verifyCallbackState(state)) return@withLock
-            if (!_isLoggedIn.value) _loginError.value = oauthCallbackFailure(error)
-        }
-    }
-
-    private suspend fun verifyCallbackState(state: String): Boolean {
-        if (tokenStore.consumeOAuthState(state)) return true
-        // 对不上：伪造的、空的，或是已被一次登录作废的授权。回调不属于当前登录流程，账号并没有变。
-        // 已登录时没有人在等这次回调（登录页只对游客开着），不提示：否则它留到下次打开登录页才冒出来。
-        if (!_isLoggedIn.value) _loginError.value = Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH)
-        return false
-    }
-
-    suspend fun loginWithToken(token: String): Boolean = loginMutex.withLock {
-        // 空令牌在登录页就拦下了（提示「请输入 Access Token」），这里只是护栏
-        if (token.isBlank()) return@withLock false
-        login { tokenStore.beginSession(token.trim()) }
+    suspend fun loginWithToken(token: String): Boolean {
+        if (token.isBlank()) return false
+        val owner = beginRound()
+        return loginMutex.withLock { login(owner) { tokenStore.beginSession(token.trim()) } }
     }
 
     /**
@@ -210,9 +296,8 @@ class AuthRepository(
      * 每种登录（账号密码、浏览器回调、令牌）都经过这里，且都在 [loginMutex] 里：这次尝试结束时（成败、取消都算）作废还没回来的
      * 浏览器授权——它们发起在这次尝试之前或途中，迟到的回调不能再覆盖这次的结果。
      */
-    private suspend fun login(withWeb: WebLoginAttempt? = null, begin: suspend () -> AccountSession): Boolean {
+    private suspend fun login(owner: LoginRound, withWeb: WebLoginAttempt? = null, begin: suspend () -> AccountSession): Boolean {
         _loginProcessing.value = true
-        _loginError.value = null
         var pending: AccountSession? = null
         var outcome: Outcome<Unit>? = null
         try {
@@ -223,35 +308,40 @@ class AuthRepository(
                 if (withWeb != null) webSessions.save(completed, withWeb.session)
                 tokenStore.commitForSession(completed) { setState(completed.toState()) }
             }
-            (outcome as? Outcome.Failed)?.let { _loginError.value = it.failure }
+            (outcome as? Outcome.Failed)?.let { updateLoginError(owner, it.failure) }
             return outcome is Outcome.Success
         } finally {
-            // 没登成就清掉写了一半的令牌：失败时，以及途中被取消时（outcome 还是 null）。换了号时令牌已归新的那次登录，不动。
-            // 取消时协程已停，清理放在 NonCancellable 里才做得完。
-            val failure = (outcome as? Outcome.Failed)?.failure
-            val cleaned = try {
-                withContext(NonCancellable) {
+            clearPendingBrowserState()
+            try {
+                // 没登成就清掉写了一半的令牌：失败时，以及途中被取消时（outcome 还是 null）。换了号时令牌已归新的那次登录，不动。
+                // 取消时协程已停，清理放在 NonCancellable 里才做得完。
+                val failure = (outcome as? Outcome.Failed)?.failure
+                val cleaned = withContext(NonCancellable) {
                     storageOutcomeOf {
                         if (outcome == null || (failure != null && failure != Failure.SessionChanged)) {
                             pending?.let { tokenStore.clear(it) }
                         }
                     }
                 }
+                val synced = outcomeOf {
+                    // 本机一次写入；写不进去和下面的同步一样按本地存储出错处理。取消时也要做完，否则旧授权还能回来。
+                    withContext(NonCancellable) {
+                        oauthStateMutex.withLock {
+                            if (currentBrowserState() == null) tokenStore.clearOAuthState()
+                        }
+                    }
+                    val current = tokenStore.session()
+                    tokenStore.commitForSession(current) { setState(current.toState()) }
+                }
+                // 换了号：随后的 sessionFlow 负责同步最新身份。
+                if (cleaned is Outcome.Failed) {
+                    updateLoginError(owner, cleaned.failure)
+                    setState(SessionState.InitializationError)
+                } else if (synced is Outcome.Failed && synced.failure != Failure.SessionChanged) {
+                    setState(SessionState.InitializationError)
+                }
             } finally {
                 _loginProcessing.value = false
-            }
-            val synced = outcomeOf {
-                // 本机一次写入；写不进去和下面的同步一样按本地存储出错处理。取消时也要做完，否则旧授权还能回来。
-                withContext(NonCancellable) { tokenStore.clearOAuthState() }
-                val current = tokenStore.session()
-                tokenStore.commitForSession(current) { setState(current.toState()) }
-            }
-            // 换了号：随后的 sessionFlow 负责同步最新身份。
-            if (cleaned is Outcome.Failed) {
-                _loginError.value = cleaned.failure
-                setState(SessionState.InitializationError)
-            } else if (synced is Outcome.Failed && synced.failure != Failure.SessionChanged) {
-                setState(SessionState.InitializationError)
             }
         }
     }
@@ -260,6 +350,6 @@ class AuthRepository(
         tokenStore.clear()
         // 收藏按 accountId 隔离，登出不删除任何账户的持久缓存。
         setState(SessionState.Unauthenticated)
-        _loginError.value = null
+        beginRound()
     }
 }

@@ -65,7 +65,7 @@ class LoginDirectRouteNoticeTest {
 
     private suspend fun open(hint: DirectRouteHint, loginPage: MockRequestHandleScope.() -> HttpResponseData?) {
         val repository = repository(loginPage)
-        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, hint) }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, hint).also { it.enterPage() } }
         // 提示在失败落到页面状态之前发出：看到失败时该有的提示已经在了
         awaitUntil("验证码取不到") { viewModel.uiState.value.captcha is Load.Failed }
     }
@@ -107,7 +107,7 @@ class LoginDirectRouteNoticeTest {
     private suspend fun refreshFails(second: MockRequestHandleScope.() -> HttpResponseData) {
         val captchas = AtomicInteger()
         val repository = repository(loginPage = { null }, captcha = { if (captchas.incrementAndGet() > 1) second() else null })
-        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable) }
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable).also { it.enterPage() } }
         awaitUntil("第一张验证码到了") { viewModel.uiState.value.captcha is Load.Ready }
         withContext(main.dispatcher) { viewModel.onCaptchaRefresh() }
         awaitUntil("换图失败的提示") { viewModel.failures.current.value != null }
@@ -129,6 +129,23 @@ class LoginDirectRouteNoticeTest {
         val notice = viewModel.failures.current.value
         assertNull(notice?.action)
         assertTrue(notice?.retry != null, "旧图还在框里时要带重试")
+    }
+
+    @Test
+    fun `离屏时验证码加载失败_进入登录页自动重取并提示试试直连`() = runBlocking {
+        val attempts = AtomicInteger()
+        val repository = repository(loginPage = {
+            attempts.incrementAndGet()
+            throw IOException("connection reset")
+        })
+        viewModel = withContext(main.dispatcher) { LoginViewModel(repository, DirectRouteAvailable) }
+        awaitUntil("离屏首次取验证码已失败") { viewModel.uiState.value.captcha is Load.Failed }
+        val before = attempts.get()
+        assertNull(viewModel.failures.current.value, "离屏失败不攒提示")
+
+        withContext(main.dispatcher) { viewModel.enterPage() }
+        awaitUntil("进页后重取验证码并提示试试直连") { attempts.get() > before && viewModel.failures.current.value != null }
+        assertEquals(TryDirectRoute, viewModel.failures.current.value?.action)
     }
 
     private companion object {

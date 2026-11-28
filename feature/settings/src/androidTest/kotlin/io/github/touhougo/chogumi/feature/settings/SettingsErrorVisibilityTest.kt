@@ -2,13 +2,16 @@ package io.github.touhougo.chogumi.feature.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
@@ -17,6 +20,9 @@ import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.data.repository.NsfwPreference
+import io.github.touhougo.chogumi.core.ui.testing.VisualCapture
+import io.github.touhougo.chogumi.core.ui.testing.saveScreenshot
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,7 +62,7 @@ class SettingsErrorVisibilityTest {
     private fun show(state: ContentSettingsUiState): FakeContentSettingsActions {
         val actions = FakeContentSettingsActions()
         compose.setContent {
-            MaterialTheme {
+            ChogumiTheme {
                 errorColor = MaterialTheme.colorScheme.error
                 ContentSettingsContent(
                     state = state,
@@ -70,6 +76,17 @@ class SettingsErrorVisibilityTest {
             }
         }
         return actions
+    }
+
+    @Test
+    @VisualCapture
+    fun 账号无权修改时的开关与提示条() {
+        show(ContentSettingsUiState(nsfw = NsfwSwitchState.Locked(NsfwPreference(false, false, false))))
+        compose.onNodeWithTag(SettingsListTag).performScrollToNode(hasText("显示 NSFW 内容"))
+        saveScreenshot("settings", "nsfw-locked", compose.onRoot().captureToImage().asAndroidBitmap())
+        compose.runOnIdle { failures.post(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED)) }
+        compose.waitForIdle()
+        saveScreenshot("settings", "nsfw-denied", compose.onRoot().captureToImage().asAndroidBitmap())
     }
 
     @Test

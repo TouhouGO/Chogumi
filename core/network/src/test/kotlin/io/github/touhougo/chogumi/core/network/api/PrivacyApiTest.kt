@@ -14,7 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 
-/** 改 NSFW 偏好被拒时，失败原因由接口层直接给出，经 `toFailure()` 原样取回，不落成「未知错误」。 */
+/** 经真实 PATCH 请求和统一错误映射区分账号限制、令牌权限与未知拒绝。 */
 class PrivacyApiTest {
 
     private suspend fun patchFailure(status: HttpStatusCode, body: String = "{}"): Failure {
@@ -33,14 +33,14 @@ class PrivacyApiTest {
     }
 
     @Test
-    fun `403 是账号注册未满 60 天`() = runTest {
+    fun `403 只有明确拒绝修改 NSFW 偏好才是账号限制`() = runTest {
         val prose = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to set nsfw subject preference","statusCode":403}"""
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden, prose))
-        assertEquals(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW), patchFailure(HttpStatusCode.Forbidden, "{}"))
+        assertEquals(Failure.Rejected(RejectReason.NSFW_SETTING_NOT_ALLOWED), patchFailure(HttpStatusCode.Forbidden, prose))
+        assertEquals(Failure.Http(403), patchFailure(HttpStatusCode.Forbidden))
     }
 
     @Test
-    fun `403 缺少令牌权限是授权缺少权限_不当成账号注册未满 60 天`() = runTest {
+    fun `403 缺少令牌权限是授权缺少权限_不当成账号设置限制`() = runTest {
         val missingScope = """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to write:user","statusCode":403}"""
         assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), patchFailure(HttpStatusCode.Forbidden, missingScope))
     }

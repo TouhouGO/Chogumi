@@ -5,12 +5,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -21,19 +29,25 @@ import io.github.touhougo.chogumi.core.data.repository.cancelAndAwait
 import io.github.touhougo.chogumi.core.data.repository.testAuthRepository
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.data.repository.testWebClient
+import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +70,7 @@ class LoginScreenSharedStateTest {
     /** 网站登录页被打开的次数（每次就是开始一次登录）与要过的验证码张数。 */
     private val loginPages = AtomicInteger()
     private val captchas = AtomicInteger()
+    @Volatile private var loginPageUnreachable = false
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -78,6 +93,7 @@ class LoginScreenSharedStateTest {
             when (request.url.encodedPath) {
                 "/login" -> {
                     loginPages.incrementAndGet()
+                    if (loginPageUnreachable) throw java.io.IOException("connection reset")
                     respond(LOGIN_PAGE, HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "chii_sid=s1; path=/"))
                 }
                 "/signup/captcha" -> {
@@ -99,6 +115,131 @@ class LoginScreenSharedStateTest {
     private fun captchaShown(): Boolean = compose.onAllNodes(
         SemanticsMatcher("能换的验证码") { it.config.getOrNull(SemanticsActions.OnClick)?.label == refreshLabel },
     ).fetchSemanticsNodes().isNotEmpty()
+
+    private fun startBrowserLogin(): String = requireNotNull(Url(runBlocking(Dispatchers.IO) { repository.buildAuthorizeUrl() }).parameters["state"])
+
+    private fun deliverRefusal(state: String) {
+        val jobs = scope.coroutineContext.job
+        val before = jobs.children.toSet()
+        repository.handleCallbackError("access_denied", state)
+        runBlocking { jobs.children.filter { it !in before }.toList().forEach { it.join() } }
+    }
+
+    @Test
+    fun 浏览器盖住登录页时不领取拒绝_回到原页显示真实提示() {
+        val page = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
+        page.lifecycle.currentState = Lifecycle.State.RESUMED
+        lateinit var login: LoginViewModel
+        compose.setContent {
+            ChogumiTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides page) {
+                    login = viewModel(viewModelStoreOwner = loginViewModelOwner()) { LoginViewModel(repository, NoDirectRoute) }
+                    LoginScreen(login, onBack = {}, onNetworkClick = {}, onSettingsClick = {}, modifier = Modifier)
+                }
+            }
+        }
+        compose.waitUntil(WAIT_MS) { captchaShown() }
+        val state = startBrowserLogin()
+        compose.runOnIdle { page.lifecycle.currentState = Lifecycle.State.CREATED }
+        deliverRefusal(state)
+        compose.runOnIdle {
+            assertNotNull("回调应留给恢复后的登录页", repository.loginError.value)
+            assertNull(login.failures.current.value)
+            page.lifecycle.currentState = Lifecycle.State.RESUMED
+        }
+        val text = ApplicationProvider.getApplicationContext<Context>().getString(R.string.failure_oauth_access_denied)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun 离开登录页之后到达的授权拒绝不留到下次进页() {
+        var shown by mutableStateOf(true)
+        lateinit var login: LoginViewModel
+        compose.setContent {
+            ChogumiTheme {
+                if (shown) {
+                    login = viewModel(viewModelStoreOwner = loginViewModelOwner()) { LoginViewModel(repository, NoDirectRoute) }
+                    LoginScreen(login, onBack = { shown = false }, onNetworkClick = {}, onSettingsClick = {}, modifier = Modifier)
+                }
+            }
+        }
+        compose.waitUntil(WAIT_MS) { captchaShown() }
+        val state = startBrowserLogin()
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
+        deliverRefusal(state)
+        compose.runOnIdle { shown = true }
+        compose.waitUntil(WAIT_MS) { captchaShown() }
+        compose.runOnIdle { assertNull("重新进页不能接到已离开那一页的拒绝", login.failures.current.value?.text) }
+    }
+
+    @Test
+    fun 从登录页打开设置期间到达的授权拒绝_返回登录页后仍显示提示() {
+        var inSettings by mutableStateOf(false)
+        lateinit var login: LoginViewModel
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            ChogumiTheme {
+                if (!inSettings) {
+                    login = viewModel(viewModelStoreOwner = loginViewModelOwner()) { LoginViewModel(repository, NoDirectRoute) }
+                    LoginScreen(
+                        login,
+                        onBack = {},
+                        onNetworkClick = {},
+                        onSettingsClick = { inSettings = true },
+                        modifier = Modifier,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(WAIT_MS) { captchaShown() }
+        val state = startBrowserLogin()
+        compose.onNodeWithContentDescription(context.getString(R.string.settings)).performClick()
+        compose.waitForIdle()
+        deliverRefusal(state)
+        compose.runOnIdle {
+            assertNotNull("临时打开设置页不应作废当次浏览器授权", repository.loginError.value)
+            inSettings = false
+        }
+        val text = context.getString(R.string.failure_oauth_access_denied)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun 从验证码失败的登录页进网络设置恢复连通后返回_自动收起旧提示并重取验证码() {
+        loginPageUnreachable = true
+        var inNetwork by mutableStateOf(false)
+        lateinit var login: LoginViewModel
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            ChogumiTheme {
+                if (!inNetwork) {
+                    login = viewModel(viewModelStoreOwner = loginViewModelOwner()) { LoginViewModel(repository, DirectRouteAvailable) }
+                    LoginScreen(
+                        login,
+                        onBack = {},
+                        onNetworkClick = { inNetwork = true },
+                        onSettingsClick = {},
+                        modifier = Modifier,
+                    )
+                }
+            }
+        }
+        val unreachableText = context.getString(R.string.login_unreachable)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(unreachableText).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(context.getString(R.string.settings_network)).performClick()
+        compose.waitForIdle()
+        loginPageUnreachable = false
+        compose.runOnIdle {
+            assertNull("进入网络设置页应清掉上一轮直连提示", login.failures.current.value)
+            inNetwork = false
+        }
+        compose.waitUntil("从网络设置返回后自动重取验证码", WAIT_MS) {
+            captchaShown() && login.uiState.value.captcha is Load.Ready
+        }
+        assertEquals(1, captchas.get())
+        compose.runOnIdle { assertNull(login.failures.current.value) }
+    }
 
     @Test
     fun 换到另一处登录页_还是那张验证码_不再开始一次登录() {

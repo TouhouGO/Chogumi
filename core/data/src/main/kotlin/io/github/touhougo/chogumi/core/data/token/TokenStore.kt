@@ -65,6 +65,8 @@ internal data class RefreshGrant(val session: AccountSession, val accessToken: S
 
 class SessionChangedException : CancellationException("账户已切换，已丢弃旧请求")
 
+internal enum class OAuthStateMatch { MATCHED, MISMATCH, NO_PENDING }
+
 /**
  * token 持久化与账户边界；独占 chogumi_tokens DataStore 文件，与用户偏好物理隔离并排除云备份。
  * 本地提交和身份切换共用互斥锁，检查与写库不可分割。
@@ -258,18 +260,22 @@ class TokenStore(dataStore: DataStore<Preferences>) : TokenProvider, ViewerSourc
     suspend fun clearOAuthState() { store.edit { it.remove(oauthStateKey) } }
 
     /**
-     * 回调带回的 [state] 与存着的一致才把它消费掉（一次授权只认一次回调）并返回 true。对不上时存着的不动：
-     * 别的应用发来的伪造回调被拒，正在进行的那次登录照样能用真回调完成。
+     * 在同一笔写入里核对并消费 [state]。不匹配保留真 state；没有待处理的授权时，迟到的回调不产生提示。
      */
-    suspend fun consumeOAuthState(state: String): Boolean {
-        var matched = false
+    internal suspend fun consumeOAuthState(state: String): OAuthStateMatch {
+        var result = OAuthStateMatch.NO_PENDING
         store.edit {
-            if (state.isNotBlank() && it[oauthStateKey] == state) {
-                it.remove(oauthStateKey)
-                matched = true
+            val expected = it[oauthStateKey]
+            result = when {
+                expected.isNullOrBlank() -> OAuthStateMatch.NO_PENDING
+                expected != state -> OAuthStateMatch.MISMATCH
+                else -> {
+                    it.remove(oauthStateKey)
+                    OAuthStateMatch.MATCHED
+                }
             }
         }
-        return matched
+        return result
     }
 
     suspend fun clear(expected: AccountSession? = null) = sessionMutex.withLock {

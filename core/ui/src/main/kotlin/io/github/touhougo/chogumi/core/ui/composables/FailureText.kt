@@ -22,7 +22,7 @@ fun Failure.notice(): NoticeText.Resource = when (this) {
     Failure.NotLoggedIn -> NoticeText.Resource(R.string.failure_not_logged_in)
     Failure.SessionChanged -> NoticeText.Resource(R.string.failure_session_changed)
     is Failure.Rejected -> when (reason) {
-        RejectReason.NSFW_ACCOUNT_TOO_NEW -> NoticeText.Resource(R.string.failure_rule_nsfw_account_too_new)
+        RejectReason.NSFW_SETTING_NOT_ALLOWED -> NoticeText.Resource(R.string.settings_nsfw_locked)
         RejectReason.PRIVACY_SETTING_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_privacy_setting_unavailable)
         RejectReason.SUBJECT_UNCOLLECT_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_subject_uncollect_unavailable)
         RejectReason.MONO_UNCOLLECT_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_mono_uncollect_unavailable)

@@ -255,7 +255,7 @@
     <string name="theme_dark">深色</string>
     <string name="settings_nsfw">显示 NSFW 内容</string>
     <string name="settings_nsfw_logged_out">登录后可在 bgm.tv 账号中开启</string>
-    <string name="settings_nsfw_locked">注册满 60 天后可开启</string>
+    <string name="settings_nsfw_locked">当前账号不能修改 NSFW 设置</string>
     <string name="settings_nsfw_loading">正在读取账号设置…</string>
     <string name="settings_nsfw_load_failed">读取账号设置失败：%1$s</string>
     <string name="settings_experience_mode">专注模式</string>
@@ -315,7 +315,6 @@
     <string name="failure_not_logged_in">请先登录</string>
     <string name="failure_session_changed">登录状态已变化，请重试</string>
     <string name="failure_unknown">未知错误</string>
-    <string name="failure_rule_nsfw_account_too_new">注册满 60 天后可开启</string>
     <string name="failure_rule_privacy_setting_unavailable">bgm.tv 暂时无法在 App 里修改这一项，可在网页端的个人设置里修改</string>
     <string name="failure_rule_mono_uncollect_unavailable">bgm.tv 暂时无法在 App 里取消收藏角色和人物，可在网页端的对应页面取消</string>
     <string name="failure_rule_timeline_delete_unavailable">bgm.tv 暂时无法在 App 里删除动态，可在网页端自己的时间线删除</string>
