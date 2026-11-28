@@ -161,6 +161,11 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 - 修好：#27（拆成「公共评分」「个人评分」，`progressSortsFor` 在关掉公共评分时不给「公共评分」，选着它的页改按最近操作排）。
 - Seen 1×（2026-11-10）。
 
+**同一套鉴权协议的授权、换令牌与刷新走同一套后端，不凭猜测拆跨新旧两站。** 为怕影响存量会话把刷新单独留在旧站、却未核实旧站能否处理新站签发的令牌结构（如 JSON 格式的 `scope`），登录当场看不出异样，会在访问令牌 14 天到期后才集中触发刷新被拒强退或权限归零。要保留旧端点还是统一迁移，先核对服务端令牌表与刷新逻辑再定。
+- 出事：#51 第一版将授权与换令牌迁至 `https://next.bgm.tv/oauth/*`，却把 `AuthApi.refresh` 留在旧站 `https://bgm.tv/oauth/access_token` 且未实测旧站刷新新站令牌的行为。
+- 修好：#51 核对 `bangumi/server-private` 的 `routes/oauth/index.ts` 确认新旧 `refresh_token` 共用 `chii_oauth_refresh_tokens` 表且刷新原样保留 `refresh.scope` 后，将 `AuthApi.refresh` 一并迁至 `https://next.bgm.tv/oauth/access_token`，三步端点同源，并在开发须知 §1.3 标明令牌到期后的线上续期仍属未实测推断。
+- Seen 1×（2026-11-28）。
+
 ### 验证
 
 **系统重新分配 ID 不会替应用搬私有状态。** 恢复要先读取整批旧状态再写目标，跨文件中断要能重试，重复执行不能覆盖用户后来操作。
@@ -337,6 +342,11 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 - 出事：#42 的隐私说明初稿，Codex 意见（开发须知 §1.12 早已写了 WebView 的例外）。
 - 修好：#42（改成只说应用自己发出的请求，并写明两处例外）。
 - Seen 1×（2026-11-11）。
+
+**线上端点实际落到哪套后端，靠实网探针与实机验证，不凭某份服务端源码推断。** 只看一份服务端源码就假定线上域名由它承载，再把单测夹具一并改成推断出来的页面模板，单测全绿只会盖住路由错位；改到登录与鉴权链路，不经线上实测与实机登录就合入发版会把线上用户整批拦在门外。
+- 出事：#48 读 `bangumi/server-private` 源码看到 `/oauth/authorize` 接受逗号分隔 `scope`，便推断客户端请求的 `https://bgm.tv/oauth/*` 也由该服务承载，直接给 `AuthApi.authorizeUrl` 拼上 `&scope=`，并把 `WebLoginApiTest` 的旧站授权表单夹具替换成新站模板，未对线上 `bgm.tv/oauth/*` 实网探测也未在设备上验过登录便合入并打出首轮 `v0.2.3` 草稿；实际线上 `https://bgm.tv/oauth/*` 仍是旧站 PHP（`bshaffer`），新站挂在 `https://next.bgm.tv/oauth/*`，旧站收到该 `scope` 后以 302 回调 `error=invalid_scope` 且不发 `code`，导致 `0.2.3` 账号密码登录全员报「数据解析失败」、浏览器授权的错误回调被静默丢弃。
+- 修好：#51 先以实网探针与调试包日志核实 `bgm.tv` 与 `next.bgm.tv` 路由边界，将 OAuth 授权、换令牌与刷新统一迁至 `https://next.bgm.tv/oauth/*`，用 `ScopedLoginCookies` 隔离旧站 `WebSession`，补齐 Fastify 错误码映射（`OAuthError.of`）与回调错误上报（`oauthCallbackFailure`），并在模拟器上跑通账号密码登录、隐私设置与网页会话降级（NSFW 开关、站内短信）后再删掉旧草稿与标签重打 `v0.2.3`。
+- Seen 1×（2026-11-28）。
 
 ### 合并与流程
 
