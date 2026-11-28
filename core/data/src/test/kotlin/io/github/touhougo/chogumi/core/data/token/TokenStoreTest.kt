@@ -5,9 +5,7 @@ import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class TokenStoreTest {
     @get:org.junit.Rule
