@@ -18,10 +18,11 @@ class AuthApi(
     private val config: AuthConfig,
 ) {
 
-    /** 浏览器 OAuth 的授权页地址；[state] 由调用方存下，回调时核对。 */
+    /** OAuth 授权页地址（浏览器登录与账号密码登录共用）；[state] 由调用方生成，放在末尾供回调核对。 */
     fun authorizeUrl(state: String): String = "$BGM_SITE$AUTHORIZE_PATH" +
         "?client_id=${config.clientId}&response_type=code" +
-        "&redirect_uri=${URLEncoder.encode(config.redirectUri, "UTF-8")}&state=$state"
+        "&redirect_uri=${URLEncoder.encode(config.redirectUri, "UTF-8")}" +
+        "&scope=${URLEncoder.encode(OAUTH_SCOPE, "UTF-8")}&state=$state"
 
     /** 授权码换取 token */
     suspend fun exchangeCode(code: String): TokenResponseDto =
@@ -56,3 +57,11 @@ class AuthApi(
 
 /** OAuth 授权页的路径：浏览器登录打开它，账号密码登录在网页会话里提交它的表单（WebLoginApi）。 */
 internal const val AUTHORIZE_PATH = "/oauth/authorize"
+
+/**
+ * 向 `/oauth/authorize` 请求的权限范围：服务端按半角逗号切分且不许带空格（缺省的 `EpochDefaultScope` 不含 `write:topic`）；
+ * 应用不调用维基接口，不请求 `read:wiki` 与 `write:wiki`。
+ */
+private const val OAUTH_SCOPE =
+    "read:collection,write:collection,read:indices,write:indices,read:topic,write:topic," +
+        "read:relationship,write:relationship,read:notify,write:notify,read:user,write:user"

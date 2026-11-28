@@ -57,13 +57,20 @@ class AuthApiTest {
     @Test
     fun `授权页地址_路径与参数`() {
         val (api, _) = makeApi(HttpStatusCode.OK, tokenJson)
-        val url = io.ktor.http.Url(api.authorizeUrl("st-1"))
+        val raw = api.authorizeUrl("st-1")
+        val url = io.ktor.http.Url(raw)
         assertEquals("bgm.tv", url.host)
         assertEquals("/oauth/authorize", url.encodedPath)
         assertEquals("bgmtest", url.parameters["client_id"])
         assertEquals("code", url.parameters["response_type"])
         assertEquals("chogumi://oauth/callback", url.parameters["redirect_uri"])
+        assertEquals(
+            "read:collection,write:collection,read:indices,write:indices,read:topic,write:topic," +
+                "read:relationship,write:relationship,read:notify,write:notify,read:user,write:user",
+            url.parameters["scope"],
+        )
         assertEquals("st-1", url.parameters["state"])
+        assertEquals("st-1", raw.substringAfter("state="))
     }
 
     @Test

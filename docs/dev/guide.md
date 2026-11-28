@@ -93,9 +93,15 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 - 账号密码登录与浏览器授权都是拿授权码换令牌（`AuthApi.exchangeCode`）：每换一次，服务端新发一张 OAuth 令牌，
   bgm.tv 的「个人令牌」页按应用名列出（「Chogumi」）。令牌有效期由服务端定为 7 天（`expires_in` 604800），客户端改不了。
   手动填的 Access Token 原样存下，不新发。应用不创建个人令牌。
+- `/oauth/authorize` 的 `scope` 参数由服务端 `parseScope` 按半角逗号 `,` 切分并逐项校验，不能含空格；`scope` 为空时服务端落回
+  `EpochDefaultScope`，其中不含 `write:topic`，会导致新授权账号的社区写请求被拒。`AuthApi.authorizeUrl` 显式带上应用所需的
+  12 项权限（`collection`、`indices`、`topic`、`relationship`、`notify`、`user` 的 `read` 与 `write`；应用不调用 `/p1/wiki/*`，
+  不请求 `read:wiki` 与 `write:wiki`）；授权页表单含隐藏字段 `<input type='hidden' name='scope'>`，`WebLoginApi.authorize`
+  照隐藏字段原样提交。
 - 登录靠刷新延续：请求挨 401 时 `TokenRefresherImpl` 用 refresh_token 换一对新令牌，不主动按 `expires_in` 刷新。
   刷新请求按 bgm.tv 授权文档带齐 `grant_type`、`client_id`、`client_secret`、`refresh_token`、`redirect_uri`
-  （与换授权码同一个值）。refresh_token 的有效期文档没写；刷新在线上的结果未实测（推断）。
+  （与换授权码同一个值）。服务端在 `grant_type="refresh_token"` 时忽略请求里的 `scope`，直接沿用 `refresh.scope`：
+  缺少权限的旧令牌无法靠刷新补齐 `scope`，只能重新登录走一次新授权。refresh_token 的有效期文档没写；刷新在线上的结果未实测（推断）。
 - 登出只清本机的令牌，不在服务端作废：OAuth 没有公开的作废接口，令牌页的删除是 next.bgm.tv 的网页操作，不在接口合同里。
   旧令牌到期自然失效。
 
@@ -231,6 +237,9 @@ flowchart LR
   就是「这部作品现在没有章节」，是正常结果，不是失败。
 - 收藏 PATCH：`ep_status` / `vol_status` 只对书籍有效（其他类型 400）；动画进度用逐集 PUT 或批量 PATCH；不适用的字段传 null，不传 0。
   未收藏作品上的逐集 PUT：404，或含 "not collected" / "collection first" 的 400；其他 400 重抛；绝不顺带创建收藏。
+- OAuth 令牌缺少接口所需 `scope` 时的 403（服务端源码核实）：`/p1/*` 的 `requireScope` 返回 403，响应体为 `code: "NOT_ALLOWED"`、
+  `message: "you don't have permission to <read|write>:<domain>"`（同为 `NOT_ALLOWED` 的业务拒绝如发帖受限、账号注册未满天数，
+  `message` 是普通英文句子而非 `<read|write>:<domain>`）；`/v0/*` 缺权限返回 403，响应体 `description` 为 `"insufficient token scope"`。
 - core:network 的 DTO 同时绑定 OpenAPI 合同，没有调用方不等于死代码；删之前在 `tools/openapi` 跑
   `node refresh.mjs --check && node check-coverage.mjs`。
 - 关联的 `offprint`：省略或 false = 只有非单行本，true = 只有单行本（1003）；要全部就两次请求按 id 去重。`order` 是卷号。
