@@ -1,5 +1,7 @@
 package io.github.touhougo.chogumi.core.foundation
 
+import java.util.Locale
+
 /**
  * 一次失败的原因——**类型**，不是文字。
  *
@@ -41,7 +43,7 @@ sealed interface Failure {
     data object Unknown : Failure
 }
 
-/** 错误体里能认出的 OAuth / p1 错误码（`error` 字段，大小写不定）。 */
+/** 错误体或授权回调里能认出的 OAuth / p1 错误码（`error` / `code` 字段，大小写不定）。 */
 enum class OAuthError(val code: String) {
     INVALID_GRANT("invalid_grant"),
     INVALID_CLIENT("invalid_client"),
@@ -51,8 +53,36 @@ enum class OAuthError(val code: String) {
     ;
 
     companion object {
-        fun of(code: String?): OAuthError? = entries.find { it.code.equals(code, ignoreCase = true) }
+        fun of(code: String?): OAuthError? {
+            val normalized = code?.lowercase(Locale.ROOT) ?: return null
+            return entries.find { it.code == normalized } ?: when (normalized) {
+                "invalid_authorization_code",
+                "invalid_refresh_token",
+                -> INVALID_GRANT
+                "invalid_client_id",
+                "invalid_client_secret",
+                "app_nonexistence",
+                -> INVALID_CLIENT
+                "redirect_uri_mismatch",
+                "invalid_response_type",
+                "missing_authorization_code",
+                "missing_refresh_token",
+                "invalid_grant_type",
+                -> INVALID_REQUEST
+                else -> null
+            }
+        }
     }
+}
+
+/**
+ * OAuth 授权回调 `?error=...` → 失败原因（网页授权与浏览器回调共用）：
+ * 只有能给出专门提示的 OAuth 错误码映射为对应状态码的 [Failure.Http]，其余落回 [Failure.BadResponse]。
+ */
+fun oauthCallbackFailure(error: String?): Failure = when (val oauth = OAuthError.of(error)) {
+    OAuthError.ACCESS_DENIED -> Failure.Http(403, oauth)
+    OAuthError.INVALID_CLIENT, OAuthError.INVALID_GRANT -> Failure.Http(400, oauth)
+    OAuthError.INVALID_REQUEST, OAuthError.UNAUTHORIZED, null -> Failure.BadResponse
 }
 
 /** 业务规则拒绝的具体原因。 */

@@ -193,7 +193,7 @@ class ReadRetryTest {
             "https://api.bgm.tv/v0/users/-/collections/1", // 收藏
             "https://next.bgm.tv/p1/timeline", // 发时间线
             "https://next.bgm.tv/p1/clear-notify", // 清通知
-            "https://bgm.tv/oauth/access_token", // 换令牌：刷新令牌一次性，重发会作废
+            "https://next.bgm.tv/oauth/access_token", // 换令牌：刷新令牌一次性，重发会作废
             "https://next.bgm.tv/v0/search/subjects", // 路径同名但不是 v0 主机
         )
         for (url in writes) {

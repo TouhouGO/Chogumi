@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.core.data.repository
 
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.RejectReason
+import io.github.touhougo.chogumi.core.foundation.oauthCallbackFailure
 import io.github.touhougo.chogumi.core.data.token.AccountSession
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
@@ -109,10 +110,11 @@ class AuthRepository(
         _isLoggedIn.value = state is SessionState.Authenticated
     }
 
-    /** 浏览器 OAuth 登录的授权地址；state 存下来，回调时核对（[onCallback]）。 */
+    /** 浏览器 OAuth 登录的授权地址；state 存下来，回调时核对（[onCallback] / [onCallbackError]）。 */
     suspend fun buildAuthorizeUrl(): String {
         val state = UUID.randomUUID().toString()
         tokenStore.saveOAuthState(state)
+        _loginError.value = null
         return authApi.authorizeUrl(state)
     }
 
@@ -149,19 +151,16 @@ class AuthRepository(
      */
     fun handleCallback(code: String, state: String) {
         scope.launch {
-            outcomeOf { onCallback(code, state) }.failureOrNull()?.let { _loginError.value = it }
+            outcomeOf { onCallback(code, state) }.failureOrNull()?.let {
+                if (!_isLoggedIn.value) _loginError.value = it
+            }
         }
     }
 
     internal suspend fun onCallback(code: String, state: String): Boolean {
         return loginMutex.withLock {
             // 核对 state 与换令牌同在登录权里：等着的回调核对时，前一次登录已经结束、作废了它之前和途中发起的授权（见 [login]）。
-            if (!tokenStore.consumeOAuthState(state)) {
-                // 对不上：伪造的、空的，或是已被一次登录作废的授权。回调不属于当前登录流程，账号并没有变。
-                // 已登录时没有人在等这次回调（登录页只对游客开着），不提示：否则它留到下次打开登录页才冒出来。
-                if (!_isLoggedIn.value) _loginError.value = Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH)
-                return@withLock false
-            }
+            if (!verifyCallbackState(state)) return@withLock false
             login {
                 val before = tokenStore.session()
                 val token = authApi.exchangeCode(code)
@@ -169,6 +168,33 @@ class AuthRepository(
                 tokenStore.beginSession(token.accessToken, token.refreshToken)
             }
         }
+    }
+
+    /**
+     * 浏览器 OAuth 回调带回错误参数时交到这里：在 App 级作用域里核对并消费 state 后记为登录失败，
+     * 防止伪造或过期的深链冒充授权失败；本机读写失败同样收成登录失败，不冲出 [scope]。
+     */
+    fun handleCallbackError(error: String, state: String) {
+        scope.launch {
+            outcomeOf { onCallbackError(error, state) }.failureOrNull()?.let {
+                if (!_isLoggedIn.value) _loginError.value = it
+            }
+        }
+    }
+
+    internal suspend fun onCallbackError(error: String, state: String) {
+        loginMutex.withLock {
+            if (!verifyCallbackState(state)) return@withLock
+            if (!_isLoggedIn.value) _loginError.value = oauthCallbackFailure(error)
+        }
+    }
+
+    private suspend fun verifyCallbackState(state: String): Boolean {
+        if (tokenStore.consumeOAuthState(state)) return true
+        // 对不上：伪造的、空的，或是已被一次登录作废的授权。回调不属于当前登录流程，账号并没有变。
+        // 已登录时没有人在等这次回调（登录页只对游客开着），不提示：否则它留到下次打开登录页才冒出来。
+        if (!_isLoggedIn.value) _loginError.value = Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH)
+        return false
     }
 
     suspend fun loginWithToken(token: String): Boolean = loginMutex.withLock {

@@ -134,15 +134,20 @@ class AppActivity : ComponentActivity() {
     }
 
     /**
-     * [LinkActivity] 交来的地址（桌面图标进来没有地址）。OAuth 回调 `{redirectUri}?code=…&state=…` 去换令牌，换令牌在 App 级作用域里，
-     * Activity 重建不打断；Bangumi 网页链接按 [inAppRoute] 打开对应的页，应用里没有的页交给浏览器。
+     * [LinkActivity] 交来的地址（桌面图标进来没有地址）。OAuth 回调 `{redirectUri}?code=…&state=…` 去换令牌，
+     * 带 `error` 时交回仓库核对 `state` 后报告失败，都在 App 级作用域里，Activity 重建不打断；
+     * Bangumi 网页链接按 [inAppRoute] 打开对应的页，应用里没有的页交给浏览器。
      */
     private fun handleLink(uri: Uri?) {
         if (uri == null) return
-        if (uri.buildUpon().clearQuery().build().toString() == authConfig.redirectUri) {
-            val code = uri.getQueryParameter("code") ?: return
-            val state = uri.getQueryParameter("state") ?: return
-            authRepository.handleCallback(code, state)
+        if (uri.buildUpon().clearQuery().fragment(null).build().toString() == authConfig.redirectUri) {
+            val code = uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+            val error = uri.getQueryParameter("error")
+            val state = uri.getQueryParameter("state")
+            when {
+                code != null && state != null -> authRepository.handleCallback(code, state)
+                error != null -> authRepository.handleCallbackError(error, state.orEmpty())
+            }
             return
         }
         val url = uri.toString()

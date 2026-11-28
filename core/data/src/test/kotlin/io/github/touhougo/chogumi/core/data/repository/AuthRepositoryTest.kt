@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.web.CookieCipher
 import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.OAuthError
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.model.SessionState
@@ -152,7 +153,7 @@ class AuthRepositoryTest {
         val handler = Handler()
         val (repo, tokenStore) = buildRepo(handler)
         val url = repo.buildAuthorizeUrl()
-        assertTrue(url.startsWith("https://bgm.tv/oauth/authorize?client_id=cid&response_type=code"))
+        assertTrue(url.startsWith("https://next.bgm.tv/oauth/authorize?client_id=cid&response_type=code"))
         assertTrue(url.contains("redirect_uri=chogumi%3A%2F%2Foauth%2Fcallback"))
         val parsedUrl = Url(url)
         assertEquals(expectedScope, parsedUrl.parameters["scope"])
@@ -378,7 +379,7 @@ class AuthRepositoryTest {
             "/signup/captcha" -> respond(byteArrayOf(0x47), HttpStatusCode.OK)
             "/FollowTheRabbit" ->
                 if ((request.body as FormDataContent).formData["captcha_challenge_field"] == "abcd") {
-                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.SetCookie, "chii_auth=AUTH; path=/"))
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.SetCookie, "chii_auth=AUTH; Domain=.bgm.tv; Path=/; Secure"))
                 } else {
                     respond("""<div class="message"><p class="text">验证码错误</p></div>""", HttpStatusCode.OK)
                 }
@@ -396,6 +397,8 @@ class AuthRepositoryTest {
         assertTrue(repo.loginWithPassword(attempt, "a@b.c", "pw", "abcd"), "登录应当成功")
 
         val authorizeRequest = webRequests.single { it.url.encodedPath == "/oauth/authorize" }
+        assertEquals("next.bgm.tv", authorizeRequest.url.host)
+        assertEquals("chii_auth=AUTH", authorizeRequest.headers[HttpHeaders.Cookie])
         assertEquals(expectedScope, authorizeRequest.url.parameters["scope"])
         assertTrue(authorizeRequest.url.parameters["state"]!!.isNotBlank())
         assertTrue(repo.isLoggedIn.value)
@@ -451,5 +454,40 @@ class AuthRepositoryTest {
         assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value)
         assertEquals(0, handler.tokenRequests.get())
         assertNull(tokenStore.accessToken())
+    }
+
+    @Test
+    fun `浏览器 OAuth 错误回调匹配 state 时消费 state 并记为对应失败`() = runTest {
+        val handler = Handler()
+        val (repo, tokenStore) = buildRepo(handler)
+        val state = repo.buildAuthorizeUrl().substringAfter("state=")
+
+        repo.onCallbackError(error = "access_denied", state = state)
+
+        assertFalse(repo.isLoggedIn.value)
+        assertEquals(Failure.Http(403, OAuthError.ACCESS_DENIED), repo.loginError.value)
+        assertFalse(tokenStore.consumeOAuthState(state), "匹配后的 state 必须一次性消费")
+
+        val state2 = repo.buildAuthorizeUrl().substringAfter("state=")
+        assertNull(repo.loginError.value, "开始新一轮浏览器授权清空上次错误")
+        repo.onCallbackError(error = "invalid_scope", state = state2)
+        assertEquals(Failure.BadResponse, repo.loginError.value)
+    }
+
+    @Test
+    fun `伪造或过期的错误回调不消费真 state 且不影响已登录会话`() = runTest {
+        val handler = Handler()
+        val (repo, tokenStore) = buildRepo(handler)
+        val validState = repo.buildAuthorizeUrl().substringAfter("state=")
+
+        repo.onCallbackError(error = "access_denied", state = "forged_state")
+        assertEquals(Failure.Rejected(RejectReason.LOGIN_CALLBACK_MISMATCH), repo.loginError.value)
+        assertTrue(tokenStore.consumeOAuthState(validState), "伪造错误回调不能消费真 state")
+
+        assertTrue(repo.loginWithToken("active-token"))
+        repo.onCallbackError(error = "access_denied", state = "forged_state")
+        assertTrue(repo.isLoggedIn.value)
+        assertEquals("active-token", tokenStore.accessToken())
+        assertNull(repo.loginError.value, "已登录时伪造错误回调不留错误也不动当前会话")
     }
 }

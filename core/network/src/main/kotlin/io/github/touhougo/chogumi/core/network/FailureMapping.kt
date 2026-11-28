@@ -34,7 +34,8 @@ internal suspend fun Throwable.toFailure(logger: Logger): Failure = when (this) 
     is CollectionNotCollectedException -> Failure.Http(HttpStatusCode.NotFound.value)
     is ResponseException -> errorBody().let { body ->
         val status = response.status.value
-        rejectionOf(status, body?.code, body?.description, body?.message) ?: Failure.Http(status, OAuthError.of(body?.error))
+        rejectionOf(status, body?.code, body?.description, body?.message)
+            ?: Failure.Http(status, OAuthError.of(body?.code) ?: OAuthError.of(body?.error))
     }
     is SerializationException -> Failure.BadResponse
     else -> networkFailure() ?: run {

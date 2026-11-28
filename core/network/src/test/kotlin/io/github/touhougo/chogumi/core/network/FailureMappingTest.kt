@@ -246,6 +246,63 @@ class FailureMappingTest {
     }
 
     @Test
+    fun `新站 OAuth Fastify 令牌失效错误码映射为 INVALID_GRANT`() = runTest {
+        val badCode = failureFor(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_AUTHORIZATION_CODE","error":"Bad Request","message":"invalid authorization code"}""",
+            url = "https://next.bgm.tv/oauth/access_token",
+        )
+        val badRefresh = failureFor(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_REFRESH_TOKEN","error":"Bad Request","message":"invalid refresh token"}""",
+            url = "https://next.bgm.tv/oauth/access_token",
+        )
+        assertEquals(Failure.Http(400, OAuthError.INVALID_GRANT), badCode)
+        assertEquals(Failure.Http(400, OAuthError.INVALID_GRANT), badRefresh)
+    }
+
+    @Test
+    fun `新站 OAuth Fastify 应用凭据错误码映射为 INVALID_CLIENT`() = runTest {
+        val badClientId = failureFor(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_CLIENT_ID","error":"Bad Request","message":"invalid client_id"}""",
+            url = "https://next.bgm.tv/oauth/access_token",
+        )
+        val badSecret = failureFor(
+            HttpStatusCode.BadRequest,
+            """{"statusCode":400,"code":"INVALID_CLIENT_SECRET","error":"Bad Request","message":"invalid client_secret"}""",
+            url = "https://next.bgm.tv/oauth/access_token",
+        )
+        val missingApp = failureFor(
+            HttpStatusCode.NotFound,
+            """{"statusCode":404,"code":"APP_NONEXISTENCE","error":"Not Found","message":"app not found"}""",
+            url = "https://next.bgm.tv/oauth/access_token",
+        )
+        assertEquals(Failure.Http(400, OAuthError.INVALID_CLIENT), badClientId)
+        assertEquals(Failure.Http(400, OAuthError.INVALID_CLIENT), badSecret)
+        assertEquals(Failure.Http(404, OAuthError.INVALID_CLIENT), missingApp)
+    }
+
+    @Test
+    fun `新站 OAuth Fastify 参数错误码映射为 INVALID_REQUEST`() = runTest {
+        for (code in listOf(
+            "INVALID_REQUEST",
+            "REDIRECT_URI_MISMATCH",
+            "INVALID_RESPONSE_TYPE",
+            "MISSING_AUTHORIZATION_CODE",
+            "MISSING_REFRESH_TOKEN",
+            "INVALID_GRANT_TYPE",
+        )) {
+            val failure = failureFor(
+                HttpStatusCode.BadRequest,
+                """{"statusCode":400,"code":"$code","error":"Bad Request","message":"bad request"}""",
+                url = "https://next.bgm.tv/oauth/access_token",
+            )
+            assertEquals(Failure.Http(400, OAuthError.INVALID_REQUEST), failure, code)
+        }
+    }
+
+    @Test
     fun `不认识的错误码只留状态码`() = runTest {
         val failure = failureFor(HttpStatusCode.Unauthorized, """{"error":"something_new_from_server"}""")
         assertEquals(Failure.Http(401), failure)

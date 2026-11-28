@@ -90,18 +90,23 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 
 #### 令牌的有效期与刷新
 
-- 账号密码登录与浏览器授权都是拿授权码换令牌（`AuthApi.exchangeCode`）：每换一次，服务端新发一张 OAuth 令牌，
-  bgm.tv 的「个人令牌」页按应用名列出（「Chogumi」）。令牌有效期由服务端定为 7 天（`expires_in` 604800），客户端改不了。
-  手动填的 Access Token 原样存下，不新发。应用不创建个人令牌。
-- `/oauth/authorize` 的 `scope` 参数由服务端 `parseScope` 按半角逗号 `,` 切分并逐项校验，不能含空格；`scope` 为空时服务端落回
-  `EpochDefaultScope`，其中不含 `write:topic`，会导致新授权账号的社区写请求被拒。`AuthApi.authorizeUrl` 显式带上应用所需的
-  12 项权限（`collection`、`indices`、`topic`、`relationship`、`notify`、`user` 的 `read` 与 `write`；应用不调用 `/p1/wiki/*`，
+- 账号密码登录与浏览器授权共用 `https://next.bgm.tv/oauth/authorize`，换令牌（`AuthApi.exchangeCode`）与刷新令牌
+  （`AuthApi.refresh`）统一走 `https://next.bgm.tv/oauth/access_token`。每次新授权发一张 OAuth 令牌；服务端源码中
+  授权码有效期 60 秒、访问令牌有效期 14 天（`expires_in` 1209600 秒），客户端改不了。手动填的 Access Token 原样存下，
+  不新发。应用不创建个人令牌。
+- `next.bgm.tv/oauth/authorize` 的 `parseScope` 按半角逗号 `,` 切分并逐项校验；为空时落回 `EpochDefaultScope`，其中不含 `write:topic`。
+  旧站 `bgm.tv/oauth/authorize` 收到下面这组权限后以 302 回调 `error=invalid_scope`，没有发授权码（内置登录实测）。
+  `AuthApi.authorizeUrl` 显式带上应用所需的 12 项权限（`collection`、`indices`、`topic`、`relationship`、`notify`、`user` 的 `read` 与 `write`；应用不调用 `/p1/wiki/*`，
   不请求 `read:wiki` 与 `write:wiki`）；授权页表单含隐藏字段 `<input type='hidden' name='scope'>`，`WebLoginApi.authorize`
   照隐藏字段原样提交。
-- 登录靠刷新延续：请求挨 401 时 `TokenRefresherImpl` 用 refresh_token 换一对新令牌，不主动按 `expires_in` 刷新。
-  刷新请求按 bgm.tv 授权文档带齐 `grant_type`、`client_id`、`client_secret`、`refresh_token`、`redirect_uri`
-  （与换授权码同一个值）。服务端在 `grant_type="refresh_token"` 时忽略请求里的 `scope`，直接沿用 `refresh.scope`：
-  缺少权限的旧令牌无法靠刷新补齐 `scope`，只能重新登录走一次新授权。refresh_token 的有效期文档没写；刷新在线上的结果未实测（推断）。
+- 登录靠刷新延续：请求挨 401 时 `TokenRefresherImpl` 调 `AuthApi.refresh`（`https://next.bgm.tv/oauth/access_token`）换一对新令牌，
+  不按 `expires_in` 主动刷新。刷新请求带 `grant_type`、`client_id`、`client_secret`、`refresh_token`、`redirect_uri`
+  （与换授权码同一个值），不申请新权限。据服务端源码（`chii_oauth_refresh_tokens` 表），新站刷新读同一张刷新令牌表并沿用
+  `refresh.scope`，可无缝续刷新旧两处签发的刷新令牌而无需强退；缺少权限时仍要重新登录走一次新授权。令牌到期后的线上续期未实测（推断）。
+- `next.bgm.tv/oauth/access_token` 的错误体采用 Fastify JSON 格式（`error` 为 HTTP 状态短语，机器错误码在 `code` 字段，
+  如 `INVALID_AUTHORIZATION_CODE`、`INVALID_REFRESH_TOKEN`、`INVALID_CLIENT_ID`、`INVALID_CLIENT_SECRET`、`APP_NONEXISTENCE`），
+  由 `OAuthError.of` 统一映射；授权回调带 `?error=...` 时由 `oauthCallbackFailure` 映射（浏览器回调须先核对并消费 `state`）。
+- 账号密码表单登录与网页会话（`WebSession`）仍留在旧站 `bgm.tv`，与新站 OAuth 令牌流程分离（§1.7）。
 - 登出只清本机的令牌，不在服务端作废：OAuth 没有公开的作废接口，令牌页的删除是 next.bgm.tv 的网页操作，不在接口合同里。
   旧令牌到期自然失效。
 
@@ -143,8 +148,9 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 ### 1.7 网页会话（Cookie）：开放接口做不了的事
 
 有些事只有 bgm.tv 网页能做（写接口恒 5xx，或根本没有接口，如站内短信），网页认的是登录 Cookie，不认 OAuth 令牌。账号密码登录
-（登录页的表单：邮箱、密码、验证码）一次拿到两样：先提交网站的登录表单拿到 Cookie，再用这个网页会话替用户在 OAuth
-授权页点「授权」、换令牌。浏览器授权与手动 Token 登录拿不到 Cookie，网页才有的操作提示要账号密码登录。
+（登录页的表单：邮箱、密码、验证码）一次拿到两样：密码和验证码只交 `bgm.tv`；`next.bgm.tv` 的授权页只带适用于该域与路径的登录 Cookie。
+授权页的 `csrf-secret` 只用于提交本次授权表单，不混入给旧站短信等操作使用的持久会话。内置登录后已实测 NSFW 开关可读写、站内短信可发且对方收到。
+浏览器授权与手动 Token 登录拿不到 App 内的网页 Cookie，网页才有的操作提示要账号密码登录。
 回复与举报通过 p1 POST 接口携带 OAuth 令牌提交；回复在接口 5xx 时用网页会话补（下面「回帖的容灾」）。
 
 网页会话的 Cookie 和 User-Agent 绑在一起：服务端解登录 Cookie 的密钥是站点密钥加请求的 UA（`legacySessionAuth`），UA 一变，
@@ -154,7 +160,7 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 ```mermaid
 flowchart LR
     form["登录页表单<br/>邮箱 / 密码 / 验证码"] --> login["WebLoginApi<br/>/login → /signup/captcha → /FollowTheRabbit"]
-    login -- "网页会话替用户授权<br/>/oauth/authorize" --> token["OAuth 令牌<br/>（开放接口照常用）"]
+    login -- "网页会话替用户授权<br/>next.bgm.tv/oauth/authorize" --> token["OAuth 令牌<br/>（开放接口照常用）"]
     login -- Cookie --> store["TokenStore<br/>Keystore 加密，随登出 / 换号清掉"]
     store --> session["WebSessionRepository.perform<br/>先开 /settings/privacy：确认是当前账号、取 formhash"]
     session --> subject["移除作品收藏<br/>BgmWeb.subjectUncollect<br/>/subject/{id}/remove?gh=<br/>回读收藏接口确认 404 后删除本账号缓存"]

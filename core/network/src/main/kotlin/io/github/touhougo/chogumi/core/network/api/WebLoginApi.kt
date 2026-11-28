@@ -1,12 +1,15 @@
 package io.github.touhougo.chogumi.core.network.api
 
+import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.BGM_SITE
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.RejectReason
+import io.github.touhougo.chogumi.core.foundation.oauthCallbackFailure
 import io.github.touhougo.chogumi.core.network.AuthConfig
 import io.github.touhougo.chogumi.core.network.model.web.WebSession
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -18,6 +21,10 @@ import io.ktor.http.Url
 import io.ktor.http.parameters
 import io.ktor.http.setCookie
 import kotlin.random.Random
+import okhttp3.Cookie
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 一次账号密码登录途中的网页状态：网站发的 Cookie（验证码与登录都按它认）与登录表单的校验值。
@@ -25,11 +32,15 @@ import kotlin.random.Random
  */
 class WebLoginAttempt internal constructor(internal val formhash: String) {
     private val cookies = linkedMapOf<String, String>()
+    private val sharedLogin = ScopedLoginCookies()
+
+    internal fun authorizationCookies(): ScopedLoginCookies = sharedLogin.copy()
 
     internal fun header(): String = cookies.entries.joinToString("; ") { (name, value) -> "$name=$value" }
 
     /** 记下响应里的 Cookie：同名的新值覆盖旧值，被网站删掉（空值或删除标记）的去掉。 */
     internal fun absorb(response: HttpResponse) {
+        sharedLogin.absorb(response, LOGIN_COOKIE)
         response.setCookie().forEach { cookie ->
             if (cookie.value.isEmpty() || cookie.value in DELETED) cookies.remove(cookie.name) else cookies[cookie.name] = cookie.value
         }
@@ -37,10 +48,29 @@ class WebLoginAttempt internal constructor(internal val formhash: String) {
 
     /** 这次登录得到的网页会话。 */
     val session: WebSession get() = WebSession(header())
+}
 
-    private companion object {
-        /** 网站删 Cookie 时写的值。 */
-        val DELETED = setOf("delete", "deleted")
+private val DELETED = setOf("delete", "deleted")
+private const val LOGIN_COOKIE = "chii_auth"
+private const val CSRF_COOKIE = "csrf-secret"
+
+internal class ScopedLoginCookies {
+    private val stored = mutableListOf<Cookie>()
+
+    fun copy() = ScopedLoginCookies().also { it.stored.addAll(stored) }
+
+    fun absorb(response: HttpResponse, name: String) {
+        val source = response.call.request.url.toString().toHttpUrl()
+        for (raw in response.headers.getAll(HttpHeaders.SetCookie).orEmpty()) {
+            val cookie = Cookie.parse(source, raw)?.takeIf { it.name == name } ?: continue
+            stored.removeAll { it.name == name && it.domain == cookie.domain && it.path == cookie.path }
+            if (cookie.value.isNotEmpty() && cookie.value !in DELETED) stored += cookie
+        }
+    }
+
+    fun headerFor(target: HttpUrl): String {
+        val now = AppClock.SYSTEM.nowMillis()
+        return stored.filter { it.expiresAt > now && it.matches(target) }.joinToString("; ") { "${it.name}=${it.value}" }
     }
 }
 
@@ -111,30 +141,46 @@ class WebLoginApi(
 
     /**
      * 用这次登录的网页会话打开 [authorizeUrl]（OAuth 授权页），替用户点「授权」，返回回调地址上的授权码。
-     * 授权过的应用网站会直接跳回回调地址；没授权过的先出授权页，提交页上的授权表单。
+     * 收到回调就取授权码；收到授权表单则向同一个授权端点提交，临时 Cookie 不写入旧站网页会话。
      */
     suspend fun authorize(attempt: WebLoginAttempt, authorizeUrl: String): String {
-        val page = client.get(requireBgmSite(authorizeUrl)) { header(HttpHeaders.Cookie, attempt.header()) }
-        attempt.absorb(page)
+        val pageUrl = authorizeEndpoint(authorizeUrl)
+        val cookies = attempt.authorizationCookies()
+        fun HttpRequestBuilder.withCookies(target: HttpUrl) {
+            cookies.headerFor(target).takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Cookie, it) }
+        }
+        val page = client.get(pageUrl.toString()) { withCookies(pageUrl) }
         callbackCodeOf(page)?.let { return it }
         requireOk(page)
         val form = parseAuthorizeForm(page.bodyAsText()) ?: throw FailureException(Failure.BadResponse)
+        val submitUrl = authorizeEndpoint(form.action, base = pageUrl)
+        cookies.absorb(page, CSRF_COOKIE)
         val submitted = client.submitForm(
-            url = requireBgmSite(Url(authorizeUrl).resolve(form.action)),
+            url = submitUrl.toString(),
             formParameters = parameters { form.fields.forEach { (name, value) -> append(name, value) } },
         ) {
-            header(HttpHeaders.Cookie, attempt.header())
+            withCookies(submitUrl)
         }
-        attempt.absorb(submitted)
-        return callbackCodeOf(submitted) ?: throw FailureException(Failure.BadResponse)
+        callbackCodeOf(submitted)?.let { return it }
+        if (submitted.status.value >= 400) throw FailureException(Failure.Http(submitted.status.value))
+        throw FailureException(Failure.BadResponse)
     }
 
-    /** 跳到回调地址的响应里的授权码；不是跳回回调地址返回 null。 */
+    private fun authorizeEndpoint(value: String, base: HttpUrl? = null): HttpUrl {
+        val url = if (base == null) value.toHttpUrlOrNull() else base.resolve(value)
+        if (url == null || url.newBuilder().query(null).fragment(null).build() != AUTHORIZE_ENDPOINT.toHttpUrl()) {
+            throw FailureException(Failure.BadResponse)
+        }
+        return url
+    }
+
+    /** 跳到回调地址的响应里的授权码；不是跳回回调地址返回 null；回调携带错误码或缺 code 时按对应失败抛出。 */
     private fun callbackCodeOf(response: HttpResponse): String? {
         if (response.status.value !in 300..399) return null
         val location = response.headers[HttpHeaders.Location] ?: return null
-        if (!location.startsWith(config.redirectUri)) return null
-        return Url(location).parameters["code"]?.takeIf { it.isNotBlank() } ?: throw FailureException(Failure.BadResponse)
+        if (location.substringBefore('#').substringBefore('?') != config.redirectUri) return null
+        val params = Url(location).parameters
+        return params["code"]?.takeIf { it.isNotBlank() } ?: throw FailureException(oauthCallbackFailure(params["error"]))
     }
 
     private fun requireOk(response: HttpResponse) {

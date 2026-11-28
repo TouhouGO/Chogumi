@@ -1,7 +1,7 @@
 package io.github.touhougo.chogumi.core.network.api
 
 import io.github.touhougo.chogumi.core.network.AuthConfig
-import io.github.touhougo.chogumi.core.foundation.BGM_SITE
+import io.github.touhougo.chogumi.core.network.NEXT_API_HOST
 import io.github.touhougo.chogumi.core.network.model.TokenRequestDto
 import io.github.touhougo.chogumi.core.network.model.TokenResponseDto
 import io.ktor.client.HttpClient
@@ -19,14 +19,14 @@ class AuthApi(
 ) {
 
     /** OAuth 授权页地址（浏览器登录与账号密码登录共用）；[state] 由调用方生成，放在末尾供回调核对。 */
-    fun authorizeUrl(state: String): String = "$BGM_SITE$AUTHORIZE_PATH" +
+    fun authorizeUrl(state: String): String = AUTHORIZE_ENDPOINT +
         "?client_id=${config.clientId}&response_type=code" +
         "&redirect_uri=${URLEncoder.encode(config.redirectUri, "UTF-8")}" +
         "&scope=${URLEncoder.encode(OAUTH_SCOPE, "UTF-8")}&state=$state"
 
     /** 授权码换取 token */
     suspend fun exchangeCode(code: String): TokenResponseDto =
-        client.post("$BGM_SITE/oauth/access_token") {
+        client.post("$NEXT_API_HOST$TOKEN_PATH") {
             contentType(ContentType.Application.Json)
             setBody(
                 TokenRequestDto(
@@ -41,7 +41,7 @@ class AuthApi(
 
     /** 用 refresh_token 换新 token。bgm.tv 的授权文档把 redirect_uri 列为刷新的必填参数，和换授权码时同一个值。 */
     suspend fun refresh(refreshToken: String): TokenResponseDto =
-        client.post("$BGM_SITE/oauth/access_token") {
+        client.post("$NEXT_API_HOST$TOKEN_PATH") {
             contentType(ContentType.Application.Json)
             setBody(
                 TokenRequestDto(
@@ -57,9 +57,11 @@ class AuthApi(
 
 /** OAuth 授权页的路径：浏览器登录打开它，账号密码登录在网页会话里提交它的表单（WebLoginApi）。 */
 internal const val AUTHORIZE_PATH = "/oauth/authorize"
+internal const val AUTHORIZE_ENDPOINT = "$NEXT_API_HOST$AUTHORIZE_PATH"
+private const val TOKEN_PATH = "/oauth/access_token"
 
 /**
- * 向 `/oauth/authorize` 请求的权限范围：服务端按半角逗号切分且不许带空格（缺省的 `EpochDefaultScope` 不含 `write:topic`）；
+ * 新站授权页按半角逗号切分权限（缺省的 `EpochDefaultScope` 不含 `write:topic`）；
  * 应用不调用维基接口，不请求 `read:wiki` 与 `write:wiki`。
  */
 private const val OAUTH_SCOPE =
