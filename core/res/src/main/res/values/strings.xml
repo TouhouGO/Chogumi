@@ -328,6 +328,7 @@
     <string name="failure_rule_reply_unavailable">回复没有发出去，可在网页端回复</string>
     <string name="failure_rule_pm_delete_unavailable">这封短信没有删掉，可在网页端的短信页删除</string>
     <string name="failure_rule_web_login_required">这项操作要用账号密码登录，请在设置里退出后重新登录</string>
+    <string name="failure_rule_token_scope_missing">登录授权缺少权限，请在设置里退出后重新登录</string>
     <string name="failure_rule_login_captcha_wrong">验证码不对，请看新的验证码重新填</string>
     <string name="failure_rule_login_credentials_wrong">邮箱或密码不对</string>
     <string name="failure_rule_login_too_many_attempts">输错次数太多，bgm.tv 暂时不让登录，请过 15 分钟再试</string>

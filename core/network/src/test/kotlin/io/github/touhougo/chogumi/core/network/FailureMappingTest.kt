@@ -184,6 +184,51 @@ class FailureMappingTest {
     }
 
     @Test
+    fun `p1 缺少令牌权限是授权缺少权限`() = runTest {
+        // 错误体照服务端 lib/auth/index.ts 的 NotAllowedError(scope)（403）
+        val writeFailure = failureFor(
+            HttpStatusCode.Forbidden,
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to write:topic","statusCode":403}""",
+            url = "https://next.bgm.tv/p1/subjects/-/topics/1/replies",
+        )
+        val readFailure = failureFor(
+            HttpStatusCode.Forbidden,
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to read:user","statusCode":403}""",
+            url = "https://next.bgm.tv/p1/privacy",
+        )
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), writeFailure)
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), readFailure)
+    }
+
+    @Test
+    fun `v0 缺少令牌权限是授权缺少权限`() = runTest {
+        // 错误体照服务端 web/mw/middleware.go 的 insufficient token scope（403）
+        val failure = failureFor(
+            HttpStatusCode.Forbidden,
+            """{"title":"Forbidden","description":"insufficient token scope"}""",
+            url = "https://api.bgm.tv/v0/users/-/collections/1",
+        )
+        assertEquals(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING), failure)
+    }
+
+    @Test
+    fun `p1 业务 403 仍按状态码交给上层区分原因`() = runTest {
+        // 关帖、未满 60 天改 NSFW 等业务拒绝同用 NOT_ALLOWED，但 message 是英文短语而非 <read|write>:<domain>
+        val closedTopic = failureFor(
+            HttpStatusCode.Forbidden,
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to reply to a closed topic","statusCode":403}""",
+            url = "https://next.bgm.tv/p1/subjects/-/topics/1/replies",
+        )
+        val nsfwDenied = failureFor(
+            HttpStatusCode.Forbidden,
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to set nsfw subject preference","statusCode":403}""",
+            url = "https://next.bgm.tv/p1/privacy",
+        )
+        assertEquals(Failure.Http(403), closedTopic)
+        assertEquals(Failure.Http(403), nsfwDenied)
+    }
+
+    @Test
     fun `p1 的 404 只认状态码`() = runTest {
         // curl -X POST https://next.bgm.tv/p1/subjects/8/collect 实测
         val failure = failureFor(

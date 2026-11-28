@@ -7,6 +7,7 @@ import io.github.touhougo.chogumi.core.network.NEXT_API_HOST
 import io.github.touhougo.chogumi.core.network.model.p1.PrivacyDto
 import io.github.touhougo.chogumi.core.network.model.p1.PrivacyPatchDto
 import io.github.touhougo.chogumi.core.network.model.p1.PrivacyPreferencesPatchDto
+import io.github.touhougo.chogumi.core.network.toFailure
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
@@ -35,9 +36,9 @@ import io.ktor.http.contentType
  *
  * ## 403 的语义
  *
- * PATCH 的 403 不是「没登录」，而是**账号当前无权修改**（注册未满 60 天等），
- * 抛出 [RejectReason.NSFW_ACCOUNT_TOO_NEW] 的 [FailureException]（`toFailure()` 原样取回），数据层据此把
- * `canSetNsfwSubject` 置 false 并提示，而不是当成网络错误。
+ * PATCH 的 403 有两种：令牌缺少 `write:user` 权限时由 [toFailure] 认成 [RejectReason.TOKEN_SCOPE_MISSING]；
+ * 其余 403 是**账号当前无权修改**（注册未满 60 天等），抛出 [RejectReason.NSFW_ACCOUNT_TOO_NEW] 的 [FailureException]
+ * （`toFailure()` 原样取回），数据层据此把 `canSetNsfwSubject` 置 false 并提示，缺少令牌权限则不锁死开关。
  *
  * ## 500 的语义（2026-09-28 实测）
  *
@@ -61,7 +62,7 @@ class PrivacyApi(
      * 成功后以响应体为准写缓存（不本地臆测 `allowNsfw`：还得满足 60 天等条件，
      * 客户端算不出来）。`canSetNsfwSubject=false` 时服务端返回 403。
      *
-     * 5xx 原样抛出，由数据层改走网页；403 是 [RejectReason.NSFW_ACCOUNT_TOO_NEW]。
+     * 5xx 原样抛出，由数据层改走网页；令牌缺权限的 403 保留 [RejectReason.TOKEN_SCOPE_MISSING]，其余 403 是 [RejectReason.NSFW_ACCOUNT_TOO_NEW]。
      */
     suspend fun patchShowNsfw(accessToken: String?, value: Boolean): PrivacyDto =
         try {
@@ -72,7 +73,10 @@ class PrivacyApi(
             }.body()
         } catch (e: ClientRequestException) {
             if (e.response.status == HttpStatusCode.Forbidden) {
-                throw FailureException(Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW))
+                val failure = e.toFailure()
+                throw FailureException(
+                    if (failure is Failure.Rejected) failure else Failure.Rejected(RejectReason.NSFW_ACCOUNT_TOO_NEW),
+                )
             }
             throw e
         }

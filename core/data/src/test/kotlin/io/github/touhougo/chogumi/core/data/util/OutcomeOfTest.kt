@@ -1,6 +1,7 @@
 package io.github.touhougo.chogumi.core.data.util
 
 import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.RejectReason
@@ -38,6 +39,41 @@ class OutcomeOfTest {
 
         assertEquals(offline, offline.onWebIfUnconfirmed(RejectReason.PRIVACY_SETTING_UNAVAILABLE) { error("不该走网页") })
         assertEquals(offline, offline.onWebIfServerError(RejectReason.TIMELINE_DELETE_UNAVAILABLE) { error("不该走网页") })
+    }
+
+    @Test
+    fun `网页回读缺少令牌权限时保留授权缺少权限_其余回读失败仍是去网页端操作`() = runTest {
+        val serverFailed: Outcome<String> = Outcome.Failed(Failure.Http(500))
+        val missingScope = Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)
+
+        assertEquals(
+            Outcome.Failed(missingScope),
+            serverFailed.onWebIfServerError(RejectReason.BLOCK_UNAVAILABLE) { throw FailureException(missingScope) },
+        )
+        assertEquals(
+            Outcome.Failed(missingScope),
+            serverFailed.onWebIfUnconfirmed(RejectReason.PRIVACY_SETTING_UNAVAILABLE) { throw FailureException(missingScope) },
+        )
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.BLOCK_UNAVAILABLE)),
+            serverFailed.onWebIfServerError(RejectReason.BLOCK_UNAVAILABLE) { throw FailureException(Failure.Http(403)) },
+        )
+    }
+
+    @Test
+    fun `forbiddenAs 把业务 403 换成发言或编辑限制_保留已判出的缺少令牌权限`() {
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.POSTING_NOT_ALLOWED)),
+            Outcome.Failed(Failure.Http(403)).forbiddenAs(RejectReason.POSTING_NOT_ALLOWED),
+        )
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.EDIT_NOT_ALLOWED)),
+            Outcome.Failed(Failure.Http(403)).forbiddenAs(RejectReason.EDIT_NOT_ALLOWED),
+        )
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)),
+            Outcome.Failed(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)).forbiddenAs(RejectReason.POSTING_NOT_ALLOWED),
+        )
     }
 
     @Test

@@ -54,4 +54,12 @@ class FailureTextTest {
             Failure.Rejected(RejectReason.PRIVACY_SETTING_UNAVAILABLE).notice(),
         )
     }
+
+    @Test
+    fun `缺少令牌权限映射到退出后重新登录说明`() {
+        assertEquals(
+            NoticeText.Resource(R.string.failure_rule_token_scope_missing),
+            Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING).notice(),
+        )
+    }
 }

@@ -35,6 +35,7 @@ fun Failure.notice(): NoticeText.Resource = when (this) {
         RejectReason.PM_NOT_SENT -> NoticeText.Resource(R.string.failure_rule_pm_not_sent)
         RejectReason.PM_DELETE_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_pm_delete_unavailable)
         RejectReason.WEB_LOGIN_REQUIRED -> NoticeText.Resource(R.string.failure_rule_web_login_required)
+        RejectReason.TOKEN_SCOPE_MISSING -> NoticeText.Resource(R.string.failure_rule_token_scope_missing)
         RejectReason.LOGIN_CAPTCHA_WRONG -> NoticeText.Resource(R.string.failure_rule_login_captcha_wrong)
         RejectReason.LOGIN_CREDENTIALS_WRONG -> NoticeText.Resource(R.string.failure_rule_login_credentials_wrong)
         RejectReason.LOGIN_TOO_MANY_ATTEMPTS -> NoticeText.Resource(R.string.failure_rule_login_too_many_attempts)

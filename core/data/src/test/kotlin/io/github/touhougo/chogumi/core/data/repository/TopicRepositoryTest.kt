@@ -172,6 +172,38 @@ class TopicRepositoryTest {
         )
     }
 
+    @Test
+    fun `改楼被业务 403 拒绝说成楼下已有回复或话题已关闭`() = runTest {
+        val repo = repository(
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to edit a replied post","statusCode":403}""",
+            loggedInUserId = 7,
+            status = HttpStatusCode.Forbidden,
+        )
+
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.EDIT_NOT_ALLOWED)),
+            repo.editPost(TopicType.SUBJECT, 11, "正文"),
+        )
+    }
+
+    @Test
+    fun `回复与改楼缺少令牌权限 403 保留授权缺少权限_不说成禁言或不可改`() = runTest {
+        val repo = repository(
+            """{"code":"NOT_ALLOWED","error":"Forbidden","message":"you don't have permission to write:topic","statusCode":403}""",
+            loggedInUserId = 7,
+            status = HttpStatusCode.Forbidden,
+        )
+
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)),
+            repo.reply(TopicType.SUBJECT, 1, "正文", replyTo = 0, turnstileToken = "tk"),
+        )
+        assertEquals(
+            Outcome.Failed(Failure.Rejected(RejectReason.TOKEN_SCOPE_MISSING)),
+            repo.editPost(TopicType.SUBJECT, 11, "正文"),
+        )
+    }
+
     private suspend fun TestScope.assertSwitchedWrite(action: suspend (TopicRepository, TopicType) -> Outcome<*>) {
         for (type in TopicType.entries) {
             val repo = repository("""{"id":4321}""", loggedInUserId = 7, duringRequest = { store ->
