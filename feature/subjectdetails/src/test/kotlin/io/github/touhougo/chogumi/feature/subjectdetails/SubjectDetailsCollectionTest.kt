@@ -504,7 +504,7 @@ class SubjectDetailsCollectionTest {
 
         // 等待加载终结
         val state = withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection != Load.Pending }
+            testVm.uiState.first { it.collection != Load.Pending && it.subject != null }
         }
 
         // 1. 新机制下 工具栏由 subject != null 即出：终结且未就绪投影为 SETTLED_NO_DATA，
@@ -665,12 +665,13 @@ class SubjectDetailsCollectionTest {
             testVm.uiState.first { it.collectionWork != null }
         }
         assertEquals(CollectionFabState.READY, testVm.uiState.value.fabState)
-        withContext(main.dispatcher) {
-            testVm.openEditSheet()
-            testVm.onSaveCollection(CollectionEdits(type = CollectionType.WISH))
-        }
+        withContext(main.dispatcher) { testVm.openEditSheet() }
         assertEquals(CollectionSheetPhase.OPEN, testVm.uiState.value.collectionSheet.phase)
+        withContext(main.dispatcher) { testVm.onSaveCollection(CollectionEdits(type = CollectionType.WISH)) }
         withTimeout(WAIT_BUDGET_MS) { patchStarted.await() }
+        withTimeout(WAIT_BUDGET_MS) {
+            testVm.uiState.first { it.collectionSheet.phase == CollectionSheetPhase.SAVED }
+        }
         assertTrue(patchStarted.isCompleted)
     }
 
@@ -757,7 +758,11 @@ class SubjectDetailsCollectionTest {
         val testCollRepo = testCollections(resources, CollectionApi(testClient), subjectDao, dao, store, FakeEpisodeWatchStateDao())
         val testVm = withContext(main.dispatcher) { createSubjectDetailsViewModel(14, testSubRepo, testCollRepo) }
         withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection == Load.Ready(null) && it.episodes.orEmpty().isNotEmpty() }
+            testVm.uiState.first {
+                it.subject != null &&
+                    it.collection == Load.Ready(null) &&
+                    it.episodes.orEmpty().isNotEmpty()
+            }
         }
 
         withContext(main.dispatcher) { testVm.onWatchUpTo(EpisodeProgressTarget.Episode(1401, 1.0)) }
@@ -768,7 +773,9 @@ class SubjectDetailsCollectionTest {
 
         createRelease.complete(Unit)
         val settled = withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection.valueOrNull()?.type == CollectionType.DOING }
+            testVm.uiState.first {
+                it.subject != null && it.collection.valueOrNull()?.type == CollectionType.DOING
+            }
         }
         assertEquals(CollectionType.DOING.value, createdType, "开始看了就是在看")
         assertEquals(CollectionFabState.READY, settled.fabState, "回读上屏的同一拍落下保存中")
@@ -937,17 +944,23 @@ class SubjectDetailsCollectionTest {
      */
     @Test
     fun `无缓存时工具栏从loading过渡到终态`() = runBlocking {
-        val testVm = createIsolatedViewModel(subjectId = 16)
+        val collectionGate = CompletableDeferred<Unit>()
+        try {
+            val testVm = createIsolatedViewModel(subjectId = 16, collectionGate = collectionGate)
+            withTimeout(WAIT_BUDGET_MS) { testVm.uiState.first { it.subject != null } }
 
-        // 首拍：无缓存 → Loading，投影为 LOADING
-        assertEquals(CollectionFabState.LOADING, testVm.uiState.value.fabState, "无缓存首拍必须为 LOADING")
+            // 首拍：无收藏缓存且网络挂起 → 投影为 LOADING
+            assertEquals(CollectionFabState.LOADING, testVm.uiState.value.fabState, "无缓存首拍必须为 LOADING")
 
-        val terminal = withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection != Load.Pending && it.subject != null }
+            collectionGate.complete(Unit)
+            val terminal = withTimeout(WAIT_BUDGET_MS) {
+                testVm.uiState.first { it.collection != Load.Pending && it.subject != null }
+            }
+            assertEquals(CollectionFabState.READY, terminal.fabState, "网络成功后必须落到 READY")
+            assertTrue(terminal.collection is Load.Ready)
+        } finally {
+            collectionGate.complete(Unit)
         }
-        assertEquals(CollectionFabState.READY, terminal.fabState, "网络成功后必须落到 READY")
-        assertTrue(terminal.collection is Load.Ready)
-
     }
 
     /**
@@ -1006,16 +1019,26 @@ class SubjectDetailsCollectionTest {
 
     }
 
-    /** 构造一个指向独立 subjectId 的 VM（网络恒定成功、无缓存）。 */
-    private suspend fun createIsolatedViewModel(subjectId: Int): SubjectDetailsViewModel {
+    /** 构造一个指向独立 subjectId 的 VM（无本地收藏缓存，收藏请求由 [collectionGate] 放行后返回成功）。 */
+    private suspend fun createIsolatedViewModel(
+        subjectId: Int,
+        collectionGate: CompletableDeferred<Unit>,
+    ): SubjectDetailsViewModel {
         val store = testTokenStore(scope = scope)
         store.completeSession(store.beginSession("test-token"), 7, "test-user")
         val subjectDao = FakeSubjectDao()
         subjectDao.upsert(SubjectEntity(id = subjectId, type = 2, name = "条目$subjectId", nameCn = "条目$subjectId", updatedAt = System.currentTimeMillis()))
         val testEngine = MockEngine { request ->
             when {
-                request.url.encodedPath == "/v0/users/test-user/collections/$subjectId" -> respond(
-                    """{"subject_id":$subjectId,"subject_type":2,"type":3,"rate":0,"ep_status":0,"vol_status":0,"comment":"","tags":[],"private":false,"updated_at":"2026-09-22T00:00:00Z"}""",
+                request.url.encodedPath == "/v0/users/test-user/collections/$subjectId" -> {
+                    collectionGate.await()
+                    respond(
+                        """{"subject_id":$subjectId,"subject_type":2,"type":3,"rate":0,"ep_status":0,"vol_status":0,"comment":"","tags":[],"private":false,"updated_at":"2026-09-22T00:00:00Z"}""",
+                        HttpStatusCode.OK, headersOf("Content-Type", "application/json"),
+                    )
+                }
+                request.url.encodedPath == "/v0/users/-/collections/$subjectId/episodes" -> respond(
+                    """{"data":[],"total":0,"limit":100,"offset":0}""",
                     HttpStatusCode.OK, headersOf("Content-Type", "application/json"),
                 )
                 request.url.encodedPath == "/v0/episodes" -> respond(
