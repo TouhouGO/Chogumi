@@ -80,9 +80,10 @@ class CollectionSheetController(
         is CollectionWorkSource.Fetch -> read().fetched.valueOrNull()
     }
 
-    /** 打开 [subjectId] 的面板。保存在途时不开（与详情页 FAB 忙时同一条规矩）；换了一部，上一部暂存的修改就丢掉。 */
+    /** 打开 [subjectId] 的面板。保存在途或页面源数据未到齐时不开（与详情页 FAB 忙时同一条规矩）；换了一部，上一部暂存的修改就丢掉。 */
     fun open(subjectId: Int) {
         if (read().saving) return
+        if (source is CollectionWorkSource.OnPage && source.current() == null) return
         write { state ->
             state.copy(
                 subjectId = subjectId,
