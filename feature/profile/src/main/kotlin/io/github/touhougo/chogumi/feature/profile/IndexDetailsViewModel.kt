@@ -15,6 +15,7 @@ import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentSurface
 import io.github.touhougo.chogumi.core.model.IndexCategory
 import io.github.touhougo.chogumi.core.model.IndexDetailsBo
@@ -28,6 +29,7 @@ import io.github.touhougo.chogumi.core.model.collectCountAfter
 import io.github.touhougo.chogumi.core.model.defaultIndexCategory
 import io.github.touhougo.chogumi.core.model.indexEntriesNeedAll
 import io.github.touhougo.chogumi.core.model.indexReorderOf
+import io.github.touhougo.chogumi.core.reader.CommentSortController
 import io.github.touhougo.chogumi.core.reader.ComposerState
 import io.github.touhougo.chogumi.core.reader.FloorComments
 import io.github.touhougo.chogumi.core.reader.ReplyTarget
@@ -36,6 +38,8 @@ import io.github.touhougo.chogumi.core.reader.replyComposer
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationController
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -105,10 +109,18 @@ class IndexDetailsViewModel(
     comments: CommentRepository,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
+    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
 ) : StateViewModel<IndexDetailsUiState>(IndexDetailsUiState()) {
 
     /** 本页的失败提示：收藏写入失败、留言发出后重拉楼层失败。 */
     val failures = FailureNotices()
+
+    private val commentSortController = CommentSortController(
+        scope = viewModelScope,
+        store = commentSort,
+        apply = { sort -> updateState { it.copy(comments = it.comments.withSort(sort)) } },
+    )
+    private val commentSortSession = commentSortController.newSession()
 
     /** 楼层长按菜单里的报告、加好友、绝交（[ModerationController]），失败经 [failures] 提示。 */
     val moderation = ModerationController(
@@ -220,14 +232,21 @@ class IndexDetailsViewModel(
 
     fun retryComments() = loadComments()
 
-    fun selectCommentSort(sort: TopicSort) = updateState { it.copy(comments = it.comments.withSort(sort)) }
+    fun selectCommentSort(sort: TopicSort) = commentSortController.select(sort)
 
     fun toggleCommentOpOnly() = updateState { it.copy(comments = it.comments.toggleOpOnly()) }
 
     private fun loadComments() = launchSection(
         key = COMMENTS_SECTION,
         failures = failures,
-        source = { loadOnce { commentFloorsOf(indexRepository.getComments(indexId)) } },
+        source = {
+            loadOnce {
+                coroutineScope {
+                    val sortReady = async { commentSortController.resolveInitial(commentSortSession) }
+                    commentFloorsOf(indexRepository.getComments(indexId)).also { sortReady.await() }
+                }
+            }
+        },
         get = { it.comments.floors },
     ) { copy(comments = comments.copy(floors = it)) }
 

@@ -10,6 +10,7 @@ import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.draft.ComposerDrafts
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.model.BlockedUsers
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentSurface
 import io.github.touhougo.chogumi.core.model.FloorReading
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
@@ -19,6 +20,8 @@ import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.withMyReaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -102,8 +105,15 @@ class TimelineDetailActions(
     drafts: ComposerDrafts<TimelineReplyTarget>,
     private val failures: FailureNotices,
     blocked: Flow<BlockedUsers>,
+    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
 ) {
     private var repliesJob: Job? = null
+    private val sortController = CommentSortController(
+        scope = scope,
+        store = commentSort,
+        apply = { sort -> update { it.withSort(sort) } },
+    )
+    private var sortSession = 0L
 
     init {
         scope.launch { blocked.collect { list -> update { it.withBlocked(list) } } }
@@ -133,18 +143,20 @@ class TimelineDetailActions(
     }
 
     fun open(item: TimelineItemBo) {
+        val token = sortController.newSession()
+        sortSession = token
         update { it.opened(item) }
-        loadReplies(item.id)
+        loadReplies(item.id, token)
     }
 
     /** 回复取失败后重试：面板还是这条动态，楼主与排序不变。 */
     fun retry() {
         val id = state().id ?: return
         update { it.repliesReloading() }
-        loadReplies(id)
+        loadReplies(id, sortSession)
     }
 
-    fun selectSort(sort: TopicSort) = update { it.withSort(sort) }
+    fun selectSort(sort: TopicSort) = sortController.select(sort)
 
     fun toggleOpOnly() = update { it.toggleOpOnly() }
 
@@ -156,14 +168,17 @@ class TimelineDetailActions(
 
     /** 重新拉楼层并等它落定（已显示的楼层留着，不回到占位）。 */
     private suspend fun reloadReplies(id: Long) {
-        loadReplies(id)
+        loadReplies(id, sortSession)
         repliesJob?.join()
     }
 
-    private fun loadReplies(id: Long) {
+    private fun loadReplies(id: Long, token: Long) {
         repliesJob?.cancel()
         repliesJob = scope.launch {
-            val result = replies(id).toLoad().map(::commentFloorsOf)
+            val result = coroutineScope {
+                val sortReady = async { sortController.resolveInitial(token) }
+                replies(id).toLoad().map(::commentFloorsOf).also { sortReady.await() }
+            }
             var hidden: Failure? = null
             update { state ->
                 if (state.id != id) return@update state
@@ -175,6 +190,7 @@ class TimelineDetailActions(
     }
 
     fun close() {
+        sortSession = sortController.newSession()
         repliesJob?.cancel()
         composer.close()
         update { it.closed() }

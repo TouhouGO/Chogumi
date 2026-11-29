@@ -77,6 +77,7 @@ import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.CollectionEditing
 import io.github.touhougo.chogumi.core.model.CollectionMarker
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.UserModeration
 import io.github.touhougo.chogumi.core.model.commitClockNanos
 import io.github.touhougo.chogumi.core.network.TokenProvider
@@ -218,6 +219,7 @@ val dataModule = module {
     // 首页进度区块：/p1/home 慢且大，必须走缓存优先；收藏与逐集随同一拍写进本地。
     single { HomeRepository(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("computationDispatcher"))) }
     single { PreferencesRepository(get(named("preferencesDataStore"))) }
+    single<CommentSortStore> { get<PreferencesRepository>() }
     single { SystemNoticeLedger(get(named("preferencesDataStore"))) }
     // 界面大小：Activity 在第一帧之前同步读，所以不在偏好 DataStore 里（见 DisplayScaleRepository）。
     single { DisplayScaleRepository(androidContext()) }

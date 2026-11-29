@@ -41,7 +41,7 @@ import io.github.touhougo.chogumi.core.ui.common.navigation.CoverPressBlock
  * 所以 [details] 走主内容槽位，接在标题下面，M3 不读它的基线；颜色、字体与最小高度按 M3 副行的
  * 规则补齐，排出来与放在副行槽位一样，见 [ContentWithDetails]。
  *
- * [onClick] 为 null 时是不可点的展示行；[onLongClick] 只在可点时生效；[enabled] 为 false 时可点行置灰且不响应点击。
+ * [onClick] 为 null 时是不可点的展示行；[onLongClick] 只在可点时生效；[enabled] 为 false 时整行置灰（可点行同时不响应点击）。
  * [containerColor] 是项底，默认原型的 `surfaceContainer`；帖子行（[PostListItem]）浅一档。
  * 项间距由调用方按 [ListItemDefaults.SegmentedGap] 排布。
  */
@@ -68,7 +68,7 @@ fun SegmentedItem(
     val mainContent: @Composable () -> Unit = if (details == null) {
         content
     } else {
-        { ContentWithDetails(colors, verticalAlignment, content, details) }
+        { ContentWithDetails(colors, verticalAlignment, enabled, content, details) }
     }
     if (onClick == null) {
         SegmentedListItem(
@@ -78,7 +78,7 @@ fun SegmentedItem(
             leadingContent = leadingContent,
             trailingContent = trailingContent,
             supportingContent = supportingContent,
-            colors = colors,
+            colors = if (enabled) colors else colors.disabled(),
             content = mainContent,
         )
     } else {
@@ -145,13 +145,14 @@ fun SegmentedCreateItem(
 private fun ContentWithDetails(
     colors: ListItemColors,
     verticalAlignment: Alignment.Vertical,
+    enabled: Boolean,
     content: @Composable () -> Unit,
     details: @Composable () -> Unit,
 ) {
     val padding = ListItemDefaults.ContentPadding
     val decoratedDetails: @Composable () -> Unit = {
         CompositionLocalProvider(
-            LocalContentColor provides colors.supportingContentColor(enabled = true, selected = false, dragged = false),
+            LocalContentColor provides colors.supportingContentColor(enabled = enabled, selected = false, dragged = false),
         ) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium, details)
         }
@@ -183,3 +184,12 @@ private val SupportingMultilineThreshold = 30.sp
 /** M3 二行 / 三行列表项高度（`component-tokens.md`：`ItemTwoLineContainerHeight` / `ItemThreeLineContainerHeight`）。 */
 private val TwoLineHeight = 72.dp
 private val ThreeLineHeight = 88.dp
+
+private fun ListItemColors.disabled(): ListItemColors = copy(
+    containerColor = disabledContainerColor,
+    contentColor = disabledContentColor,
+    leadingContentColor = disabledLeadingContentColor,
+    trailingContentColor = disabledTrailingContentColor,
+    overlineContentColor = disabledOverlineContentColor,
+    supportingContentColor = disabledSupportingContentColor,
+)

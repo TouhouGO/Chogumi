@@ -10,6 +10,8 @@ import io.github.touhougo.chogumi.core.data.repository.awaitUntil
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.CommentSortStore
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.network.api.IndexApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
 import io.ktor.client.engine.mock.MockEngine
@@ -17,6 +19,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -118,6 +121,27 @@ class IndexDetailsViewModelTest {
 
         assertEquals(shown, vm.uiState.value.comments.floors)
         assertEquals(1, vm.uiState.value.comments.reading.threads.size)
+    }
+
+    @Test
+    fun `目录留言首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
+        val recorded = ConcurrentLinkedQueue<TopicSort>()
+        val store = object : CommentSortStore {
+            override suspend fun initialSort(): TopicSort = TopicSort.LATEST
+            override suspend fun recordSort(sort: TopicSort) {
+                recorded += sort
+            }
+        }
+        val vm = withContext(main.dispatcher) {
+            IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers(), store)
+        }.also { viewModels += it }
+        awaitUntil("留言落定") { vm.uiState.value.comments.floors is Load.Ready }
+
+        assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
+
+        withContext(main.dispatcher) { vm.selectCommentSort(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
     }
 }
 

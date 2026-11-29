@@ -16,12 +16,15 @@ import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.map
 import io.github.touhougo.chogumi.core.foundation.toLoad
 import io.github.touhougo.chogumi.core.model.BlogDetailsBo
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentSurface
 import io.github.touhougo.chogumi.core.model.IndexBo
 import io.github.touhougo.chogumi.core.model.SlimBlogBo
 import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.TopicSubjectBo
 import io.github.touhougo.chogumi.core.model.UserModeration
+import io.github.touhougo.chogumi.core.reader.CommentFloors
+import io.github.touhougo.chogumi.core.reader.CommentSortController
 import io.github.touhougo.chogumi.core.reader.ComposerState
 import io.github.touhougo.chogumi.core.reader.FloorComments
 import io.github.touhougo.chogumi.core.reader.ReplyTarget
@@ -69,10 +72,18 @@ class BlogDetailsViewModel(
     comments: CommentRepository,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
+    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
 ) : StateViewModel<BlogDetailsUiState>(BlogDetailsUiState()) {
 
     /** 本页的失败提示：留言发出后重拉楼层失败（楼层已在屏上）。 */
     val failures = FailureNotices()
+
+    private val commentSortController = CommentSortController(
+        scope = viewModelScope,
+        store = commentSort,
+        apply = { sort -> updateState { it.copy(comments = it.comments.withSort(sort)) } },
+    )
+    private val commentSortSession = commentSortController.newSession()
 
     /** 楼层长按菜单里的报告、加好友、绝交（[ModerationController]），失败经 [failures] 提示。 */
     val moderation = ModerationController(
@@ -118,9 +129,12 @@ class BlogDetailsViewModel(
         get = { it.comments.floors },
     ) { copy(comments = comments.copy(floors = it)) }
 
-    private suspend fun blogFloors() = userRepository.getBlogComments(blogId).map(::commentFloorsOf)
+    private suspend fun blogFloors(): Outcome<CommentFloors> = coroutineScope {
+        val sortReady = async { commentSortController.resolveInitial(commentSortSession) }
+        userRepository.getBlogComments(blogId).map(::commentFloorsOf).also { sortReady.await() }
+    }
 
-    fun selectCommentSort(sort: TopicSort) = updateState { it.copy(comments = it.comments.withSort(sort)) }
+    fun selectCommentSort(sort: TopicSort) = commentSortController.select(sort)
 
     fun toggleCommentOpOnly() = updateState { it.copy(comments = it.comments.toggleOpOnly()) }
 

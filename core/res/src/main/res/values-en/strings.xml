@@ -1652,4 +1652,6 @@
     <plurals name="stats_collection_tip"><item quantity="one">%1$s: %2$d person (%3$s)</item><item quantity="other">%1$s: %2$d people (%3$s)</item></plurals>
     <string name="composer_clear_confirm">Clear what you\'re writing? It can\'t be undone.</string>
     <string name="episode_open_page">Open as page</string>
+    <string name="settings_comment_sort">Comment sort</string>
+    <string name="comment_sort_remember">Last chosen</string>
 </resources>

@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
 import io.github.touhougo.chogumi.core.model.CoverQuality
 import io.github.touhougo.chogumi.core.model.ReadingTextSize
 import io.github.touhougo.chogumi.core.model.SubjectType
@@ -12,6 +13,7 @@ import io.github.touhougo.chogumi.core.model.ThemeColorMode
 import io.github.touhougo.chogumi.core.model.ThemePreferences
 import io.github.touhougo.chogumi.core.model.ThemePreset
 import io.github.touhougo.chogumi.core.model.ToWatchLimit
+import io.github.touhougo.chogumi.core.model.TopicSort
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -184,6 +186,31 @@ class PreferencesRepositoryTest {
             io.github.touhougo.chogumi.core.model.AppFeatures(community = true, publicRatings = true, coverScores = false, friendMarks = false),
             repo.appFeatures.first(),
         )
+    }
+
+    @Test
+    fun `评论排序默认楼层顺序_固定档位忽略上次记录_记忆上次取最后手选记录`() = runTest {
+        val repo = newRepo()
+        assertEquals(CommentSortPreference.FLOOR, repo.commentSortPreference.first())
+        assertEquals(TopicSort.FLOOR, repo.initialSort())
+
+        repo.recordSort(TopicSort.LATEST)
+        assertEquals(TopicSort.FLOOR, repo.initialSort(), "固定楼层顺序档位下，手选记录不改变下次初始排序")
+
+        repo.setCommentSortPreference(CommentSortPreference.HOT)
+        assertEquals(CommentSortPreference.HOT, repo.commentSortPreference.first())
+        assertEquals(TopicSort.HOT, repo.initialSort(), "固定最热档位忽略上次记录")
+
+        repo.setCommentSortPreference(CommentSortPreference.LATEST)
+        assertEquals(CommentSortPreference.LATEST, repo.commentSortPreference.first())
+        assertEquals(TopicSort.LATEST, repo.initialSort(), "固定最新档位忽略上次记录")
+
+        repo.setCommentSortPreference(CommentSortPreference.REMEMBER)
+        assertEquals(CommentSortPreference.REMEMBER, repo.commentSortPreference.first())
+        assertEquals(TopicSort.LATEST, repo.initialSort(), "记忆上次档位读出之前手选的排序")
+
+        repo.recordSort(TopicSort.HOT)
+        assertEquals(TopicSort.HOT, repo.initialSort(), "记忆上次档位跟随最新一次手选记录")
     }
 }
 

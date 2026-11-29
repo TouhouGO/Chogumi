@@ -9,9 +9,13 @@ import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.BlockedUsers
 import io.github.touhougo.chogumi.core.model.CommentItemBo
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentState
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.TimelineItemBo
+import io.github.touhougo.chogumi.core.model.TopicSort
+import io.github.touhougo.chogumi.core.model.initialCommentSort
 import io.github.touhougo.chogumi.core.reader.ReplyTarget
 import io.github.touhougo.chogumi.core.reader.TimelineDetailActions
 import io.github.touhougo.chogumi.core.reader.TimelineDetailState
@@ -38,6 +42,7 @@ class TimelineReplyFlowTest {
         scope: CoroutineScope,
         replyResult: Outcome<Long> = Outcome.Success(501L),
         blocked: Flow<BlockedUsers> = flowOf(BlockedUsers.NONE),
+        commentSort: CommentSortStore = CommentSortStore.DEFAULT,
     ) {
         var state = TimelineDetailState()
         val sent = mutableListOf<Sent>()
@@ -69,6 +74,7 @@ class TimelineReplyFlowTest {
             },
             failures = FailureNotices(),
             blocked = blocked,
+            commentSort = commentSort,
         )
     }
 
@@ -156,6 +162,39 @@ class TimelineReplyFlowTest {
         runCurrent()
         assertNull(h.state.composer.target)
         assertEquals("写了一半", h.savedDrafts["42/0"])
+    }
+
+    @Test
+    fun `动态详情面板按偏好决定初始排序_固定档位重开复位_记忆上次重开沿用`() = runTest {
+        var preference = CommentSortPreference.FLOOR
+        var remembered = TopicSort.FLOOR
+        val store = object : CommentSortStore {
+            override suspend fun initialSort(): TopicSort = initialCommentSort(preference, remembered)
+            override suspend fun recordSort(sort: TopicSort) {
+                remembered = sort
+            }
+        }
+        val h = Harness(backgroundScope, commentSort = store)
+        h.floors = listOf(thread(1), thread(2))
+
+        h.actions.open(item(42))
+        runCurrent()
+        assertEquals(TopicSort.FLOOR, h.state.comments.reading.sort)
+
+        h.actions.selectSort(TopicSort.LATEST)
+        runCurrent()
+        assertEquals(TopicSort.LATEST, h.state.comments.reading.sort)
+        assertEquals(TopicSort.LATEST, remembered)
+
+        h.actions.open(item(43))
+        runCurrent()
+        assertEquals(TopicSort.FLOOR, h.state.comments.reading.sort, "固定楼层顺序档位下，换一条动态打开恢复楼层顺序")
+
+        preference = CommentSortPreference.REMEMBER
+        h.actions.open(item(44))
+        runCurrent()
+        assertEquals(TopicSort.LATEST, h.state.comments.reading.sort, "记忆上次档位下，打开新动态沿用上次手选的最新排序")
+        assertEquals(listOf(2, 1), h.state.comments.reading.replies.map { it.thread.anchor.id })
     }
 
     private companion object {

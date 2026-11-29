@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
 import io.github.touhougo.chogumi.core.model.CoverQuality
 import io.github.touhougo.chogumi.core.model.ExperienceMode
 import io.github.touhougo.chogumi.core.model.ReadingTextSize
@@ -20,6 +21,7 @@ import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.navigation.SettingsSection
 import io.github.touhougo.chogumi.core.ui.composables.ConnectedChoiceGroup
 import io.github.touhougo.chogumi.core.ui.composables.labelOrAllRes
+import io.github.touhougo.chogumi.core.ui.composables.labelRes
 import io.github.touhougo.chogumi.core.ui.composables.subjectTypeTabsOf
 import io.github.touhougo.chogumi.core.ui.theme.screenModes
 import org.koin.compose.viewmodel.koinViewModel
@@ -112,8 +114,8 @@ internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: Prefe
 )
 
 /**
- * 评分与社区：评分、社区两组。互相置灰的开关（封面评分跟着公共评分，好友标识跟着专注模式）在同一组；
- * 子开关能不能点读 [appFeatures] 里它所属的那一项，不在这里再判一次模式。
+ * 评分与社区：评分、社区两组。互相置灰的项（封面评分跟着公共评分，好友标识与评论排序跟着专注模式）在同一组；
+ * 子项能不能点读 [appFeatures] 里它所属的那一项，不在这里再判一次模式。
  */
 @Composable
 internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> {
@@ -144,6 +146,12 @@ internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: P
                     FriendMarksRow(
                         index, count, state.showFriendMarks, features.community,
                         actions::onShowFriendMarksChange,
+                    )
+                },
+                { index, count ->
+                    CommentSortRow(
+                        index, count, state.commentSortPreference, features.community,
+                        actions::onCommentSortPreferenceChange,
                     )
                 },
             ),
@@ -206,6 +214,29 @@ private fun FriendMarksRow(
         title = stringResource(R.string.settings_friend_marks),
         checked = showFriendMarks,
         onCheckedChange = onCheckedChange,
+        enabled = enabled,
+    )
+}
+
+/**
+ * 评论排序偏好（4 档互斥单选）：进评论区时的初始楼层排序。属于社区功能，专注模式下置灰（偏好值保留，回到完整模式时照旧生效）。
+ */
+@Composable
+private fun CommentSortRow(
+    index: Int,
+    count: Int,
+    preference: CommentSortPreference,
+    enabled: Boolean,
+    onSelect: (CommentSortPreference) -> Unit,
+) {
+    ChoiceRow(
+        index = index,
+        count = count,
+        title = stringResource(R.string.settings_comment_sort),
+        options = CommentSortPreference.entries,
+        selected = preference,
+        label = { stringResource(it.labelRes()) },
+        onSelect = onSelect,
         enabled = enabled,
     )
 }

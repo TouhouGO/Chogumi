@@ -115,7 +115,12 @@ internal fun <T> TextChoiceGroup(
                         ChoiceSlot.More -> menuOpen = true
                     }
                 },
-                enabled = { slot -> slot !is ChoiceSlot.Option || enabled(slot.value) },
+                enabled = { slot ->
+                    when (slot) {
+                        is ChoiceSlot.Option -> enabled(slot.value)
+                        ChoiceSlot.More -> overflowed.any(enabled)
+                    }
+                },
                 contentPadding = contentPadding,
                 itemModifier = { slot ->
                     when (slot) {
@@ -151,7 +156,7 @@ internal fun <T> TextChoiceGroup(
                     ChoiceSlot.More -> {
                         Icon(painterResource(R.drawable.more_vert_24), contentDescription = null, modifier = Modifier.size(ButtonDefaults.SmallIconSize))
                         SelectableDropdownMenu(
-                            open = menuOpen && overflowed.isNotEmpty(),
+                            open = menuOpen && overflowed.any(enabled),
                             options = overflowed,
                             selected = selected.takeIf { it in overflowed },
                             label = { labelOf(it) },

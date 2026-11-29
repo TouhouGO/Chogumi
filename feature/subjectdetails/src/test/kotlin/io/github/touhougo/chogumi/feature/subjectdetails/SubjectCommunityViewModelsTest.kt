@@ -17,6 +17,7 @@ import io.github.touhougo.chogumi.core.model.BlockedUsers
 import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.CommentItemBo
 import io.github.touhougo.chogumi.core.model.CommentReactionBo
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentState
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.EpisodeThreadBo
@@ -25,8 +26,10 @@ import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.SlimBlogBo
 import io.github.touhougo.chogumi.core.model.SubjectCollectorBo
 import io.github.touhougo.chogumi.core.model.SubjectTopicBo
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.UserBo
 import io.github.touhougo.chogumi.core.model.reactionOf
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -323,5 +326,26 @@ class SubjectCommunityViewModelsTest {
             vm.uiState.value.comments.items.first().anchor.reactions,
             "加载下一页不得把刚贴上的贴贴退回原样",
         )
+    }
+
+    @Test
+    fun `单集评论首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
+        val recorded = ConcurrentLinkedQueue<TopicSort>()
+        val store = object : CommentSortStore {
+            override suspend fun initialSort(): TopicSort = TopicSort.LATEST
+            override suspend fun recordSort(sort: TopicSort) {
+                recorded += sort
+            }
+        }
+        val repo = FakeCommunity().apply { episodeComments = { listOf(CommentThreadBo(post(1, 9)), CommentThreadBo(post(2, 8))) } }
+        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), NoBlockedUsers(), store) }
+        awaitUntil("单集评论落定") { vm.uiState.value.comments.floors is Load.Ready }
+
+        assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
+        assertEquals(listOf(2, 1), vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id })
+
+        withContext(main.dispatcher) { vm.selectSort(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
     }
 }

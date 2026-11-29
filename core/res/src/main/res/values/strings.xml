@@ -1655,4 +1655,6 @@
     <plurals name="stats_collection_tip"><item quantity="other">%1$s：%2$d 人（%3$s）</item></plurals>
     <string name="composer_clear_confirm">清空正在编辑的内容？清空后找不回来了</string>
     <string name="episode_open_page">展开为页面</string>
+    <string name="settings_comment_sort">评论排序</string>
+    <string name="comment_sort_remember">记忆上次</string>
 </resources>

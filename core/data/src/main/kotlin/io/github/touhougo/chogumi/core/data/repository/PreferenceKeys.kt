@@ -31,6 +31,12 @@ object PreferenceKeys {
     /** 名字旁画不画「好友」小牌（[PreferencesRepository.showFriendMarks]）：默认 true；专注模式下不起作用。 */
     val SHOW_FRIEND_MARKS = booleanPreferencesKey("pref_show_friend_marks")
 
+    /** 评论排序偏好（`CommentSortPreference` 的名字）；读盘经 `PreferencesRepository` 的 `enumOr` 收敛。 */
+    val COMMENT_SORT_PREFERENCE = stringPreferencesKey("pref_comment_sort_preference")
+
+    /** 用户在评论区上次手动切换的排序（`TopicSort` 的名字）；供「记忆上次」档位在下次进评论区时使用。 */
+    val COMMENT_SORT_REMEMBERED = stringPreferencesKey("pref_comment_sort_remembered")
+
     /**
      * 首页「待看」显示条数。可选值与默认值的真源是 `ToWatchLimit`，
      * [PreferencesRepository.toWatchLimit] 读盘时会 coerce（不在 [ToWatchLimit.OPTIONS] 里 → 默认）。
