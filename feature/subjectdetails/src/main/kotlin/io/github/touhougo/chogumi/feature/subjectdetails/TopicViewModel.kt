@@ -13,11 +13,13 @@ import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.FloorReading
 import io.github.touhougo.chogumi.core.model.TopicDetailBo
 import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.TopicType
 import io.github.touhougo.chogumi.core.model.UserModeration
+import io.github.touhougo.chogumi.core.reader.CommentSortController
 import io.github.touhougo.chogumi.core.reader.ComposerActions
 import io.github.touhougo.chogumi.core.reader.ComposerState
 import io.github.touhougo.chogumi.core.reader.EditTarget
@@ -30,6 +32,8 @@ import io.github.touhougo.chogumi.core.reader.replyTarget
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationController
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationState
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,10 +68,18 @@ class TopicViewModel(
     private val clock: AppClock,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
+    commentSort: CommentSortStore,
 ) : StateViewModel<TopicUiState>(TopicUiState()) {
 
     /** 帖子页的失败提示：贴贴失败、删楼失败、发出后重新拉楼层失败。 */
     val failures = FailureNotices()
+
+    private val sortController = CommentSortController(
+        scope = viewModelScope,
+        store = commentSort,
+        apply = { sort -> updateState { it.copy(reading = it.reading.copy(sort = sort)) } },
+    )
+    private val sortSession = sortController.newSession()
 
     /** 楼层长按菜单里的报告、加好友、绝交（[ModerationController]），失败经 [failures] 提示。 */
     val moderation = ModerationController(
@@ -143,7 +155,7 @@ class TopicViewModel(
     /** 整页重试：同一区块的上一轮先取消，不会有两轮交替写入。 */
     fun retry() = load()
 
-    fun selectSort(sort: TopicSort) = updateState { it.copy(reading = it.reading.copy(sort = sort)) }
+    fun selectSort(sort: TopicSort) = sortController.select(sort)
 
     fun toggleOpOnly() = updateState { it.copy(reading = it.reading.copy(opOnly = !it.reading.opOnly)) }
 
@@ -156,7 +168,10 @@ class TopicViewModel(
     ) { copy(topic = it) }
 
     private suspend fun fetchWithThreads(): Outcome<TopicDetailBo> {
-        val result = fetch()
+        val result = coroutineScope {
+            val sortReady = async { sortController.resolveInitial(sortSession) }
+            fetch().also { sortReady.await() }
+        }
         if (result is Outcome.Success) {
             val quoteTargets = quoteTargetsOf(result.value)
             updateState { it.withThreadsOf(result.value, quoteTargets) }

@@ -3,8 +3,12 @@ package io.github.touhougo.chogumi.core.data.repository
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import io.github.touhougo.chogumi.core.data.util.ObservedPreferences
+import io.github.touhougo.chogumi.core.data.util.outcomeOf
+import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.AiringReminderMode
 import io.github.touhougo.chogumi.core.model.AppFeatures
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommunityCheckInterval
 import io.github.touhougo.chogumi.core.model.ContentDomains
 import io.github.touhougo.chogumi.core.model.CoverQuality
@@ -18,11 +22,14 @@ import io.github.touhougo.chogumi.core.model.ThemePreferences
 import io.github.touhougo.chogumi.core.model.ThemePreset
 import io.github.touhougo.chogumi.core.model.ThemeMode
 import io.github.touhougo.chogumi.core.model.ToWatchLimit
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.UpdateCheckInterval
 import io.github.touhougo.chogumi.core.model.appFeatures
+import io.github.touhougo.chogumi.core.model.initialCommentSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -35,7 +42,7 @@ import kotlinx.coroutines.flow.map
  */
 class PreferencesRepository(
     dataStore: DataStore<Preferences>,
-) {
+) : CommentSortStore {
     private val prefs = ObservedPreferences(dataStore)
 
     val themePreferences: Flow<ThemePreferences> = select { prefs ->
@@ -101,6 +108,33 @@ class PreferencesRepository(
 
     suspend fun setShowFriendMarks(value: Boolean) {
         prefs.edit { it[PreferenceKeys.SHOW_FRIEND_MARKS] = value }
+    }
+
+    /** 评论排序偏好档位，缺省与未知值回落 [CommentSortPreference.DEFAULT]；专注模式下界面隐藏社区，存值保留。 */
+    val commentSortPreference: Flow<CommentSortPreference> =
+        select { it.enumOr(PreferenceKeys.COMMENT_SORT_PREFERENCE, CommentSortPreference.DEFAULT) }
+
+    suspend fun setCommentSortPreference(value: CommentSortPreference) {
+        prefs.edit { it[PreferenceKeys.COMMENT_SORT_PREFERENCE] = value.name }
+    }
+
+    /** 进入评论区时的初始排序流，由偏好档位与上次手选记录经 [initialCommentSort] 唯一算出。 */
+    val initialCommentSort: Flow<TopicSort> = select { prefs ->
+        initialCommentSort(
+            preference = prefs.enumOr(PreferenceKeys.COMMENT_SORT_PREFERENCE, CommentSortPreference.DEFAULT),
+            remembered = prefs.enumOr(PreferenceKeys.COMMENT_SORT_REMEMBERED, TopicSort.FLOOR),
+        )
+    }
+
+    suspend fun rememberCommentSort(sort: TopicSort) {
+        prefs.edit { it[PreferenceKeys.COMMENT_SORT_REMEMBERED] = sort.name }
+    }
+
+    override suspend fun initialSort(): TopicSort =
+        outcomeOf { initialCommentSort.first() }.valueOrNull() ?: TopicSort.FLOOR
+
+    override suspend fun recordSort(sort: TopicSort) {
+        outcomeOf { rememberCommentSort(sort) }
     }
 
     /** 简单返回动画开关，缺省为 false（返回演跟手的缩小预览）。 */

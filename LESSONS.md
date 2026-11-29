@@ -18,6 +18,16 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**会话级的初始偏好落定后锁在当次会话里，会话内重拉不重读全局偏好翻动已在屏上的内容。** 打开页面或面板时按偏好定一次初始顺序就够了；如果只拦「用户手动点过切换」、不记「首屏已按偏好落定」，用户在别处页面顺手切过「记忆上次」的排序再回到原页发帖重拉，已在屏上的楼层就会随着重拉突然换一套排法，且与重拉不重读偏好的兄弟页面行为不一。首屏读取中途取消或失败时不标落定，重试仍照常解析。
+- 出事：#57 初版 `CommentSortController` 只记 `manualInSession`，单集讨论、日志、目录与动态详情四处在回帖重拉时再次调 `resolveInitial`，偏好为「记忆上次」且别处刚改过记忆排序时会把当前会话已显示的楼层重排（话题页重拉不经 `resolveInitial` 反倒保留，五处兄弟分叉）；合并前复审发现。
+- 修好：#57（`CommentSortController` 改为记 `settledInSession`，首屏 `resolveInitial` 落定或手选 `select` 后锁定当次会话，重拉直接沿用且不再读存储，初读中断未落定时重试仍解析；`SubjectCommunityViewModelsTest` 在旧实现上红 `首屏排序落定后回帖重拉保持当前会话排序 expected:<HOT> but was:<LATEST>`）。
+- Seen 1×（2026-11-29）。
+
+**分段单选的窄宽溢出菜单与行内按钮共用同一份逐项可用性，全部不可用时收起菜单并清掉展开态。** 窄宽放不下的尾部选项收进「更多」只是换一种摆法，不是换一套可用性规则：只给「更多」按钮判有没有可用项、不把单项 `enabled` 传进下拉菜单项，混合禁用时被禁的那一项在菜单里就又能点；而菜单正开着时条件变成不可用，只靠 `open = menuOpen && canOpenMore` 藏起弹窗却不把 `menuOpen` 清回 `false`（平台只在外部点按或返回时回调 `onDismiss`），之后恢复可用时菜单就会自己弹出来。
+- 出事：#57 初版给 `TextChoiceGroup` 的溢出槽接上 `overflowed.any(enabled)`，未把单项 `enabled` 传进 `SelectableDropdownMenu`，也未在 `canOpenMore` 变假时复位 `menuOpen`，且设置页单测在默认 411dp 下四项全放进行内、没走到溢出分支；合并前复审发现。
+- 修好：#57（`SelectableDropdownMenu` 透传单项 `enabled` 并在选中且禁用时改用禁用容器色，`TextChoiceGroup` 在 `!canOpenMore` 时复位 `menuOpen = false`；180dp 窄宽单测 `TextChoiceGroupOverflowEnabledTest` 在旧实现上分别红 `Failed to assert the following: (is not enabled)` 与 `Did not expect any node but found '1' node that satisfies: (Text + InputText + EditableText contains '最新回复'`）。
+- Seen 1×（2026-11-29）。
+
 **测量阶段才登记子项的浮层栈，按打开序号持久化、按父子链定生死，并在同一轮测量里循环到不动点。** 外层面板的 `BoxWithConstraints` 在测量时才组合内容并登记内层子面板，而 `SubcomposeLayout` 在自身测量阶段改动状态不会触发本轮重测：先拷快照一次性组合，从子页返回时内层就不会画出，外层撤出时在测量期销毁还会留下孤儿组合；多张面板叠放若按组合重登记顺序排，返回后声明在后的旧面板会反压到顶层。
 - 出事：单集讨论面板里点评论头像打开用户卡片、再进用户主页返回后，内层卡片未组合而开关状态仍停在已打开，头像再点无响应，外层撤出时内层还残留为孤儿节点；声明在前但后打开的叠放面板从子页返回后落回下层，系统返回误关先打开的面板。
 - 修好：#54（`PageSheetLayer` 按可保存的单调序号排栈、经 `LocalParentSheetSlot` 校验祖先链，并在 `SubcomposeLayout` 里按槽位 `id` 循环组合测量到不动点，读屏语义与返回键只交给顶层未收起的面板；`PageModalSheetReturnTest` 在旧实现上分别红 `Expected exactly '1' node but could not find any node that satisfies: (TestTag = 'inner_card')`、`Did not expect any node but found '1' node that satisfies: (TestTag = 'inner_card')`、`返回键应先关后打开的面板 A`）。
@@ -392,7 +402,7 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 - **测试驱动做决定的那段生产代码**（2026-10-25，2026-10-27，2026-11-06，2026-11-28）。新测试在旧代码上本来就绿、把期望值喂给包装函数、同义反复的断言、PR 正文说「旧代码上是红的」却没贴失败行。#579。转正之后又出现：`MonoIndexesAndroidTest` 的「末条」用例实际点第 1 条，大图恢复只数页面、强制打开第一张仍绿，简介只留首行也能过；#696 补上前提与断言。2026-11-10：#24 的统计页自己在 `SubjectDetailsScreen` 里逐模块画，测试测的 `StatsSection` 只有测试在用（#24 删掉它，测试改驱动页面唯一调用的 `statsTabItems`）。2026-11-28：#51 只断言回调错误留在仓库，#53 初版手动消费再换 ViewModel，没覆盖同一 Activity 中离开、回来和登出。#53 改用真实登录页和同一个 Activity 的 ViewModel，把临时失焦与放弃登录分别测到提示端。→ 规范「测试」与「验收标准」。
 - **列表上的决定在事件处对整张表做一次**（2026-10-27）。只在可见的一页里找目标集数，跨页边界就崩；「找目标集」写了三种规则；每格各算一遍。#574：`EpisodeTap.changes`、`EpisodeTracking.progressIndexOf`。→ 红线 1 与规范「一次改动里有什么」。
 - **规则放在所有入口都经过的那一点**（2026-10-27）。OAuth 状态在每个登录函数里各清一次。#572：只在 `AuthRepository.login` 清。→ 规范「一次改动里有什么」。
-- **修 bug 时不新添死代码**（2026-10-27，2026-10-30，2026-11-09）。不起作用的代次检查、守着不可达分支的标志、只为不可达分支留着的辅助函数（#579）；只有测试在用的新参数（#632 的 `enabled`）、只给测试留的默认参数（#613）、没人调用的 `RetryError.secondaryAction`（#617）。2026-11-09：三个客户端工厂只有测试在用的 `customizers = emptyList()`（新的生产调用忘传就造出没接线路的客户端，#15）、私有 `showFailure` 没人用的默认值（#14）。2026-11-10：#24 的 `SubjectStatsTab.calculated: SubjectStats? = null` 生产里从不为空，两处在它为空时另拼一份缺争议度与标签的统计；`StatsSection`、`TagRow`、`StatsArrangeSheets` 只给测试留的默认参数（#24 改必填、删兜底与默认值）。→ 红线 2 与规范「一次改动里有什么」。
+- **修 bug 时不新添死代码**（2026-10-27，2026-10-30，2026-11-09，2026-11-29）。不起作用的代次检查、守着不可达分支的标志、只为不可达分支留着的辅助函数（#579）；只有测试在用的新参数（#632 的 `enabled`）、只给测试留的默认参数（#613）、没人调用的 `RetryError.secondaryAction`（#617）。2026-11-09：三个客户端工厂只有测试在用的 `customizers = emptyList()`（新的生产调用忘传就造出没接线路的客户端，#15）、私有 `showFailure` 没人用的默认值（#14）。2026-11-10：#24 的 `SubjectStatsTab.calculated: SubjectStats? = null` 生产里从不为空，两处在它为空时另拼一份缺争议度与标签的统计；`StatsSection`、`TagRow`、`StatsArrangeSheets` 只给测试留的默认参数（#24 改必填、删兜底与默认值）。2026-11-29：#57 初版在七个 ViewModel 与操作类构造函数上留了只有测试在用的 `commentSort = CommentSortStore.DEFAULT`，不在 Koin 编译期检查内的手写 `viewModel` 块漏传第六参仍静默编过（合并前复审删掉默认值与死常量，改由 `StillCommentSortStore` 显式传入）。→ 红线 2 与规范「一次改动里有什么」。
 - **修好特例，也测普通的邻居**（2026-10-27）。遮罩外的 `[size]` 表情放大两倍、输入「0」不再清空进度（#574）。修复旁边放一个普通情况的测试。→ 规范「一次改动里有什么」。
 - **不悄悄丢掉，也不悄悄报零**（2026-10-27，2026-10-30，2026-10-31，2026-11-06，2026-11-10）。重新加载时拒绝的「加载更多」被丢掉，列表从此不再翻页（#573）；数测试的工具一个目录都没读到却报「0 个测试、退出 0」（#576、#604）；`:app:generateBaselineProfile` 测试包装不上（模拟器存储不够）时一条规则都没录到，插件只警告、构建成功，还把入库的 profile 换成空的，现在这一步直接失败（app/build.gradle.kts）。#696（2026-11-06）：测试计数器用固定属性顺序的正则截读 XML，坏结果与全跳过也报成功；双语占位符合同把 `%1$d / %2$d` 错写成 `%1$d / %1$d` 仍绿；现在按 XML 解析、拒绝全跳过，占位符比编号与类型。2026-11-10：#18 更新页的「立即检查」正在查时打开预发布通道，打开后的那次检查撞上「正在查」的门闩被丢掉，旧通道的那一轮写出「已是最新」（Codex 意见；改成记下、这一轮结束后再查一次，`UpdateSettingsViewModel.recheck`）。→ 规范「一次改动里有什么」。
 - **外部输入不是不可能的状态**（2026-10-27，2026-11-10）。`require` 只用于调用方契约，服务端给的值出格时降级成 `Failure`；一个 `require` 在应用级协程里绕过了 `outcomeOf`，进程崩溃（#579）。2026-11-10：单部作品小组件的配置页只拒绝 `INVALID_APPWIDGET_ID`，页面开着时小组件被移走，选作品时 `getGlanceIdBy` 抛出、带崩配置页（#26：`chooseSubject` 返回 `Outcome`，已不存在就取消）。→ 红线。

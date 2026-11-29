@@ -47,6 +47,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
 import io.github.touhougo.chogumi.core.ui.composables.SkeletonBox
 import io.github.touhougo.chogumi.core.ui.composables.SkeletonText
 import io.github.touhougo.chogumi.core.ui.composables.SubjectPoster
+import io.github.touhougo.chogumi.core.ui.composables.labelRes
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -143,13 +144,6 @@ fun CommentSortBar(
             )
         }
     }
-}
-
-/** 排序 → 文案（全仓唯一）。 */
-private fun TopicSort.labelRes(): Int = when (this) {
-    TopicSort.FLOOR -> R.string.topic_sort_floor
-    TopicSort.HOT -> R.string.topic_sort_hot
-    TopicSort.LATEST -> R.string.topic_sort_latest
 }
 
 /**

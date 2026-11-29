@@ -6,6 +6,7 @@ import io.github.touhougo.chogumi.core.common.bbcode.quoteOf
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TopicRepository
@@ -21,6 +22,7 @@ import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.model.BlockedUsers
 import io.github.touhougo.chogumi.core.model.CommentItemBo
 import io.github.touhougo.chogumi.core.model.CommentReactionBo
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentState
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.SubjectType
@@ -42,9 +44,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -121,7 +125,8 @@ class TopicViewModelTest {
         repo: FakeTopics,
         draftPostId: Int? = null,
         blocked: NoBlockedUsers = NoBlockedUsers(),
-    ) = onMain { TopicViewModel(type, topicId, draftPostId, repo, drafts, Dispatchers.Default, AppClock { 1234L }, StillUserModeration(), blocked) }
+        commentSort: CommentSortStore = StillCommentSortStore(),
+    ) = onMain { TopicViewModel(type, topicId, draftPostId, repo, drafts, Dispatchers.Default, AppClock { 1234L }, StillUserModeration(), blocked, commentSort) }
 
     private companion object {
         const val NEW_POST_ID = 99
@@ -346,5 +351,47 @@ class TopicViewModelTest {
 
         assertEquals(listOf(20), repo.deleted.toList())
         assertNull(vm.failures.current.value)
+    }
+
+    @Test
+    fun `评论排序偏好在首屏就绪前生效_手动切换记下选择且重试不回退`() = runBlocking {
+        val sortGate = CompletableDeferred<TopicSort>()
+        val recorded = ConcurrentLinkedQueue<TopicSort>()
+        val store = object : CommentSortStore {
+            override suspend fun initialSort(): TopicSort = sortGate.await()
+            override suspend fun recordSort(sort: TopicSort) {
+                recorded += sort
+            }
+        }
+        val repo = FakeTopics {
+            topicOf(
+                CommentThreadBo(post(10, 7, "正文")),
+                CommentThreadBo(post(20, 1)),
+                CommentThreadBo(post(30, 2)),
+            )
+        }
+        val firstReadySort = CompletableDeferred<Pair<TopicSort, List<Int>>>()
+        val vm = topicVm(TopicType.SUBJECT, 1, repo, commentSort = store)
+        val watcher = draftScope.launch {
+            vm.uiState.collect { state ->
+                if (state.topic is Load.Ready && !firstReadySort.isCompleted) {
+                    firstReadySort.complete(state.reading.sort to state.reading.floors.map { it.number })
+                }
+            }
+        }
+        awaitUntil("话题请求已返回") { repo.fetched.size == 1 }
+        sortGate.complete(TopicSort.LATEST)
+        awaitUntil("话题首屏落定") { firstReadySort.isCompleted }
+        watcher.cancel()
+
+        assertEquals(TopicSort.LATEST to listOf(1, 3, 2), firstReadySort.await(), "第一帧就绪即按配置的排序排好")
+
+        withContext(main.dispatcher) { vm.selectSort(TopicSort.HOT) }
+        awaitUntil("手选排序已记录") { recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.reading.sort)
+
+        withContext(main.dispatcher) { vm.retry() }
+        awaitUntil("重试完成") { repo.fetched.size == 2 && vm.uiState.value.topic is Load.Ready }
+        assertEquals(TopicSort.HOT, vm.uiState.value.reading.sort, "同一会话内手动切过的排序不被重拉覆盖")
     }
 }

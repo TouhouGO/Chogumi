@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.feature.profile
 
 import io.github.touhougo.chogumi.core.data.repository.ConcurrentRequestRecorder
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
 import io.github.touhougo.chogumi.core.data.repository.testDraftRepository
@@ -199,6 +200,7 @@ class ProfileTimelineActionsPipelineTest {
             clock = AppClock { 0L },
             blockedUsers = NoBlockedUsers(),
             indexRepository = IndexRepository(IndexApi(client), UserApi(client), store),
+            commentSort = StillCommentSortStore(),
         ).also { viewModels += it }
     }
 

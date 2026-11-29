@@ -332,11 +332,13 @@ internal fun <T> ChoiceRow(
     selected: T,
     label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
+    enabled: Boolean = true,
 ) {
     SegmentedItem(
         index = index,
         count = count,
         onClick = null,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         details = {
             ConnectedChoiceGroup(
@@ -344,6 +346,7 @@ internal fun <T> ChoiceRow(
                 selected = selected,
                 label = label,
                 onSelect = onSelect,
+                enabled = { enabled },
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).fillMaxWidth(),
             )
         },

@@ -4,12 +4,14 @@ import androidx.lifecycle.viewModelScope
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.network.api.IndexApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
 import io.ktor.client.engine.mock.MockEngine
@@ -85,7 +87,9 @@ class IndexDetailsViewModelTest {
 
     @Test
     fun `收藏在途时再点_不发第二个请求_乐观值留到成功`() = runBlocking {
-        val vm = withContext(main.dispatcher) { IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers()) }.also { viewModels += it }
+        val vm = withContext(main.dispatcher) {
+            IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers(), StillCommentSortStore())
+        }.also { viewModels += it }
         awaitUntil("目录头部到了") { vm.uiState.value.details !is Load.Pending }
         val viewModelJob = vm.viewModelScope.coroutineContext[Job]!!
 
@@ -108,7 +112,9 @@ class IndexDetailsViewModelTest {
     /** 已有楼层时重取留言失败：楼层留在屏上（不变成整块的错误），失败另发一条提示。 */
     @Test
     fun `已有楼层时重取留言失败_楼层留着_失败另发提示`() = runBlocking {
-        val vm = withContext(main.dispatcher) { IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers()) }.also { viewModels += it }
+        val vm = withContext(main.dispatcher) {
+            IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers(), StillCommentSortStore())
+        }.also { viewModels += it }
         awaitUntil("留言到了") { vm.uiState.value.comments.floors is Load.Ready }
         val shown = vm.uiState.value.comments.floors
 
@@ -118,6 +124,21 @@ class IndexDetailsViewModelTest {
 
         assertEquals(shown, vm.uiState.value.comments.floors)
         assertEquals(1, vm.uiState.value.comments.reading.threads.size)
+    }
+
+    @Test
+    fun `目录留言首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
+        val store = StillCommentSortStore(initial = TopicSort.LATEST)
+        val vm = withContext(main.dispatcher) {
+            IndexDetailsViewModel(1, repository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers(), store)
+        }.also { viewModels += it }
+        awaitUntil("留言落定") { vm.uiState.value.comments.floors is Load.Ready }
+
+        assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
+
+        withContext(main.dispatcher) { vm.selectCommentSort(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { store.recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
     }
 }
 

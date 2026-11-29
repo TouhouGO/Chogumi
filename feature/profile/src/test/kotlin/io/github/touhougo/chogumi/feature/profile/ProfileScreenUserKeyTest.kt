@@ -18,6 +18,7 @@ import io.github.touhougo.chogumi.core.data.repository.FakeUserCollectionDao
 import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
 import io.github.touhougo.chogumi.core.data.repository.OtherCareerDataSource
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.SyncProgress
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.TimelineRepository
@@ -143,6 +144,7 @@ class ProfileScreenUserKeyTest {
                             clock = AppClock { 0L },
                             blockedUsers = NoBlockedUsers(),
                             indexRepository = indexRepository,
+                            commentSort = StillCommentSortStore(),
                         ).also { profileViewModel = it }
                     }
                     viewModel {

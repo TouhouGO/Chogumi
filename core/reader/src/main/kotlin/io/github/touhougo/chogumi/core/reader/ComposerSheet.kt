@@ -99,6 +99,7 @@ import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.Gated
 import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
 import io.github.touhougo.chogumi.core.ui.composables.BusyButton
+import io.github.touhougo.chogumi.core.ui.composables.ConfirmDialog
 import io.github.touhougo.chogumi.core.ui.composables.ContentGrid
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.composables.FormTextField
@@ -116,8 +117,8 @@ import kotlinx.coroutines.launch
  * 正文框 → 工具栏 → 表情面板（点工具栏的「表情」开合）。纯文本框，写的就是 BBCode，与网页回复框同一套标记（[BBCodeTag]）。
  *
  * 工具栏（[ComposerToolbar]）一行放下：表情、四个分组（文字样式、字号、插入、段落）、预览、清空。点一个分组，这一行原地换成
- * 这一组的选项；选一项或再点组按钮就收回。图片、链接先在对话框里填地址（[InsertDialog]）。预览把正文框原地换成阅读器的
- * 渲染（[BBCodeText]），框的大小不变。
+ * 这一组的选项；选一项或再点组按钮就收回。图片、链接先在对话框里填地址（[InsertDialog]），清空正文先经确认（[ConfirmDialog]）。
+ * 预览把正文框原地换成阅读器的渲染（[BBCodeText]），框的大小不变。
  *
  * 表情面板占的是键盘的位置（[SmileyArea]）：高度取这台设备键盘的实际高度，键盘与表情来回切换时面板总高不变。
  * 面板停稳后才弹出键盘、收起前先收键盘（[PageModalSheet] 的 inputFocus），面板的进退场不藏在键盘后面。
@@ -175,6 +176,7 @@ fun ComposerSheet(
     var openGroup by rememberSaveable { mutableStateOf<ToolGroup?>(null) }
     var asking by rememberSaveable { mutableStateOf<InsertKind?>(null) }
     var askingText by rememberSaveable { mutableStateOf("") }
+    var confirmingClear by rememberSaveable { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val focus = remember { FocusRequester() }
@@ -255,6 +257,7 @@ fun ComposerSheet(
                     smileysOpen = smileys,
                     previewing = previewing,
                     sending = sending,
+                    canClear = text.text.isNotEmpty(),
                     openGroup = openGroup,
                     onOpenGroup = { openGroup = it },
                     polls = pollPalette.isNotEmpty(),
@@ -292,7 +295,7 @@ fun ComposerSheet(
                             focusManager.clearFocus()
                         }
                     },
-                    onClear = { text.clearText() },
+                    onClear = { confirmingClear = true },
                 )
             }
             SmileyArea(
@@ -314,6 +317,20 @@ fun ComposerSheet(
                 text.applyEdit { if (kind == InsertKind.LINK) link(url, label) else image(url) }
                 backToTyping()
             },
+        )
+    }
+    if (confirmingClear) {
+        ConfirmDialog(
+            target = Unit,
+            confirmLabel = stringResource(R.string.composer_clear),
+            onConfirm = {
+                text.clearText()
+                if (!smileys) backToTyping()
+            },
+            onDismiss = { confirmingClear = false },
+            text = stringResource(R.string.composer_clear_confirm),
+            destructive = true,
+            confirmEnabled = !sending,
         )
     }
     if (verifying) {
@@ -397,7 +414,7 @@ private sealed interface ToolAction {
 private enum class InsertKind { LINK, IMAGE }
 
 /**
- * 工具栏：平时一行七个按钮——表情（最常用，放最前）、四个分组、预览、清空，铺满一行；点开一个分组，这一行换成
+ * 工具栏：平时一行七个按钮——表情（最常用，放最前）、四个分组、预览、清空（正文有字时可点），铺满一行；点开一个分组，这一行换成
  * 「高亮的组按钮 + 这一组的选项」，选一项或再点组按钮收回。预览时只有预览按钮可点。宽度不够一行时横向滑动。
  */
 @Composable
@@ -405,6 +422,7 @@ private fun ComposerToolbar(
     smileysOpen: Boolean,
     previewing: Boolean,
     sending: Boolean,
+    canClear: Boolean,
     openGroup: ToolGroup?,
     onOpenGroup: (ToolGroup?) -> Unit,
     polls: Boolean,
@@ -451,7 +469,7 @@ private fun ComposerToolbar(
                             )
                         }
                         val clearLabel = stringResource(R.string.composer_clear)
-                        IconButton(onClick = onClear, enabled = !previewing && !sending, modifier = Modifier.longPressTip(clearLabel)) {
+                        IconButton(onClick = onClear, enabled = canClear && !previewing && !sending, modifier = Modifier.longPressTip(clearLabel)) {
                             Icon(painterResource(R.drawable.delete_24), contentDescription = clearLabel)
                         }
                     } else {

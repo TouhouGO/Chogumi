@@ -24,6 +24,7 @@ import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.CollectionEditing
 import io.github.touhougo.chogumi.core.model.CollectionMarker
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.ContentDomains
 import io.github.touhougo.chogumi.core.model.PostDraftKind
 import io.github.touhougo.chogumi.core.model.RelatedCharacterBo
@@ -235,6 +236,7 @@ class ProfileViewModel(
     clock: AppClock,
     blockedUsers: BlockedUsersFeed,
     indexRepository: IndexRepository,
+    commentSort: CommentSortStore,
 ) : StateViewModel<ProfileUiState>(ProfileUiState()) {
 
     /** 本页的失败提示：写操作失败、有资料时刷新失败、动态操作失败、收藏网格海报上长按标记的提交失败。 */
@@ -285,6 +287,7 @@ class ProfileViewModel(
         drafts = drafts.postDrafts(PostDraftKind.TIMELINE_REPLY, clock, TimelineReplyTarget::draftKey),
         failures = failures,
         blocked = blockedUsers.current(),
+        commentSort = commentSort,
     )
 
     init {

@@ -3,6 +3,7 @@ package io.github.touhougo.chogumi.feature.profile
 import io.github.touhougo.chogumi.core.data.repository.ConcurrentRequestRecorder
 import java.util.concurrent.ConcurrentHashMap
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.ui.moderation.ReportReason
 import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
@@ -329,6 +330,7 @@ class ProfileViewModelTest {
             clock = AppClock { 0L },
             blockedUsers = NoBlockedUsers(),
             indexRepository = indexRepository,
+            commentSort = StillCommentSortStore(),
         ).also { viewModels += it }
     }
 

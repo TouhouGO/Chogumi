@@ -23,10 +23,12 @@ import io.github.touhougo.chogumi.core.data.repository.CommentRepository
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.WAIT_BUDGET_MS
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.UserModeration
 import io.github.touhougo.chogumi.core.network.api.IndexApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
@@ -108,7 +110,8 @@ class IndexDeleteNavigationTest {
                     single<CommentRepository> { FakeCommentRepository(resources.scope) }
                     single<UserModeration> { StillUserModeration() }
                     single<BlockedUsersFeed> { NoBlockedUsers() }
-                    viewModel { params -> IndexDetailsViewModel(params.get(), get(), get(), get(), get()).also { viewModel = it } }
+                    single<CommentSortStore> { StillCommentSortStore() }
+                    viewModel { params -> IndexDetailsViewModel(params.get(), get(), get(), get(), get(), get()).also { viewModel = it } }
                 },
             )
         }

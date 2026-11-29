@@ -1,10 +1,12 @@
 package io.github.touhougo.chogumi.feature.subjectdetails
 
 import androidx.lifecycle.viewModelScope
+import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.notice.NoticeText
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.SubjectCommunityRepository
 import io.github.touhougo.chogumi.core.data.repository.TestMain
@@ -17,6 +19,8 @@ import io.github.touhougo.chogumi.core.model.BlockedUsers
 import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.CommentItemBo
 import io.github.touhougo.chogumi.core.model.CommentReactionBo
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentState
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.EpisodeThreadBo
@@ -25,15 +29,20 @@ import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.SlimBlogBo
 import io.github.touhougo.chogumi.core.model.SubjectCollectorBo
 import io.github.touhougo.chogumi.core.model.SubjectTopicBo
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.model.UserBo
+import io.github.touhougo.chogumi.core.model.initialCommentSort
 import io.github.touhougo.chogumi.core.model.reactionOf
+import io.github.touhougo.chogumi.core.reader.ReplyTarget
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -101,9 +110,12 @@ class SubjectCommunityViewModelsTest {
 
         override suspend fun getEpisode(episodeId: Int): EpisodeThreadBo = error("单集讨论页不在这条测试里")
 
-        var episodeComments: () -> List<CommentThreadBo> = { emptyList() }
+        var episodeComments: suspend () -> List<CommentThreadBo> = { emptyList() }
 
-        override suspend fun getEpisodeComments(episodeId: Int): List<CommentThreadBo> = counted { episodeComments() }
+        override suspend fun getEpisodeComments(episodeId: Int): List<CommentThreadBo> {
+            calls.incrementAndGet()
+            return episodeComments()
+        }
 
         override suspend fun setEpisodeCommentReaction(commentId: Int, value: Int?) = Outcome.Success(Unit)
     }
@@ -189,7 +201,7 @@ class SubjectCommunityViewModelsTest {
     fun `名单还没读到时单集评论的楼层先到_仍按等待画_名单到了按它一次画出`() = runBlocking {
         val repo = FakeCommunity().apply { episodeComments = { listOf(CommentThreadBo(post(1, 9)), CommentThreadBo(post(2, 8))) } }
         val blocked = NoBlockedUsers(initial = null)
-        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), blocked) }
+        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), blocked, StillCommentSortStore()) }
         awaitUntil("楼层先到") { vm.uiState.value.comments.floors is Load.Ready }
         assertEquals(emptyList(), vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id }, "名单没到：一层楼也不给")
         assertEquals(Load.Pending, vm.uiState.value.comments.shown, "评论区按它画：仍是占位")
@@ -203,7 +215,7 @@ class SubjectCommunityViewModelsTest {
     fun `单集评论里绝交一个人，这个人的楼当场不显示且不重取`() = runBlocking {
         val repo = FakeCommunity().apply { episodeComments = { listOf(CommentThreadBo(post(1, 9)), CommentThreadBo(post(2, 8))) } }
         val blocked = NoBlockedUsers()
-        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), blocked) }
+        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), blocked, StillCommentSortStore()) }
         awaitUntil("楼层落定") { vm.uiState.value.comments.floors is Load.Ready }
         fun shown() = vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id }
         assertEquals(listOf(1, 2), shown())
@@ -323,5 +335,80 @@ class SubjectCommunityViewModelsTest {
             vm.uiState.value.comments.items.first().anchor.reactions,
             "加载下一页不得把刚贴上的贴贴退回原样",
         )
+    }
+
+    @Test
+    fun `单集评论首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
+        val store = StillCommentSortStore(initial = TopicSort.LATEST)
+        val repo = FakeCommunity().apply { episodeComments = { listOf(CommentThreadBo(post(1, 9)), CommentThreadBo(post(2, 8))) } }
+        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope), StillUserModeration(), NoBlockedUsers(), store) }
+        awaitUntil("单集评论落定") { vm.uiState.value.comments.floors is Load.Ready }
+
+        assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
+        assertEquals(listOf(2, 1), vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id })
+
+        withContext(main.dispatcher) { vm.selectSort(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { store.recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
+    }
+
+    @Test
+    fun `评论区初读中断后重试仍按偏好就绪_落定后别处改排序并发帖重拉不翻动当前会话排序`() = runBlocking {
+        val enteredInitial = CompletableDeferred<Unit>()
+        val holdInitial = CompletableDeferred<Unit>()
+        val initialReads = AtomicInteger()
+        val remembered = AtomicReference(TopicSort.HOT)
+        val store = object : CommentSortStore {
+            override suspend fun initialSort(): TopicSort {
+                if (initialReads.incrementAndGet() == 1) {
+                    enteredInitial.complete(Unit)
+                    holdInitial.await()
+                }
+                return initialCommentSort(CommentSortPreference.REMEMBER, remembered.get())
+            }
+
+            override suspend fun recordSort(sort: TopicSort) {
+                remembered.set(sort)
+            }
+        }
+        val threads = AtomicReference(
+            listOf(
+                CommentThreadBo(post(1, 9)),
+                CommentThreadBo(reactable(2, 8, reactionOf(0, 5))),
+            ),
+        )
+        val failComments = AtomicReference(true)
+        val repo = FakeCommunity().apply {
+            episodeComments = {
+                if (failComments.get()) {
+                    enteredInitial.await()
+                    error("offline")
+                }
+                threads.get()
+            }
+        }
+
+        val vm = onMain { EpisodeCommentsViewModel(5, repo, FakeCommentRepository(commentScope, Outcome.Success(3)), StillUserModeration(), NoBlockedUsers(), store) }
+        awaitUntil("首轮楼层失败") { vm.uiState.value.comments.floors is Load.Failed }
+
+        failComments.set(false)
+        withContext(main.dispatcher) { vm.retry() }
+        awaitUntil("重试后单集评论落定") { vm.uiState.value.comments.floors is Load.Ready }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
+        assertEquals(listOf(2, 1), vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id })
+
+        // 别处页面切到最新回复更新了记忆排序，本页发帖触发重拉时仍保持本会话已落定的最热回复
+        remembered.set(TopicSort.LATEST)
+        threads.set(threads.get() + CommentThreadBo(post(3, 7)))
+        val storeReadsBeforeReply = initialReads.get()
+
+        withContext(main.dispatcher) { vm.composer.open(ReplyTarget.Topic) }
+        awaitUntil("回复面板打开") { vm.uiState.value.composer.target == ReplyTarget.Topic }
+        withContext(main.dispatcher) { vm.composer.send(ComposerDraft("", "新回复"), "tok") }
+        awaitUntil("回帖重拉完成并收起面板") { vm.uiState.value.composer.sent }
+
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort, "首屏排序落定后回帖重拉保持当前会话排序")
+        assertEquals(listOf(2, 1, 3), vm.uiState.value.comments.reading.replies.map { it.thread.anchor.id })
+        assertEquals(storeReadsBeforeReply, initialReads.get(), "会话排序落定后重拉不再重读存储")
     }
 }

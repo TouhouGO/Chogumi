@@ -334,6 +334,7 @@ internal fun appEntries(
                 onOpenTopics = { navigate(Route.SubjectTopics(route.subjectId)) },
                 onOpenReviews = { navigate(Route.SubjectReviews(route.subjectId)) },
                 onOpenIndexes = { navigate(Route.SubjectIndexes(route.subjectId)) },
+                onOpenEpisode = { id -> navigate(Route.Episode(id)) },
             )
         }
         entry<Route.SubjectRelations> {

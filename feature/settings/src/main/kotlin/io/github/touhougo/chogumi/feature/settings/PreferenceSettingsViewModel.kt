@@ -9,6 +9,7 @@ import io.github.touhougo.chogumi.core.data.util.failuresAsLoad
 import io.github.touhougo.chogumi.core.data.util.launchWrite
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.model.AppIcon
+import io.github.touhougo.chogumi.core.model.CommentSortPreference
 import io.github.touhougo.chogumi.core.model.CoverQuality
 import io.github.touhougo.chogumi.core.model.DisplayScale
 import io.github.touhougo.chogumi.core.model.ExperienceMode
@@ -36,6 +37,8 @@ data class PreferenceSettingsUiState(
     val experienceMode: ExperienceMode = ExperienceMode.FULL,
     /** 名字旁画不画「好友」小牌：本地偏好，只在完整模式下起作用。 */
     val showFriendMarks: Boolean = true,
+    /** 进入评论区时的初始排序偏好：本地偏好，只在完整模式下起作用。 */
+    val commentSortPreference: CommentSortPreference = CommentSortPreference.DEFAULT,
     /** 是否显示公共评分：本地偏好，与体验模式正交。 */
     val showPublicRatings: Boolean = true,
     /** 封面上画不画分数角标：本地偏好，只在 [showPublicRatings] 开着时起作用。 */
@@ -61,6 +64,9 @@ interface PreferenceSettingsActions {
 
     /** 好友标识开关切换：关闭时任何地方都不画「好友」小牌。 */
     fun onShowFriendMarksChange(value: Boolean)
+
+    /** 评论排序偏好变更。 */
+    fun onCommentSortPreferenceChange(value: CommentSortPreference)
 
     /** 显示公共评分开关切换：关闭时隐藏他人的评分与排名数字。 */
     fun onShowPublicRatingsChange(value: Boolean)
@@ -152,6 +158,11 @@ class PreferenceSettingsViewModel(
         viewModelScope.launchWrite(failures) { preferencesRepository.setShowFriendMarks(value) }
     }
 
+    /** 评论排序偏好：只写偏好，界面状态只从 `preferencesRepository.commentSortPreference` 的 collect 来（单一真源）。 */
+    override fun onCommentSortPreferenceChange(value: CommentSortPreference) {
+        viewModelScope.launchWrite(failures) { preferencesRepository.setCommentSortPreference(value) }
+    }
+
     /**
      * 切换公共评分显示：**只写偏好**，界面状态只从 `preferencesRepository.showPublicRatings` 的 collect 来（单一真源）。
      */
@@ -202,6 +213,7 @@ class PreferenceSettingsViewModel(
                 mirror(preferencesRepository.refreshRate) { copy(refreshRate = it) },
                 mirror(preferencesRepository.experienceMode) { copy(experienceMode = it) },
                 mirror(preferencesRepository.showFriendMarks) { copy(showFriendMarks = it) },
+                mirror(preferencesRepository.commentSortPreference) { copy(commentSortPreference = it) },
                 mirror(preferencesRepository.showPublicRatings) { copy(showPublicRatings = it) },
                 mirror(preferencesRepository.showCoverScores) { copy(showCoverScores = it) },
                 mirror(preferencesRepository.toWatchLimit) { copy(toWatchLimit = it) },

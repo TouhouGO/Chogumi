@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.data.db.user.UserDao
 import io.github.touhougo.chogumi.core.data.db.user.UserEntity
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
@@ -12,6 +13,8 @@ import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.data.repository.testUserRepository
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.CommentSortStore
+import io.github.touhougo.chogumi.core.model.TopicSort
 import io.github.touhougo.chogumi.core.network.api.UserApi
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -66,7 +69,7 @@ class BlogDetailsViewModelTest {
     private val subjectsJson = """[{"id":12,"name":"ちょびっツ","nameCN":"人形电脑天使心","type":2,"info":"","metaTags":[],
         "rating":{"rank":0,"count":[],"score":0,"total":0},"locked":false,"nsfw":false}]"""
 
-    private fun makeViewModel(): BlogDetailsViewModel {
+    private fun makeViewModel(commentSort: CommentSortStore = StillCommentSortStore()): BlogDetailsViewModel {
         val engine = MockEngine { request ->
             val json = headersOf("Content-Type", ContentType.Application.Json.toString())
             when (request.url.encodedPath) {
@@ -97,7 +100,7 @@ class BlogDetailsViewModelTest {
             override suspend fun getByUsername(username: String) = null
             override suspend fun upsert(user: UserEntity) = Unit
         })
-        return BlogDetailsViewModel(7, userRepository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers()).also { viewModels += it }
+        return BlogDetailsViewModel(7, userRepository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers(), commentSort).also { viewModels += it }
     }
 
     @BeforeTest
@@ -133,5 +136,19 @@ class BlogDetailsViewModelTest {
         awaitUntil("重试后关联作品到达") { vm.uiState.value.subjects is Load.Ready }
         assertEquals(listOf(12), vm.uiState.value.subjects.valueOrNull()?.map { it.id })
         assertEquals(1, detailRequests.get(), "重试关联作品不重取正文")
+    }
+
+    @Test
+    fun `日志留言首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
+        val store = StillCommentSortStore(initial = TopicSort.LATEST)
+        firstGate.complete(Unit)
+        val vm = withContext(main.dispatcher) { makeViewModel(store) }
+        awaitUntil("正文与留言落定") { vm.uiState.value.details is Load.Ready }
+
+        assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
+
+        withContext(main.dispatcher) { vm.selectCommentSort(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { store.recorded.contains(TopicSort.HOT) }
+        assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,10 @@ internal fun <T> TextChoiceGroup(
         val shownSet = shownOptionIndices.toSet()
         val shownOptions = shownOptionIndices.map(options::get)
         val overflowed = visibleOptionIndices.filterNot { it in shownSet }.map(options::get)
+        val canOpenMore = overflowed.any(enabled)
+        LaunchedEffect(canOpenMore) {
+            if (!canOpenMore) menuOpen = false
+        }
         val selectedOptionIndex = selected?.let { value -> options.indexOfFirst { it == value }.takeIf { it >= 0 } }
         val selectedSlot = selectedOptionIndex?.let { ChoiceSlot.Option(it, options[it]) }
         val optionSlots = options.indices.map { ChoiceSlot.Option(it, options[it]) }
@@ -115,7 +120,12 @@ internal fun <T> TextChoiceGroup(
                         ChoiceSlot.More -> menuOpen = true
                     }
                 },
-                enabled = { slot -> slot !is ChoiceSlot.Option || enabled(slot.value) },
+                enabled = { slot ->
+                    when (slot) {
+                        is ChoiceSlot.Option -> enabled(slot.value)
+                        ChoiceSlot.More -> canOpenMore
+                    }
+                },
                 contentPadding = contentPadding,
                 itemModifier = { slot ->
                     when (slot) {
@@ -151,12 +161,13 @@ internal fun <T> TextChoiceGroup(
                     ChoiceSlot.More -> {
                         Icon(painterResource(R.drawable.more_vert_24), contentDescription = null, modifier = Modifier.size(ButtonDefaults.SmallIconSize))
                         SelectableDropdownMenu(
-                            open = menuOpen && overflowed.isNotEmpty(),
+                            open = menuOpen && canOpenMore,
                             options = overflowed,
                             selected = selected.takeIf { it in overflowed },
                             label = { labelOf(it) },
                             onDismiss = { menuOpen = false },
                             onPick = pick,
+                            enabled = enabled,
                         )
                     }
                 }

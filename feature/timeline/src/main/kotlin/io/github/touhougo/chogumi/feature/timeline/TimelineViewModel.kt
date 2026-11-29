@@ -9,6 +9,7 @@ import io.github.touhougo.chogumi.core.data.repository.TimelineRepository
 import io.github.touhougo.chogumi.core.data.repository.postDrafts
 import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.PostDraftKind
 import io.github.touhougo.chogumi.core.model.TimelineItemBo
 import io.github.touhougo.chogumi.core.model.TimelineMode
@@ -52,6 +53,7 @@ class TimelineViewModel(
     clock: AppClock,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
+    commentSort: CommentSortStore,
 ) : StateViewModel<TimelineUiState>(TimelineUiState()) {
 
     /** 本页的失败提示：刷新失败（已有内容时）、删除失败、详情面板里回复与贴贴失败。 */
@@ -77,6 +79,7 @@ class TimelineViewModel(
         drafts = drafts.postDrafts(PostDraftKind.TIMELINE_REPLY, clock, TimelineReplyTarget::draftKey),
         failures = failures,
         blocked = blockedUsers.current(),
+        commentSort = commentSort,
     )
 
     /** 发动态（发布失败的提示在面板里，见 [ComposerActions.failures]；发出后仓库自己刷新各列表）；没发出去的字留成草稿。 */
