@@ -165,6 +165,18 @@ class CollectionSheetControllerTest {
     }
 
     @Test
+    fun `详情页：作品未到齐时不打开空壳面板_到齐后正常打开`() {
+        var page: CollectionWork? = null
+        val sheet = controller(CollectionWorkSource.OnPage(current = { page }, retryEpisodes = {}))
+        sheet.open(8)
+        assertEquals(CollectionSheetPhase.CLOSED, state.phase, "作品未到齐时不得打开空壳面板")
+
+        page = workOf(8)
+        sheet.open(8)
+        assertEquals(CollectionSheetPhase.OPEN, state.phase)
+    }
+
+    @Test
     fun `列表页标为看过：先取那一部再走同一条保存 在途时不接受第二下 不碰面板`() {
         val sheet = controller()
         sheet.markDone(8)
