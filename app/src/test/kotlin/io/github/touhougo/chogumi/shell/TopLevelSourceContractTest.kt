@@ -40,6 +40,16 @@ class TopLevelSourceContractTest {
     }
 
     @Test
+    fun `AppShell 必须提供 LocalPersonalCoverScores 且取自 ShellViewModel 的状态`() {
+        val mainView = RepoFiles.read("app/src/main/kotlin/io/github/touhougo/chogumi/shell/AppShell.kt")
+        assertTrue("AppShell 必须 provide LocalPersonalCoverScores", mainView.contains("LocalPersonalCoverScores provides"))
+        assertTrue(
+            "LocalPersonalCoverScores 的取值必须来自 ShellViewModel 的状态（state.personalCoverScores）",
+            mainView.contains("LocalPersonalCoverScores provides state.personalCoverScores"),
+        )
+    }
+
+    @Test
     fun `AppShell 必须提供 LocalFriends 且取自 ShellViewModel 的好友名单`() {
         // LocalFriends 默认谁也没关注：AppShell 忘了 provide 时「好友」小牌在真机上一个也不画，单元测试仍是绿的。
         val mainView = RepoFiles.read("app/src/main/kotlin/io/github/touhougo/chogumi/shell/AppShell.kt")

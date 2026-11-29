@@ -211,13 +211,15 @@ fun CollectionListItem(
     pendingVisual: EpPendingVisual? = null,
     /** 连载中（判定唯一经 `EpisodeTracking.isOngoing`，由调用方算好传入）：进度条画波浪。 */
     ongoing: Boolean = false,
+    /** 封面右下角的分数角标文案（进度页按评分排序时经 [progressCoverScoreSubtitle] 算好传入；首页不画，留 null）。 */
+    coverBadgeText: String? = null,
 ) {
     val subject = item.subject
     // 点行里任何地方都由封面长出详情页
     CoverPressBlock { presses ->
         CollectionListItemFrame(
             modifier = modifier.then(presses).combinedClickable(onClick = onClick, onLongClick = onEdit, onLongClickLabel = stringResource(R.string.edit_collection)),
-            poster = { posterModifier -> SubjectPoster(subject?.coverUrl, posterModifier) },
+            poster = { posterModifier -> SubjectPoster(subject?.coverUrl, posterModifier) { CoverScoreTextBadge(coverBadgeText) } },
             title = { style ->
                 Text(
                     subject?.let { displayNameOf(it) } ?: "#${item.subjectId}",

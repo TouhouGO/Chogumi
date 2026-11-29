@@ -15,9 +15,11 @@ import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.collection.rememberPosterMark
+import io.github.touhougo.chogumi.core.ui.common.LocalPersonalCoverScores
 import io.github.touhougo.chogumi.core.ui.common.loadMoreFooter
 import io.github.touhougo.chogumi.core.ui.composables.CollectionTypeBadge
 import io.github.touhougo.chogumi.core.ui.composables.ConnectedChoiceGroup
+import io.github.touhougo.chogumi.core.ui.composables.CoverScoreTextBadge
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.PersonGridItem
 import io.github.touhougo.chogumi.core.ui.composables.PersonGridItemSkeleton
@@ -27,6 +29,7 @@ import io.github.touhougo.chogumi.core.ui.composables.PosterCardStyle
 import io.github.touhougo.chogumi.core.ui.composables.RetryError
 import io.github.touhougo.chogumi.core.ui.composables.iconRes
 import io.github.touhougo.chogumi.core.ui.composables.labelRes
+import io.github.touhougo.chogumi.core.ui.composables.personalCoverScoreSubtitle
 
 /**
  * 收藏 tab：分类由**右下角 FAB 菜单**切换（6 项）。
@@ -36,7 +39,7 @@ import io.github.touhougo.chogumi.core.ui.composables.labelRes
  */
 internal fun LazyGridScope.shelfItems(
     state: ShelfState,
-    /** 看的是自己的收藏：资料主人就是「我」，只留右上角的统一角标。 */
+    /** 看的是自己的收藏：资料主人就是「我」，右上角留统一状态角标，右下角按个人评分开关画我的评分角标。 */
     isSelf: Boolean,
     onCharacterPersonTabChange: (CharacterPersonTab) -> Unit,
     onSubjectClick: (Int) -> Unit,
@@ -77,15 +80,17 @@ internal fun LazyGridScope.shelfItems(
         } else {
             items(content.list.items, key = { it.subjectId }) { collection ->
                 val subject = collection.subject
+                val mark = rememberPosterMark(collection.subjectId, collection.subjectType)
+                val scoreText = if (isSelf) personalCoverScoreSubtitle(collection.rate, LocalPersonalCoverScores.current) else null
                 PosterCard(
                     imageUrl = subject?.let { it.coverUrl },
                     title = subject?.let { displayNameOf(it) } ?: "#${collection.subjectId}",
                     style = PosterCardStyle.GRID,
                     onClick = { onSubjectClick(collection.subjectId) },
-                    mark = rememberPosterMark(collection.subjectId, collection.subjectType),
+                    mark = mark,
                 ) {
-                    // 右上角是「我」的收藏状态（长按标记的角标，状态色）。看别人的收藏时左上再画资料主人的状态：
-                    // 同一种角标、中性色（[CollectionTypeBadge] 的 tinted），和右上角的一眼分得清是谁的
+                    // 右上角是「我」的收藏状态（长按标记的角标，状态色）。看自己的收藏时右下按个人评分开关画我的评分角标（长按出底部胶囊时让位）；
+                    // 看别人的收藏时左上再画资料主人的状态（中性色），不画封面分以免同色角标混淆归属
                     if (!isSelf) {
                         CollectionTypeBadge(
                             collection.type,
@@ -95,6 +100,7 @@ internal fun LazyGridScope.shelfItems(
                             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                         )
                     }
+                    CoverScoreTextBadge(scoreText, mark)
                 }
             }
         }

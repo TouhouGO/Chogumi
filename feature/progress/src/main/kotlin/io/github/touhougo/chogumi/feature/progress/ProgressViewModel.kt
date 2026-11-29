@@ -120,6 +120,11 @@ data class ProgressUiState(
      * 标签与分类按各页自己的可选项收敛），各自保持顺序。翻页途中看到的邻页就是落定后的样子。
      */
     val pages: List<List<UserCollectionBo>> = PROGRESS_TYPES.map { emptyList() },
+    /**
+     * 每一页当前 [pages] 实际采用的那份排序（与 [pages]、[pageEpochs] 在 [ProgressViewModel.applyFilter] 同一次更新里写出）。
+     * 列表行里的派生展示（如封面分数角标）读这里，不提前读即时的 [pageOrder]，避免后台重排未落定前角标抢跑在旧列表上。
+     */
+    val pageOrders: List<ProgressOrder> = PROGRESS_TYPES.map { type -> order.on(type, publicRatings) },
     val isRefreshing: Boolean = false,
     val pendingVisuals: Map<Int, EpPendingVisual> = emptyMap(),
     /**
@@ -182,8 +187,11 @@ data class ProgressUiState(
     fun watchStatesOf(subjectId: Int): Map<Int, EpisodeStatus>? =
         watchStates[subjectId] ?: emptyMap<Int, EpisodeStatus>().takeIf { subjectId in emptyWatchStates }
 
-    /** 选中页实际按什么排（排序菜单显示它）：见 [order]。 */
-    val pageOrder: ProgressOrder get() = order.on(PROGRESS_TYPES[selectedSubjectType], publicRatings)
+    /** 第 [page] 页目标按什么排（顶栏排序菜单与操作读即时选择，列表内容读同拍的 [pageOrders]）：见 [order]。 */
+    fun pageOrder(page: Int): ProgressOrder = order.on(PROGRESS_TYPES[page], publicRatings)
+
+    /** 选中页目标按什么排（排序菜单显示它）：见 [order]。 */
+    val pageOrder: ProgressOrder get() = pageOrder(selectedSubjectType)
 
     /** 生效的筛选有几项（标签与分类，已按这一页收敛）：筛选入口上的数字徽标。排序不算筛选。 */
     val activeFilterCount: Int get() = selectedTags.size + selectedCategories.size
@@ -212,6 +220,65 @@ data class ProgressUiState(
             else -> ProgressPageShape.EMPTY
         }
     }
+
+    /**
+     * 条目进度计数（唯一判定点 [EpisodeTracking.progressCount]）。
+     * 这一轮的章节或逐集请求失败了（[episodesFailed]）且逐集数据不齐时，计数回落到收藏记录，不停在骨架上。
+     *
+     * 界面层直接使用本函数返回的 [ProgressCount]，**禁止在 UI 层写 when(type)**。
+     */
+    fun progressCount(item: UserCollectionBo): ProgressCount {
+        val episodes = episodesMap[item.subjectId]
+        val watchStates = watchStatesOf(item.subjectId)
+        return EpisodeTracking.progressCount(
+            subjectType = item.subjectType,
+            episodes = episodes,
+            watchStates = watchStates,
+            epStatus = item.epStatus,
+            volStatus = item.volStatus,
+            totalEps = item.subject?.eps ?: 0,
+            totalVols = item.subject?.volumes ?: 0,
+            collectionType = item.type,
+            loadFailed = item.subjectId in episodesFailed,
+        )
+    }
+
+    /**
+     * EP 按钮状态（唯一判定点 [EpisodeTracking.epButtonState]）。
+     *
+     * 只有留槽位的行（[EpisodeTracking.reservesEpSlot]：带进度的类型且「在看」）有按钮。动画/三次元在章节请求返回、逐集状态也到齐之前是 [EpButtonState.Loading]——
+     * 状态未知时算出来的「下一集」必然是第 1 集，那是错的。
+     * 数据到了哪一步的唯一判定点是 [episodeDataState]，此处不得再写一遍；判的是**请求有没有结果**
+     * （章节成功：[episodesMap] 里有这个键；逐集成功：[watchStatesOf] 不为 null；
+     * 任一失败：[episodesFailed]），不是列表是不是空、逐集表里有没有行。
+     * 失败后槽位留空（不挂永久占位），重试成功再变回按钮。
+     */
+    fun epButtonState(item: UserCollectionBo): EpButtonState {
+        if (!EpisodeTracking.reservesEpSlot(item.subjectType, item.type)) return EpButtonState.Empty
+        val episodes = episodesMap[item.subjectId]
+        val watchStates = watchStatesOf(item.subjectId)
+        return when (episodeDataState(item.subjectType, episodes, watchStates, item.subjectId in episodesFailed)) {
+            EpisodeDataState.LOADING -> EpButtonState.Loading
+            EpisodeDataState.FAILED -> EpButtonState.Empty
+            EpisodeDataState.READY -> EpisodeTracking.epButtonState(
+                subjectType = item.subjectType,
+                episodes = episodes.orEmpty(),
+                watchStates = watchStates.orEmpty(),
+                today = today,
+                epStatus = item.epStatus,
+                volStatus = item.volStatus,
+                totalEps = item.subject?.eps ?: 0,
+                totalVols = item.subject?.volumes ?: 0,
+            )
+        }
+    }
+
+    /**
+     * 进度条是否画成波浪（原型：连载中波浪、其余直线）。判定唯一经 [EpisodeTracking.isOngoing]；
+     * 章节尚未加载（含书籍等不按集推进的类型）时为 false，画直线。
+     */
+    fun isOngoing(item: UserCollectionBo): Boolean =
+        EpisodeTracking.isOngoing(episodesMap[item.subjectId].orEmpty(), today)
 }
 
 /** 一页的三种形态，见 [ProgressUiState.shapeOf]。 */
@@ -350,65 +417,6 @@ class ProgressViewModel(
         reorderAll()
         applyFilter(); load()
     }
-
-    /**
-     * 条目进度计数（唯一判定点 [EpisodeTracking.progressCount]）。
-     * 这一轮的章节或逐集请求失败了（[ProgressUiState.episodesFailed]）且逐集数据不齐时，计数回落到收藏记录，不停在骨架上。
-     *
-     * 界面层直接使用本函数返回的 [ProgressCount]，**禁止在 UI 层写 when(type)**。
-     */
-    fun progressCount(item: UserCollectionBo, state: ProgressUiState): ProgressCount {
-        val episodes = state.episodesMap[item.subjectId]
-        val watchStates = state.watchStatesOf(item.subjectId)
-        return EpisodeTracking.progressCount(
-            subjectType = item.subjectType,
-            episodes = episodes,
-            watchStates = watchStates,
-            epStatus = item.epStatus,
-            volStatus = item.volStatus,
-            totalEps = item.subject?.eps ?: 0,
-            totalVols = item.subject?.volumes ?: 0,
-            collectionType = item.type,
-            loadFailed = item.subjectId in state.episodesFailed,
-        )
-    }
-
-    /**
-     * EP 按钮状态（唯一判定点 [EpisodeTracking.epButtonState]）。
-     *
-     * 只有留槽位的行（[EpisodeTracking.reservesEpSlot]：带进度的类型且「在看」）有按钮。动画/三次元在章节请求返回、逐集状态也到齐之前是 [EpButtonState.Loading]——
-     * 状态未知时算出来的「下一集」必然是第 1 集，那是错的。
-     * 数据到了哪一步的唯一判定点是 [episodeDataState]，此处不得再写一遍；判的是**请求有没有结果**
-     * （章节成功：[ProgressUiState.episodesMap] 里有这个键；逐集成功：[ProgressUiState.watchStatesOf] 不为 null；
-     * 任一失败：[ProgressUiState.episodesFailed]），不是列表是不是空、逐集表里有没有行。
-     * 失败后槽位留空（不挂永久占位），重试成功再变回按钮。
-     */
-    fun epButtonState(item: UserCollectionBo, state: ProgressUiState): EpButtonState {
-        if (!EpisodeTracking.reservesEpSlot(item.subjectType, item.type)) return EpButtonState.Empty
-        val episodes = state.episodesMap[item.subjectId]
-        val watchStates = state.watchStatesOf(item.subjectId)
-        return when (episodeDataState(item.subjectType, episodes, watchStates, item.subjectId in state.episodesFailed)) {
-            EpisodeDataState.LOADING -> EpButtonState.Loading
-            EpisodeDataState.FAILED -> EpButtonState.Empty
-            EpisodeDataState.READY -> EpisodeTracking.epButtonState(
-                subjectType = item.subjectType,
-                episodes = episodes.orEmpty(),
-                watchStates = watchStates.orEmpty(),
-                today = state.today,
-                epStatus = item.epStatus,
-                volStatus = item.volStatus,
-                totalEps = item.subject?.eps ?: 0,
-                totalVols = item.subject?.volumes ?: 0,
-            )
-        }
-    }
-
-    /**
-     * 进度条是否画成波浪（原型：连载中波浪、其余直线）。判定唯一经 [EpisodeTracking.isOngoing]；
-     * 章节尚未加载（含书籍等不按集推进的类型）时为 false，画直线。
-     */
-    fun isOngoing(item: UserCollectionBo, state: ProgressUiState): Boolean =
-        EpisodeTracking.isOngoing(state.episodesMap[item.subjectId].orEmpty(), state.today)
 
     /** 长按一行：打开这部的收藏面板（与详情页 FAB 同一个面板）。 */
     fun openCollectionSheet(subjectId: Int) = collectionSheet.open(subjectId)
@@ -687,6 +695,7 @@ class ProgressViewModel(
             val selected = results[state.selectedSubjectType]
             updateState { it.copy(
                 pages = pages,
+                pageOrders = results.map { page -> page.order },
                 tagOptions = selected.tagOptions,
                 selectedTags = selected.selectedTags,
                 categoryGroups = selected.categoryGroups,
@@ -704,11 +713,11 @@ private suspend fun progressPagesOf(
     state: ProgressUiState,
     orders: List<List<Int>?>,
 ): Pair<List<ProgressPage>, List<List<UserCollectionBo>>> {
-    val results = PROGRESS_TYPES.map { type ->
+    val results = PROGRESS_TYPES.mapIndexed { page, type ->
         coroutineContext.ensureActive()
         progressPageOf(
             type, collections, state.collectionStatus, state.query, state.selectedTags,
-            state.selectedCategories, state.order.on(type, state.publicRatings), state.latestWatchedAt, state.episodesMap, state.today,
+            state.selectedCategories, state.pageOrder(page), state.latestWatchedAt, state.episodesMap, state.today,
         )
     }
     return results to results.mapIndexed { page, result -> stableOrder(orders[page], result.items) { it.subjectId } }
@@ -722,6 +731,7 @@ internal class ProgressPage(
     val categoryGroups: List<ProgressCategoryGroup>,
     val selectedTags: Set<String>,
     val selectedCategories: Set<ProgressCategory>,
+    val order: ProgressOrder,
     /** 排好序的列表（还没过 [stableOrder]）。 */
     val items: List<UserCollectionBo>,
 )
@@ -758,7 +768,7 @@ internal fun progressPageOf(
             (keyword.isEmpty() || item.subject?.let { it.nameCn.contains(keyword, true) || it.name.contains(keyword, true) } == true)
     }
     val items = sortProgress(filtered, order, today, latestWatchedAt, episodes)
-    return ProgressPage(matching, tagOptions, categoryGroups, tags, categories, items)
+    return ProgressPage(matching, tagOptions, categoryGroups, tags, categories, order, items)
 }
 
 /** 有就去掉、没有就加上。 */

@@ -29,11 +29,18 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.CollectionEdits
 import io.github.touhougo.chogumi.core.model.CollectionType
+import io.github.touhougo.chogumi.core.model.ProgressCategory
+import io.github.touhougo.chogumi.core.model.ProgressSort
 import io.github.touhougo.chogumi.core.model.SubjectType
+import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.collection.CollectionSheetHost
+import io.github.touhougo.chogumi.core.ui.common.LocalAppFeatures
+import io.github.touhougo.chogumi.core.ui.common.LocalPersonalCoverScores
 import io.github.touhougo.chogumi.core.ui.common.navigation.ScrollToTopOnTabReselect
 import io.github.touhougo.chogumi.core.ui.composables.ChogumiPullToRefreshBox
 import io.github.touhougo.chogumi.core.ui.composables.CollapsibleHeader
@@ -50,6 +57,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SubjectTypeTabs
 import io.github.touhougo.chogumi.core.ui.composables.TabPager
 import io.github.touhougo.chogumi.core.ui.composables.iconRes
 import io.github.touhougo.chogumi.core.ui.composables.labelResFor
+import io.github.touhougo.chogumi.core.ui.composables.progressCoverScoreSubtitle
 import io.github.touhougo.chogumi.core.ui.composables.rememberOrderedGridState
 import io.github.touhougo.chogumi.core.ui.composables.rememberTabPagerState
 import io.github.touhougo.chogumi.core.ui.theme.LocalWindowWidthSizeClass
@@ -64,7 +72,6 @@ import org.koin.compose.viewmodel.koinViewModel
  * 搜索栏与分类栏的滚动行为交给 [CollapsibleHeader]（core:ui 唯一实现）：搜索栏随网格滚走、
  * 一开始往上滚就浮现，分类栏紧贴其下、收起后固定在最上面；正在打字时不收起（规则在组件里）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProgressScreen(
     onSubjectClick: (Int) -> Unit,
@@ -72,11 +79,63 @@ fun ProgressScreen(
 ) {
     val viewModel: ProgressViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    ProgressContent(
+        state = state,
+        failures = viewModel.failures,
+        onSubjectClick = onSubjectClick,
+        onQueryChange = viewModel::onQueryChange,
+        onOpenFilters = viewModel::openFilters,
+        onCloseFilters = viewModel::closeFilters,
+        onToggleCategory = viewModel::onToggleCategory,
+        onToggleTag = viewModel::onToggleTag,
+        onClearFilters = viewModel::clearPanelFilters,
+        onSelectSort = viewModel::onSelectSort,
+        onSelectDirection = viewModel::onSelectDirection,
+        onSelectSubjectType = viewModel::onSelectSubjectType,
+        onSelectStatus = viewModel::onSelectStatus,
+        onRefresh = viewModel::refresh,
+        onOpenCollectionSheet = viewModel::openCollectionSheet,
+        onRetryCollectionEpisodes = viewModel::retryCollectionEpisodes,
+        onSaveCollection = viewModel::saveCollection,
+        onRemoveCollection = viewModel::removeCollection,
+        onCloseCollectionSheet = viewModel::closeCollectionSheet,
+        onEpButtonTap = viewModel::onEpButtonTap,
+        onMarkDone = viewModel::markDone,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProgressContent(
+    state: ProgressUiState,
+    failures: FailureNotices,
+    onSubjectClick: (Int) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onOpenFilters: () -> Unit,
+    onCloseFilters: (Int) -> Unit,
+    onToggleCategory: (ProgressCategory) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onClearFilters: () -> Unit,
+    onSelectSort: (ProgressSort) -> Unit,
+    onSelectDirection: (Boolean) -> Unit,
+    onSelectSubjectType: (Int) -> Unit,
+    onSelectStatus: (CollectionType) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenCollectionSheet: (Int) -> Unit,
+    onRetryCollectionEpisodes: () -> Unit,
+    onSaveCollection: (CollectionEdits) -> Unit,
+    onRemoveCollection: () -> Unit,
+    onCloseCollectionSheet: (CollectionEdits) -> Unit,
+    onEpButtonTap: (UserCollectionBo) -> Unit,
+    onMarkDone: (UserCollectionBo) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var statusFiltering by remember { mutableStateOf(false) }
 
     // 写入只在失败时提示（本地已回滚）；成功不打扰。
     val snackbarHostState = remember { SnackbarHostState() }
-    FailureNoticeEffect(viewModel.failures, snackbarHostState)
+    FailureNoticeEffect(failures, snackbarHostState)
 
     // 选中哪一页是唯一真源（state.selectedSubjectType），左右翻页与分类栏的同步在 core:ui 的 TabPager 里。
     // 默认分类读到（opened）时翻页状态重建、直接停在那一页，不从「全部」滑过去。
@@ -84,7 +143,7 @@ fun ProgressScreen(
         rememberTabPagerState(
             selected = state.selectedSubjectType,
             pageCount = PROGRESS_TYPES.size,
-            onSelect = viewModel::onSelectSubjectType,
+            onSelect = onSelectSubjectType,
         )
     }
 
@@ -106,13 +165,13 @@ fun ProgressScreen(
                 ) {
                     ContainedSearchField(
                         query = state.query,
-                        onQueryChange = viewModel::onQueryChange,
+                        onQueryChange = onQueryChange,
                         placeholder = stringResource(R.string.progress_search_hint),
                         modifier = Modifier.weight(1f),
                         trailing = {
                             // 有筛选时图标上是已选几项的数字徽标；读屏念「筛选，已选 N 项」
                             val active = state.activeFilterCount
-                            IconButton(onClick = viewModel::openFilters) {
+                            IconButton(onClick = onOpenFilters) {
                                 CountBadgedIcon(active) {
                                     Icon(
                                         painter = painterResource(R.drawable.tune_24),
@@ -130,8 +189,8 @@ fun ProgressScreen(
                                     type = PROGRESS_TYPES[state.selectedSubjectType],
                                     publicRatings = state.publicRatings,
                                     order = state.pageOrder,
-                                    onSelectSort = viewModel::onSelectSort,
-                                    onSelectDirection = viewModel::onSelectDirection,
+                                    onSelectSort = onSelectSort,
+                                    onSelectDirection = onSelectDirection,
                                 )
                             }
                         },
@@ -145,13 +204,13 @@ fun ProgressScreen(
                 SubjectTypeTabs(
                     types = PROGRESS_TYPES,
                     pager = pager,
-                    onSelect = { viewModel.onSelectSubjectType(PROGRESS_TYPES.indexOf(it)) },
+                    onSelect = { onSelectSubjectType(PROGRESS_TYPES.indexOf(it)) },
                 )
             },
         ) {
             ChogumiPullToRefreshBox(
                 isRefreshing = state.isRefreshing,
-                onRefresh = viewModel::refresh,
+                onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 每个类型一页：各自的列表、顺序与滚动位置；邻页按本地已有的收藏画，落定后才同步那一类
@@ -160,8 +219,11 @@ fun ProgressScreen(
                         state = state,
                         page = page,
                         tablet = tablet,
-                        viewModel = viewModel,
                         onSubjectClick = onSubjectClick,
+                        onOpenCollectionSheet = onOpenCollectionSheet,
+                        onRefresh = onRefresh,
+                        onEpButtonTap = onEpButtonTap,
+                        onMarkDone = onMarkDone,
                     )
                 }
             }
@@ -179,7 +241,7 @@ fun ProgressScreen(
             label = { status ->
                 stringResource(status.labelResFor(listSubjectType))
             },
-            onSelect = viewModel::onSelectStatus,
+            onSelect = onSelectStatus,
             collapsedDescription = stringResource(
                 R.string.progress_status_fab,
                 stringResource(state.collectionStatus.labelResFor(listSubjectType)),
@@ -206,10 +268,10 @@ fun ProgressScreen(
             tags = state.panelTags,
             selectedTags = state.selectedTags,
             resultCount = state.collections.size,
-            onToggleCategory = viewModel::onToggleCategory,
-            onToggleTag = viewModel::onToggleTag,
-            onClear = viewModel::clearPanelFilters,
-            onDismiss = viewModel::closeFilters,
+            onToggleCategory = onToggleCategory,
+            onToggleTag = onToggleTag,
+            onClear = onClearFilters,
+            onDismiss = onCloseFilters,
         )
     }
 
@@ -219,10 +281,10 @@ fun ProgressScreen(
         work = state.collectionSheet.fetched.valueOrNull(),
         today = state.today,
         snackbar = snackbarHostState,
-        onRetryEpisodes = viewModel::retryCollectionEpisodes,
-        onSave = viewModel::saveCollection,
-        onRemove = viewModel::removeCollection,
-        onClose = viewModel::closeCollectionSheet,
+        onRetryEpisodes = onRetryCollectionEpisodes,
+        onSave = onSaveCollection,
+        onRemove = onRemoveCollection,
+        onClose = onCloseCollectionSheet,
     )
 }
 
@@ -238,8 +300,11 @@ private fun ProgressPageContent(
     state: ProgressUiState,
     page: Int,
     tablet: Boolean,
-    viewModel: ProgressViewModel,
     onSubjectClick: (Int) -> Unit,
+    onOpenCollectionSheet: (Int) -> Unit,
+    onRefresh: () -> Unit,
+    onEpButtonTap: (UserCollectionBo) -> Unit,
+    onMarkDone: (UserCollectionBo) -> Unit,
 ) {
     when (state.shapeOf(page)) {
         ProgressPageShape.LOADING -> LazyVerticalGrid(
@@ -259,10 +324,13 @@ private fun ProgressPageContent(
         }
 
         ProgressPageShape.ERROR -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-            state.syncError?.let { failure -> RetryError(failure, onRetry = viewModel::refresh, Modifier.fillMaxWidth()) }
+            state.syncError?.let { failure -> RetryError(failure, onRetry = onRefresh, Modifier.fillMaxWidth()) }
         }
 
         ProgressPageShape.LIST -> {
+            val features = LocalAppFeatures.current
+            val personalCoverScores = LocalPersonalCoverScores.current
+            val sort = state.pageOrders[page].sort
             val gridState = rememberOrderedGridState(state.pageEpochs[page].toLong())
             ScrollToTopOnTabReselect(gridState)
             LazyVerticalGrid(
@@ -276,13 +344,20 @@ private fun ProgressPageContent(
                     CollectionListItem(
                         item = item,
                         onClick = { onSubjectClick(item.subjectId) },
-                        onEdit = { viewModel.openCollectionSheet(item.subjectId) },
-                        progressCount = viewModel.progressCount(item, state),
-                        epButtonState = viewModel.epButtonState(item, state),
-                        ongoing = viewModel.isOngoing(item, state),
-                        onNextEpisode = { viewModel.onEpButtonTap(item) },
-                        onMarkFinished = { viewModel.markDone(item) },
+                        onEdit = { onOpenCollectionSheet(item.subjectId) },
+                        progressCount = state.progressCount(item),
+                        epButtonState = state.epButtonState(item),
+                        ongoing = state.isOngoing(item),
+                        onNextEpisode = { onEpButtonTap(item) },
+                        onMarkFinished = { onMarkDone(item) },
                         pendingVisual = state.pendingVisuals[item.subjectId],
+                        coverBadgeText = progressCoverScoreSubtitle(
+                            sort,
+                            item.rate,
+                            item.subject?.ratingScore ?: 0.0,
+                            features,
+                            personalCoverScores,
+                        ),
                     )
                 }
             }

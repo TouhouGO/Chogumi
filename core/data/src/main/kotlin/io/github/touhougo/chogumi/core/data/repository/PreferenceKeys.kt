@@ -28,6 +28,9 @@ object PreferenceKeys {
     /** 封面上是否画分数角标（[PreferencesRepository.showCoverScores]）：默认 true；只在 [SHOW_PUBLIC_RATINGS] 开着时起作用。 */
     val SHOW_COVER_SCORES = booleanPreferencesKey("pref_show_cover_scores")
 
+    /** 个人主页收藏与进度页按个人评分排序时，封面上是否画我的评分角标（[PreferencesRepository.showPersonalCoverScores]）：默认 true；与 [SHOW_PUBLIC_RATINGS]、[EXPERIENCE_MODE] 独立。 */
+    val SHOW_PERSONAL_COVER_SCORES = booleanPreferencesKey("pref_show_personal_cover_scores")
+
     /** 名字旁画不画「好友」小牌（[PreferencesRepository.showFriendMarks]）：默认 true；专注模式下不起作用。 */
     val SHOW_FRIEND_MARKS = booleanPreferencesKey("pref_show_friend_marks")
 

@@ -1007,10 +1007,10 @@ class ProgressViewModelTest {
         val vm = singleAnimeViewModel(failWrites = false)
         val item = vm.awaitItem(1)
         // 没有任何「可见」回调：只靠列表加载触发的预取
-        awaitUntil("预取章节与逐集状态") { vm.epButtonState(item, vm.uiState.value) is EpButtonState.Next }
+        awaitUntil("预取章节与逐集状态") { vm.uiState.value.epButtonState(item) is EpButtonState.Next }
         // 第 1 集已看：若逐集状态没到就算，下一集会错成第 1 集（101）
-        assertEquals(102, (vm.epButtonState(item, vm.uiState.value) as EpButtonState.Next).episode.id)
-        assertEquals(ProgressCount.Known(null, 1, 3), vm.progressCount(item, vm.uiState.value))
+        assertEquals(102, (vm.uiState.value.epButtonState(item) as EpButtonState.Next).episode.id)
+        assertEquals(ProgressCount.Known(null, 1, 3), vm.uiState.value.progressCount(item))
     }
 
     @Test
@@ -1028,15 +1028,15 @@ class ProgressViewModelTest {
         }
         val item = vm.awaitItem(1)
         awaitUntil("首轮逐集状态到位") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 1, 3)
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 1, 3)
         }
         assertEquals(1, episodeGets.get())
 
         onMain { vm.refresh() }
 
         awaitUntil("刷新后服务端第三集也标为看过") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 3, 3) &&
-                vm.epButtonState(item, vm.uiState.value) == EpButtonState.Finished
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 3, 3) &&
+                vm.uiState.value.epButtonState(item) == EpButtonState.Finished
         }
         assertEquals(2, episodeGets.get(), "显式刷新必须重新请求已成功加载过的逐集状态")
     }
@@ -1064,8 +1064,8 @@ class ProgressViewModelTest {
         firstRequest.complete(Unit)
 
         awaitUntil("在途首轮结束后，刷新仍请求最新逐集状态") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 3, 3) &&
-                vm.epButtonState(item, vm.uiState.value) == EpButtonState.Finished
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 3, 3) &&
+                vm.uiState.value.epButtonState(item) == EpButtonState.Finished
         }
         assertEquals(2, episodeGets.get(), "在途去重不能吞掉随后的一次显式刷新")
     }
@@ -1086,7 +1086,7 @@ class ProgressViewModelTest {
         }
         val item = vm.awaitItem(1)
         awaitUntil("首轮逐集状态到位") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 1, 3)
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 1, 3)
         }
 
         onMain { vm.refresh() }
@@ -1095,7 +1095,7 @@ class ProgressViewModelTest {
         assertEquals(2, episodeGets.get(), "失败也必须先真正重取逐集状态")
         assertTrue(vm.uiState.value.collections.any { it.subjectId == 1 }, "列表保留")
         assertEquals(listOf(101, 102, 103), vm.uiState.value.episodesMap.getValue(1).map { it.id }, "章节保留")
-        assertEquals(ProgressCount.Known(null, 1, 3), vm.progressCount(item, vm.uiState.value), "旧逐集内容保留")
+        assertEquals(ProgressCount.Known(null, 1, 3), vm.uiState.value.progressCount(item), "旧逐集内容保留")
         val notice = assertNotNull(vm.failures.current.value)
         assertEquals(NoticeText.Reason(SERVER_500), notice.text)
         val retry = assertNotNull(notice.retry)
@@ -1103,8 +1103,8 @@ class ProgressViewModelTest {
         onMain { retry() }
 
         awaitUntil("重试成功后刷新到最新状态") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 3, 3) &&
-                vm.epButtonState(item, vm.uiState.value) == EpButtonState.Finished &&
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 3, 3) &&
+                vm.uiState.value.epButtonState(item) == EpButtonState.Finished &&
                 item.subjectId !in vm.uiState.value.episodesFailed
         }
         assertEquals(3, episodeGets.get())
@@ -1126,18 +1126,18 @@ class ProgressViewModelTest {
             }
         }
         val item = vm.awaitItem(1)
-        awaitUntil("零集已知") { vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 0, 0) }
+        awaitUntil("零集已知") { vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 0, 0) }
 
         onMain { vm.refresh() }
         awaitUntil("刷新失败给出提示") { vm.failures.current.value != null }
         assertEquals(2, episodeGets.get())
         assertTrue(1 in vm.uiState.value.emptyWatchStates)
-        assertEquals(ProgressCount.Known(null, 0, 0), vm.progressCount(item, vm.uiState.value))
+        assertEquals(ProgressCount.Known(null, 0, 0), vm.uiState.value.progressCount(item))
         val retry = assertNotNull(assertNotNull(vm.failures.current.value).retry)
         onMain { retry() }
         awaitUntil("重试取回章节和状态") {
             val state = vm.uiState.value
-            vm.progressCount(item, state) == ProgressCount.Known(null, 1, 3) &&
+            state.progressCount(item) == ProgressCount.Known(null, 1, 3) &&
                 1 !in state.emptyWatchStates && 1 !in state.episodesFailed
         }
         assertEquals(3, episodeGets.get())
@@ -1163,7 +1163,7 @@ class ProgressViewModelTest {
         }
         val item = vm.awaitItem(1)
         awaitUntil("首轮逐集状态到位") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 0, 0)
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 0, 0)
         }
         assertEquals(1, episodeGets.get())
 
@@ -1199,7 +1199,7 @@ class ProgressViewModelTest {
         }
         val item = vm.awaitItem(1)
         awaitUntil("首轮逐集状态到位") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 1, 3)
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 1, 3)
         }
         onMain { vm.onQueryChange("不存在的关键词") }
         awaitUntil("筛选把条目隐藏") { vm.uiState.value.collections.isEmpty() }
@@ -1207,7 +1207,7 @@ class ProgressViewModelTest {
         onMain { vm.refresh() }
 
         awaitUntil("被筛选隐藏的条目也刷新到最新状态") {
-            vm.progressCount(item, vm.uiState.value) == ProgressCount.Known(null, 3, 3)
+            vm.uiState.value.progressCount(item) == ProgressCount.Known(null, 3, 3)
         }
         assertEquals(2, episodeGets.get())
     }
@@ -1310,8 +1310,8 @@ class ProgressViewModelTest {
     fun `章节与逐集状态本地都没有时 一路分页取回两样 不再请求 v0 章节`() = runBlocking {
         val vm = singleAnimeViewModel(failWrites = false)
         val item = vm.awaitItem(1)
-        awaitUntil("预取到位") { vm.epButtonState(item, vm.uiState.value) is EpButtonState.Next }
-        assertEquals(102, (vm.epButtonState(item, vm.uiState.value) as EpButtonState.Next).episode.id)
+        awaitUntil("预取到位") { vm.uiState.value.epButtonState(item) is EpButtonState.Next }
+        assertEquals(102, (vm.uiState.value.epButtonState(item) as EpButtonState.Next).episode.id)
         assertEquals(listOf(101, 102, 103), vm.uiState.value.episodesMap.getValue(1).map { it.id })
         assertTrue(recorder.none { it.url.encodedPath == "/v0/episodes" }, "逐集记录已带回章节，不该再拉 /v0/episodes")
         assertEquals(1, recorder.count { it.method == HttpMethod.Get && it.url.encodedPath == "/v0/users/-/collections/1/episodes" })
@@ -1340,7 +1340,7 @@ class ProgressViewModelTest {
         assertTrue(recorder.none { it.url.encodedPath == "/v0/episodes" })
         statesGate.complete(Unit)
         val item = vm.awaitItem(1)
-        awaitUntil("逐集状态到了，按钮可点") { vm.epButtonState(item, vm.uiState.value) is EpButtonState.Next }
+        awaitUntil("逐集状态到了，按钮可点") { vm.uiState.value.epButtonState(item) is EpButtonState.Next }
     }
 
     @Test
@@ -1352,21 +1352,21 @@ class ProgressViewModelTest {
         val noEpisodesState = base.copy(episodesMap = emptyMap(), watchStates = emptyMap())
         assertEquals(
             EpButtonState.Loading,
-            vm.epButtonState(item, noEpisodesState),
+            noEpisodesState.epButtonState(item),
         )
         assertEquals(
             ProgressCount.Loading,
-            vm.progressCount(item, noEpisodesState),
+            noEpisodesState.progressCount(item),
         )
         // 章节已返回、逐集状态没到：同样算不准下一集，仍是加载态
         val noWatchState = base.copy(episodesMap = mapOf(1 to episodes), watchStates = emptyMap())
         assertEquals(
             EpButtonState.Loading,
-            vm.epButtonState(item, noWatchState),
+            noWatchState.epButtonState(item),
         )
         assertEquals(
             ProgressCount.Loading,
-            vm.progressCount(item, noWatchState),
+            noWatchState.progressCount(item),
         )
     }
 
@@ -1376,19 +1376,19 @@ class ProgressViewModelTest {
         val noMainEpisodes = """{"data":[{"id":201,"subject_id":1,"type":1,"sort":1.0,"name":"sp1","name_cn":"","comment":0,"duration":"","desc":"","disc":0,"airdate":""}],"total":1,"limit":100,"offset":0}"""
         val vm = singleAnimeViewModel(failWrites = false, episodesBody = noMainEpisodes)
         val item = vm.awaitItem(1)
-        awaitUntil("零集章节也算返回") { vm.epButtonState(item, vm.uiState.value) !is EpButtonState.Loading }
-        assertEquals(EpButtonState.Empty, vm.epButtonState(item, vm.uiState.value))
+        awaitUntil("零集章节也算返回") { vm.uiState.value.epButtonState(item) !is EpButtonState.Loading }
+        assertEquals(EpButtonState.Empty, vm.uiState.value.epButtonState(item))
     }
 
     @Test
     fun `章节请求失败 槽位留空而不是永久加载`() = runBlocking {
         val vm = singleAnimeViewModel(failWrites = false, episodesBody = "boom", episodesStatus = HttpStatusCode.InternalServerError)
         val item = vm.awaitItem(1)
-        awaitUntil("请求失败后不再是加载态") { vm.epButtonState(item, vm.uiState.value) !is EpButtonState.Loading }
-        assertEquals(EpButtonState.Empty, vm.epButtonState(item, vm.uiState.value))
+        awaitUntil("请求失败后不再是加载态") { vm.uiState.value.epButtonState(item) !is EpButtonState.Loading }
+        assertEquals(EpButtonState.Empty, vm.uiState.value.epButtonState(item))
         assertTrue(item.subjectId in vm.uiState.value.episodesFailed)
         // 计数不停在骨架上：回落到收藏记录的已看话数与总话数
-        assertEquals(ProgressCount.Known(null, item.epStatus, item.subject?.eps ?: 0), vm.progressCount(item, vm.uiState.value))
+        assertEquals(ProgressCount.Known(null, item.epStatus, item.subject?.eps ?: 0), vm.uiState.value.progressCount(item))
     }
 
     @Test
@@ -1397,9 +1397,9 @@ class ProgressViewModelTest {
         // 零行时逐集表里没有这部的行，快照里也就永远没有它：不能凭「有没有行」判逐集状态已知
         val vm = singleAnimeViewModel(failWrites = false, episodesBody = """{"data":[],"total":0,"limit":100,"offset":0}""")
         val item = vm.awaitItem(1)
-        awaitUntil("逐集请求返回零行也算已知") { vm.epButtonState(item, vm.uiState.value) !is EpButtonState.Loading }
-        assertEquals(EpButtonState.Empty, vm.epButtonState(item, vm.uiState.value))
-        assertEquals(ProgressCount.Known(null, 0, 0), vm.progressCount(item, vm.uiState.value))
+        awaitUntil("逐集请求返回零行也算已知") { vm.uiState.value.epButtonState(item) !is EpButtonState.Loading }
+        assertEquals(EpButtonState.Empty, vm.uiState.value.epButtonState(item))
+        assertEquals(ProgressCount.Known(null, 0, 0), vm.uiState.value.progressCount(item))
     }
 
     @Test
@@ -1425,24 +1425,24 @@ class ProgressViewModelTest {
             }
         }
         val item = vm.awaitItem(1)
-        awaitUntil("逐集请求失败后不再是加载态") { vm.epButtonState(item, vm.uiState.value) !is EpButtonState.Loading }
+        awaitUntil("逐集请求失败后不再是加载态") { vm.uiState.value.epButtonState(item) !is EpButtonState.Loading }
         // 章节已到、逐集状态没有：不能按「一集都没看」算出第 1 集
-        assertEquals(EpButtonState.Empty, vm.epButtonState(item, vm.uiState.value))
+        assertEquals(EpButtonState.Empty, vm.uiState.value.epButtonState(item))
         assertTrue(item.subjectId in vm.uiState.value.episodesFailed)
         // 计数回落到收藏记录的已看话数与总话数，不停在骨架上
-        assertEquals(ProgressCount.Known(null, item.epStatus, item.subject?.eps ?: 0), vm.progressCount(item, vm.uiState.value))
+        assertEquals(ProgressCount.Known(null, item.epStatus, item.subject?.eps ?: 0), vm.uiState.value.progressCount(item))
 
         serverBack.complete(Unit)
         onMain { vm.refresh() }
         // 两个条件一旦成立都不再变：行经快照到达与失败标记摘掉谁先谁后不定，所以一起等
         awaitUntil("重试成功后变回按钮、失败标记摘掉") {
             val state = vm.uiState.value
-            vm.epButtonState(item, state) is EpButtonState.Next && item.subjectId !in state.episodesFailed
+            state.epButtonState(item) is EpButtonState.Next && item.subjectId !in state.episodesFailed
         }
         // 第 1 集已看：下一集是 102，说明按钮按重试拿回的逐集状态算
-        assertEquals(102, (vm.epButtonState(item, vm.uiState.value) as EpButtonState.Next).episode.id)
+        assertEquals(102, (vm.uiState.value.epButtonState(item) as EpButtonState.Next).episode.id)
         // 计数换回按逐集数：看过 1 集，共 3 集正片
-        assertEquals(ProgressCount.Known(null, 1, 3), vm.progressCount(item, vm.uiState.value))
+        assertEquals(ProgressCount.Known(null, 1, 3), vm.uiState.value.progressCount(item))
     }
 
     @Test
@@ -1486,7 +1486,7 @@ class ProgressViewModelTest {
         val item = vm.awaitItem(1)
         val firstFrame = vm.uiState.value.copy(episodesMap = emptyMap(), watchStates = emptyMap())
         for (type in listOf(SubjectType.GAME, SubjectType.MUSIC)) {
-            assertEquals(EpButtonState.Empty, vm.epButtonState(item.copy(subjectType = type), firstFrame), "$type")
+            assertEquals(EpButtonState.Empty, firstFrame.epButtonState(item.copy(subjectType = type)), "$type")
         }
     }
 
@@ -1495,24 +1495,24 @@ class ProgressViewModelTest {
         val vm = singleAnimeViewModel(failWrites = false)
         val item = vm.awaitItem(1)
         val firstFrame = vm.uiState.value.copy(episodesMap = emptyMap(), watchStates = emptyMap())
-        assertEquals(EpButtonState.Empty, vm.epButtonState(item.copy(type = CollectionType.WISH), firstFrame))
+        assertEquals(EpButtonState.Empty, firstFrame.epButtonState(item.copy(type = CollectionType.WISH)))
     }
 
     @Test
     fun `EP按钮提交失败 本地回滚且只在本页提示错误`() = runBlocking {
         val vm = singleAnimeViewModel(failWrites = true)
         val item = vm.awaitItem(1)
-        awaitUntil("按钮可点") { vm.epButtonState(item, vm.uiState.value) is EpButtonState.Next }
+        awaitUntil("按钮可点") { vm.uiState.value.epButtonState(item) is EpButtonState.Next }
 
         commitGate.close()
         onMain { vm.onEpButtonTap(item) }
         awaitUntil("乐观更新：下一集变成第 3 集") {
-            (vm.epButtonState(item, vm.uiState.value) as? EpButtonState.Next)?.episode?.id == 103
+            (vm.uiState.value.epButtonState(item) as? EpButtonState.Next)?.episode?.id == 103
         }
         commitGate.open()
         awaitUntil("提交失败后给出本页提示") { vm.failures.current.value != null }
         awaitUntil("本地回滚：下一集回到第 2 集") {
-            (vm.epButtonState(item, vm.uiState.value) as? EpButtonState.Next)?.episode?.id == 102
+            (vm.uiState.value.epButtonState(item) as? EpButtonState.Next)?.episode?.id == 102
         }
     }
 

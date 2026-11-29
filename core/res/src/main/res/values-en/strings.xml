@@ -171,7 +171,8 @@
     <string name="settings_theme">Theme</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_home_progress">Home and progress</string>
-    <string name="settings_ratings">Ratings</string>
+    <string name="settings_public_ratings_group">Public ratings</string>
+    <string name="settings_my_ratings_group">My ratings</string>
     <string name="settings_community">Community</string>
     <string name="settings_ratings_community">Ratings and community</string>
     <string name="settings_content_filter">Content filter</string>
@@ -255,6 +256,8 @@
     <string name="settings_friend_marks">Show friend badges</string>
     <string name="settings_public_ratings">Show public ratings</string>
     <string name="settings_cover_scores">Show scores on covers</string>
+    <string name="settings_personal_cover_scores_details">On profile collections and when sorting progress by rating</string>
+    <string name="settings_grouped_row_label">%1$s, %2$s</string>
     <string name="settings_to_watch_limit">To-watch count on Home</string>
     <string name="settings_progress_default_type">Default category on Progress</string>
     <string name="settings_display_scale">Display size</string>

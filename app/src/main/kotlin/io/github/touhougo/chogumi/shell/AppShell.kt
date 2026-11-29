@@ -47,6 +47,7 @@ import io.github.touhougo.chogumi.core.ui.common.LocalAppFeatures
 import io.github.touhougo.chogumi.core.ui.common.LocalInAppLinkHandler
 import io.github.touhougo.chogumi.core.ui.common.LocalCoverQuality
 import io.github.touhougo.chogumi.core.ui.common.LocalFriends
+import io.github.touhougo.chogumi.core.ui.common.LocalPersonalCoverScores
 import io.github.touhougo.chogumi.core.ui.common.LocalReadingTextSize
 import io.github.touhougo.chogumi.core.ui.common.LocalSignedInAccount
 import io.github.touhougo.chogumi.core.ui.common.navigation.PageSheetRegistry
@@ -117,6 +118,7 @@ fun AppShell(
             LocalWindowWidthSizeClass provides windowSizeClass.widthSizeClass,
             // 渲染层唯一的可见性取值来源（见 LocalAppFeatures）。
             LocalAppFeatures provides state.features,
+            LocalPersonalCoverScores provides state.personalCoverScores,
             LocalReadingTextSize provides state.readingTextSize,
             LocalCoverQuality provides state.coverQuality,
             LocalFriends provides friends,
