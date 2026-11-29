@@ -68,7 +68,7 @@ class TopicViewModel(
     private val clock: AppClock,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<TopicUiState>(TopicUiState()) {
 
     /** 帖子页的失败提示：贴贴失败、删楼失败、发出后重新拉楼层失败。 */

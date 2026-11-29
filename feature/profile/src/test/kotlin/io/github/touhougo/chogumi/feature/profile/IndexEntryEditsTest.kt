@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.data.repository.ConcurrentRequestRecorder
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TestResources
@@ -121,7 +122,14 @@ class IndexEntryEditsTest {
 
     private fun seed(vararg ids: Int) = ids.forEach { rows[it] = 0 to "" }
 
-    private fun viewModel() = IndexDetailsViewModel(1, indexRepository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers()).also { viewModels += it }
+    private fun viewModel() = IndexDetailsViewModel(
+        1,
+        indexRepository,
+        FakeCommentRepository(scope),
+        StillUserModeration(),
+        NoBlockedUsers(),
+        StillCommentSortStore(),
+    ).also { viewModels += it }
 
     private fun shownIds(vm: IndexDetailsViewModel) = vm.uiState.value.entries.items.map { it.id }
 

@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.data.db.user.UserDao
 import io.github.touhougo.chogumi.core.data.db.user.UserEntity
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
@@ -20,7 +21,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
@@ -69,7 +69,7 @@ class BlogDetailsViewModelTest {
     private val subjectsJson = """[{"id":12,"name":"ちょびっツ","nameCN":"人形电脑天使心","type":2,"info":"","metaTags":[],
         "rating":{"rank":0,"count":[],"score":0,"total":0},"locked":false,"nsfw":false}]"""
 
-    private fun makeViewModel(commentSort: CommentSortStore = CommentSortStore.DEFAULT): BlogDetailsViewModel {
+    private fun makeViewModel(commentSort: CommentSortStore = StillCommentSortStore()): BlogDetailsViewModel {
         val engine = MockEngine { request ->
             val json = headersOf("Content-Type", ContentType.Application.Json.toString())
             when (request.url.encodedPath) {
@@ -140,13 +140,7 @@ class BlogDetailsViewModelTest {
 
     @Test
     fun `日志留言首屏按评论排序偏好就绪且手动切换记入存储`() = runBlocking {
-        val recorded = ConcurrentLinkedQueue<TopicSort>()
-        val store = object : CommentSortStore {
-            override suspend fun initialSort(): TopicSort = TopicSort.LATEST
-            override suspend fun recordSort(sort: TopicSort) {
-                recorded += sort
-            }
-        }
+        val store = StillCommentSortStore(initial = TopicSort.LATEST)
         firstGate.complete(Unit)
         val vm = withContext(main.dispatcher) { makeViewModel(store) }
         awaitUntil("正文与留言落定") { vm.uiState.value.details is Load.Ready }
@@ -154,7 +148,7 @@ class BlogDetailsViewModelTest {
         assertEquals(TopicSort.LATEST, vm.uiState.value.comments.reading.sort)
 
         withContext(main.dispatcher) { vm.selectCommentSort(TopicSort.HOT) }
-        awaitUntil("手选排序记入存储") { recorded.contains(TopicSort.HOT) }
+        awaitUntil("手选排序记入存储") { store.recorded.contains(TopicSort.HOT) }
         assertEquals(TopicSort.HOT, vm.uiState.value.comments.reading.sort)
     }
 }

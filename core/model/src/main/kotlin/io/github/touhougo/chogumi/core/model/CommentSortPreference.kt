@@ -20,7 +20,7 @@ enum class CommentSortPreference {
  */
 fun initialCommentSort(
     preference: CommentSortPreference,
-    remembered: TopicSort = TopicSort.FLOOR,
+    remembered: TopicSort,
 ): TopicSort = when (preference) {
     CommentSortPreference.FLOOR -> TopicSort.FLOOR
     CommentSortPreference.HOT -> TopicSort.HOT
@@ -37,11 +37,4 @@ interface CommentSortStore {
 
     /** 用户在评论区手动切换了排序：记下这次选择，供「记忆上次」档位在下次进入评论区时使用。 */
     suspend fun recordSort(sort: TopicSort)
-
-    companion object {
-        val DEFAULT: CommentSortStore = object : CommentSortStore {
-            override suspend fun initialSort(): TopicSort = TopicSort.FLOOR
-            override suspend fun recordSort(sort: TopicSort) = Unit
-        }
-    }
 }

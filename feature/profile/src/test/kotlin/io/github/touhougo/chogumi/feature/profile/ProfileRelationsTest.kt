@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.ui.moderation.ReportReason
 import io.github.touhougo.chogumi.core.common.notice.NoticeText
 import io.github.touhougo.chogumi.core.data.db.user.UserDao
@@ -267,6 +268,7 @@ class ProfileRelationsTest {
                 TimelineRepository(TimelineApi(client), NextApi(client), UserApi(client), store, webSessions, scope, Dispatchers.Default),
                 StillCollectionMarker(), StillCollectionEditing(), testAppTime(1_000L),
                 testDraftRepository(scope, tokens = store), clock, NoBlockedUsers(), IndexRepository(IndexApi(client), UserApi(client), store),
+                StillCommentSortStore(),
             ).also { viewModels += it }
         }
         return Harness(vm, fault, requests, blocked, friends, session, friend, reportGate, reportEntered, reportFailed, source)

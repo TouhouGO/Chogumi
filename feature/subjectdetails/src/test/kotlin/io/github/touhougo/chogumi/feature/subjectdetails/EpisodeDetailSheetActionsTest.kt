@@ -15,12 +15,14 @@ import io.github.touhougo.chogumi.core.data.repository.BlockedUsersFeed
 import io.github.touhougo.chogumi.core.data.repository.CommentRepository
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.SubjectCommunityRepository
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.CollectionType
+import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.EpisodeBo
 import io.github.touhougo.chogumi.core.model.EpisodeThreadBo
@@ -73,7 +75,8 @@ class EpisodeDetailSheetActionsTest {
                     single<CommentRepository> { FakeCommentRepository(resources.scope) }
                     single<StillUserModeration> { StillUserModeration() }
                     single<BlockedUsersFeed> { NoBlockedUsers() }
-                    viewModel { params -> EpisodeCommentsViewModel(params.get(), get(), get(), get<StillUserModeration>(), get()) }
+                    single<CommentSortStore> { StillCommentSortStore() }
+                    viewModel { params -> EpisodeCommentsViewModel(params.get(), get(), get(), get<StillUserModeration>(), get(), get()) }
                 },
             )
         }

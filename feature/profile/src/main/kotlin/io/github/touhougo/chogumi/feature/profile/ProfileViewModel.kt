@@ -236,7 +236,7 @@ class ProfileViewModel(
     clock: AppClock,
     blockedUsers: BlockedUsersFeed,
     indexRepository: IndexRepository,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<ProfileUiState>(ProfileUiState()) {
 
     /** 本页的失败提示：写操作失败、有资料时刷新失败、动态操作失败、收藏网格海报上长按标记的提交失败。 */

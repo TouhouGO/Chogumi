@@ -105,7 +105,7 @@ class TimelineDetailActions(
     drafts: ComposerDrafts<TimelineReplyTarget>,
     private val failures: FailureNotices,
     blocked: Flow<BlockedUsers>,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) {
     private var repliesJob: Job? = null
     private val sortController = CommentSortController(

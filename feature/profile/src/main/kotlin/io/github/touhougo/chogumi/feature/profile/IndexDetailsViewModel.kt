@@ -109,7 +109,7 @@ class IndexDetailsViewModel(
     comments: CommentRepository,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<IndexDetailsUiState>(IndexDetailsUiState()) {
 
     /** 本页的失败提示：收藏写入失败、留言发出后重拉楼层失败。 */

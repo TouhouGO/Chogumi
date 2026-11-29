@@ -3,6 +3,7 @@ package io.github.touhougo.chogumi.feature.subjectdetails
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraftOwner
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.TestComposerDrafts
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Outcome
@@ -42,7 +43,7 @@ class TimelineReplyFlowTest {
         scope: CoroutineScope,
         replyResult: Outcome<Long> = Outcome.Success(501L),
         blocked: Flow<BlockedUsers> = flowOf(BlockedUsers.NONE),
-        commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+        commentSort: CommentSortStore = StillCommentSortStore(),
     ) {
         var state = TimelineDetailState()
         val sent = mutableListOf<Sent>()

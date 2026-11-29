@@ -53,7 +53,7 @@ class TimelineViewModel(
     clock: AppClock,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<TimelineUiState>(TimelineUiState()) {
 
     /** 本页的失败提示：刷新失败（已有内容时）、删除失败、详情面板里回复与贴贴失败。 */

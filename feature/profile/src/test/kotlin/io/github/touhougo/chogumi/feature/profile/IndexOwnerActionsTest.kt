@@ -7,6 +7,7 @@ import io.github.touhougo.chogumi.core.data.repository.ConcurrentRequestRecorder
 import io.github.touhougo.chogumi.core.data.repository.FakeCommentRepository
 import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TestResources
@@ -156,7 +157,14 @@ class IndexOwnerActionsTest {
             "character":{"id":5,"name":"c5","nameCN":"","role":1,"info":"","comment":0,"nsfw":false,"lock":false}}],"total":1}"""
     }
 
-    private fun detailsViewModel() = IndexDetailsViewModel(1, indexRepository, FakeCommentRepository(scope), StillUserModeration(), NoBlockedUsers()).also { viewModels += it }
+    private fun detailsViewModel() = IndexDetailsViewModel(
+        1,
+        indexRepository,
+        FakeCommentRepository(scope),
+        StillUserModeration(),
+        NoBlockedUsers(),
+        StillCommentSortStore(),
+    ).also { viewModels += it }
 
     private fun listViewModel(counts: IndexListCounts = IndexListCounts(created = 1, collected = 0)) = IndexListViewModel(
         username = "fixture_user",

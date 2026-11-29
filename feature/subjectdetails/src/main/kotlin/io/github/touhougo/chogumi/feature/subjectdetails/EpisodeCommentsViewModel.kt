@@ -43,7 +43,7 @@ class EpisodeCommentsViewModel(
     comments: CommentRepository,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<EpisodeCommentsUiState>(EpisodeCommentsUiState()) {
 
     /** 面板的失败提示：贴贴失败、发出后重拉楼层失败。 */

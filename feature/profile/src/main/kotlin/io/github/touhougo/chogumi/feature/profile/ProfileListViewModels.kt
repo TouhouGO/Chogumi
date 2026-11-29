@@ -72,7 +72,7 @@ class BlogDetailsViewModel(
     comments: CommentRepository,
     userModeration: UserModeration,
     blockedUsers: BlockedUsersFeed,
-    commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+    commentSort: CommentSortStore,
 ) : StateViewModel<BlogDetailsUiState>(BlogDetailsUiState()) {
 
     /** 本页的失败提示：留言发出后重拉楼层失败（楼层已在屏上）。 */

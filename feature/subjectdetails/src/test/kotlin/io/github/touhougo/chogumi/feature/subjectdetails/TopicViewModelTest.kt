@@ -6,6 +6,7 @@ import io.github.touhougo.chogumi.core.common.bbcode.quoteOf
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.NoBlockedUsers
+import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TopicRepository
@@ -124,7 +125,7 @@ class TopicViewModelTest {
         repo: FakeTopics,
         draftPostId: Int? = null,
         blocked: NoBlockedUsers = NoBlockedUsers(),
-        commentSort: CommentSortStore = CommentSortStore.DEFAULT,
+        commentSort: CommentSortStore = StillCommentSortStore(),
     ) = onMain { TopicViewModel(type, topicId, draftPostId, repo, drafts, Dispatchers.Default, AppClock { 1234L }, StillUserModeration(), blocked, commentSort) }
 
     private companion object {
