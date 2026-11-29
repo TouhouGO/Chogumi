@@ -72,7 +72,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 详情页收藏 FAB 的四态，由收藏这一区块（[SubjectDetailsUiState.collection]）与收藏写入在途（[SubjectDetailsUiState.collectionWrite]）
+ * 详情页收藏 FAB 的四态，由面板改的本页作品（[SubjectDetailsUiState.collectionWork]）、收藏区块（[SubjectDetailsUiState.collection]）与收藏写入在途（[SubjectDetailsUiState.collectionWrite]）
  * 投影而来，同一时刻必居其一。SAVING 优先：写入在途时 FAB 显示 loading 圈 + 原状态文案，填补「发出写入到新状态上屏」之间的反馈空窗。
  */
 enum class CollectionFabState(
@@ -85,10 +85,10 @@ enum class CollectionFabState(
     /** 收藏写入在途（面板保存、点集替用户建收藏）：按钮可见，内嵌 loading + 上一状态文案；点击不开面板。 */
     SAVING(busy = true),
 
-    /** 收藏还没给出结果（没有缓存、网络在途）：按钮可见但内嵌 loading，点击不开面板。 */
+    /** 作品或收藏还没给出结果（没有缓存、网络在途）：按钮内嵌 loading，点击不开面板。 */
     LOADING(busy = true),
 
-    /** 收藏已就绪（含确认还没收藏）：可以开面板。 */
+    /** 作品与收藏均已就绪（含确认还没收藏）：可以开面板。 */
     READY(busy = false),
 
     /** 收藏取不到（非 404 失败且没有缓存）：按钮可见，点击提示并给重试，绝不开空壳面板。 */
@@ -156,13 +156,13 @@ data class SubjectDetailsUiState(
     /** 条目本身取不到（且没有缓存）：整页报错 + 重试。 */
     val error: Failure? get() = subjectLoad.failureOrNull()
 
-    /** 收藏操作四态，见 [CollectionFabState]。派生属性，不参与 data class 相等性。 */
+    /** 收藏操作四态，见 [CollectionFabState]。就绪态与面板保存所需的 [collectionWork] 同源，作品未到齐时保持 [CollectionFabState.LOADING]。 */
     val fabState: CollectionFabState
         get() = when {
             collectionSheet.saving || collectionWrite -> CollectionFabState.SAVING
             else -> when (collection) {
                 Load.Pending -> CollectionFabState.LOADING
-                is Load.Ready -> CollectionFabState.READY
+                is Load.Ready -> if (collectionWork != null) CollectionFabState.READY else CollectionFabState.LOADING
                 is Load.Failed -> CollectionFabState.SETTLED_NO_DATA
             }
         }

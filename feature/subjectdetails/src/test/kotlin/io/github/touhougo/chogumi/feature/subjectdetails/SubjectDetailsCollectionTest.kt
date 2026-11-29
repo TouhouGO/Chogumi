@@ -233,8 +233,9 @@ class SubjectDetailsCollectionTest {
             // 等待首次网络拍落地，避免把初始加载与保存后的回读混为同一个请求。
             // 章节列表与收藏各自独立加载：点集用例要从 episodes 里取集，必须等它到位（慢机上章节可能后到）。
             vm.uiState.first {
-                it.collection.valueOrNull()?.updatedAt == java.time.Instant.parse("2026-09-22T00:00:00Z").toEpochMilli() &&
-                it.relations !is Load.Pending &&
+                it.subject != null &&
+                    it.collection.valueOrNull()?.updatedAt == java.time.Instant.parse("2026-09-22T00:00:00Z").toEpochMilli() &&
+                    it.relations !is Load.Pending &&
                     it.episodes.orEmpty().isNotEmpty() &&
                     (!serverWatchedAll || it.episodeWatchStates.isNotEmpty())
             }
@@ -411,7 +412,7 @@ class SubjectDetailsCollectionTest {
         // 4. 释放网络响应
         networkReadGate.complete(Unit)
         val readyState = withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection.valueOrNull() != null }
+            testVm.uiState.first { it.collection.valueOrNull() != null && it.subject != null }
         }
         assertEquals(CollectionType.DOING, readyState.collection.valueOrNull()?.type)
         assertEquals(5, readyState.collection.valueOrNull()?.epStatus)
@@ -459,7 +460,10 @@ class SubjectDetailsCollectionTest {
             createSubjectDetailsViewModel(10, testSubRepo, testCollRepo)
         }
 
-        // 网络失败后，门禁绝不可置位（因为存在尚未加载完成的本地真实记录，绝不能伪造成未收藏而默认覆盖）
+        // 网络失败落定后，门禁绝不可置位（因为存在尚未加载完成的本地真实记录，绝不能伪造成未收藏而默认覆盖）
+        withTimeout(WAIT_BUDGET_MS) {
+            testVm.uiState.first { it.collection is Load.Failed && it.subject != null }
+        }
         assertFalse(testVm.uiState.value.collection is Load.Ready)
         withContext(main.dispatcher) { testVm.openEditSheet() }
         assertEquals(CollectionSheetPhase.CLOSED, testVm.uiState.value.collectionSheet.phase)
@@ -555,6 +559,10 @@ class SubjectDetailsCollectionTest {
                         )
                     }
                 }
+                request.url.encodedPath == "/v0/users/-/collections/12/episodes" -> respond(
+                    """{"data":[],"total":0,"limit":100,"offset":0}""",
+                    HttpStatusCode.OK, headersOf("Content-Type", "application/json"),
+                )
                 request.url.encodedPath == "/v0/episodes" -> respond(
                     """{"data":[],"total":0,"limit":100,"offset":0}""",
                     HttpStatusCode.OK, headersOf("Content-Type", "application/json"),
@@ -569,9 +577,12 @@ class SubjectDetailsCollectionTest {
             createSubjectDetailsViewModel(12, testSubRepo, testCollRepo)
         }
 
-        // 等待加载终结（已走过缓存 Success 拍和后续的 500 Error 拍）
+        // 等待缓存就绪拍、作品本体及首次网络 500 失败拍全部落定
         withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection != Load.Pending }
+            testVm.uiState.first { it.collection is Load.Ready && it.subject != null }
+        }
+        awaitUntil("首次网络 500 失败拍已发出提示") {
+            getCount.get() >= 1 && testVm.failures.current.value != null
         }
 
         // 1. 断言：经历非 404 失败后，此前缓存给出的就绪收藏必须留着
@@ -587,6 +598,80 @@ class SubjectDetailsCollectionTest {
         withTimeout(WAIT_BUDGET_MS) { patchStarted.await() }
         assertTrue(patchStarted.isCompleted, "onSaveCollection 必须真正触发 PATCH 保存，不得因门禁丢失被静默丢弃")
 
+    }
+
+    @Test
+    fun `收藏缓存先就绪而作品本体尚未到达时门禁保持LOADING不开空面板_本体到达后可正常打开并保存`() = runBlocking {
+        val store = testTokenStore(scope = scope)
+        store.completeSession(store.beginSession("test-token"), 7, "test-user")
+        val subjectDao = FakeSubjectDao()
+        dao.upsert(
+            UserCollectionEntity(
+                subjectId = 18, subjectType = 2, type = 3, rate = 7, epStatus = 5, volStatus = 2,
+                comment = "真实原吐槽", tagsJson = "[]", isPrivate = false, accountId = 7,
+                detailsLoaded = true,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        val subjectGate = CompletableDeferred<Unit>()
+        val patchStarted = CompletableDeferred<Unit>()
+        val jsonHeaders = headersOf("Content-Type", "application/json")
+        val subjectJson = """
+            {"id":18,"type":2,"name":"测试条目18","name_cn":"测试条目18","summary":"",
+             "series":false,"nsfw":false,"locked":false,"platform":"TV",
+             "images":{"large":"","common":"","medium":"","small":"","grid":""},
+             "eps":12,"total_episodes":12,"volumes":0,"infobox":[],
+             "rating":{"rank":0,"total":0,"count":{"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0},"score":0.0},
+             "collection":{"wish":0,"collect":0,"doing":0,"on_hold":0,"dropped":0},"tags":[],"meta_tags":[]}
+        """.trimIndent()
+        val testEngine = MockEngine { request ->
+            when {
+                request.method == HttpMethod.Patch -> {
+                    patchStarted.complete(Unit)
+                    respond("", HttpStatusCode.NoContent)
+                }
+                request.url.encodedPath == "/v0/subjects/18" -> {
+                    subjectGate.await()
+                    respond(subjectJson, HttpStatusCode.OK, jsonHeaders)
+                }
+                request.url.encodedPath == "/v0/users/test-user/collections/18" -> respond(
+                    """{"subject_id":18,"subject_type":2,"type":3,"rate":7,"ep_status":5,"vol_status":2,"comment":"真实原吐槽","tags":[],"private":false,"updated_at":"2026-09-22T00:00:00Z"}""",
+                    HttpStatusCode.OK, jsonHeaders,
+                )
+                request.url.encodedPath == "/v0/users/-/collections/18/episodes" ->
+                    respond("""{"data":[],"total":0,"limit":100,"offset":0}""", HttpStatusCode.OK, jsonHeaders)
+                request.url.encodedPath == "/v0/episodes" ->
+                    respond("""{"data":[],"total":0,"limit":100,"offset":0}""", HttpStatusCode.OK, jsonHeaders)
+                else -> respond("[]", HttpStatusCode.OK, jsonHeaders)
+            }
+        }
+        val testClient = resources.apiClient(testEngine)
+        val testSubRepo = testSubjectRepository(resources, SubjectApi(testClient), io.github.touhougo.chogumi.core.network.api.NextApi(testClient), subjectDao, FakeEpisodeDao(), FakeSubjectSectionDao(), testNsfwFilter(resources))
+        val testCollRepo = testCollections(resources, CollectionApi(testClient), subjectDao, dao, store, FakeEpisodeWatchStateDao())
+        val testVm = withContext(main.dispatcher) {
+            createSubjectDetailsViewModel(18, testSubRepo, testCollRepo)
+        }
+
+        withTimeout(WAIT_BUDGET_MS) {
+            testVm.uiState.first { it.collection is Load.Ready }
+        }
+        assertNull(testVm.uiState.value.subject, "作品本体仍挂起未到达")
+        assertEquals(CollectionFabState.LOADING, testVm.uiState.value.fabState, "作品未到齐时面板数据未就绪，不得投影为 READY")
+        withContext(main.dispatcher) { testVm.openEditSheet() }
+        assertEquals(CollectionSheetPhase.CLOSED, testVm.uiState.value.collectionSheet.phase, "作品未到齐时严禁打开空壳面板")
+
+        subjectGate.complete(Unit)
+        withTimeout(WAIT_BUDGET_MS) {
+            testVm.uiState.first { it.collectionWork != null }
+        }
+        assertEquals(CollectionFabState.READY, testVm.uiState.value.fabState)
+        withContext(main.dispatcher) {
+            testVm.openEditSheet()
+            testVm.onSaveCollection(CollectionEdits(type = CollectionType.WISH))
+        }
+        assertEquals(CollectionSheetPhase.OPEN, testVm.uiState.value.collectionSheet.phase)
+        withTimeout(WAIT_BUDGET_MS) { patchStarted.await() }
+        assertTrue(patchStarted.isCompleted)
     }
 
     @Test
@@ -616,7 +701,7 @@ class SubjectDetailsCollectionTest {
         }
 
         withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection != Load.Pending }
+            testVm.uiState.first { it.collection != Load.Pending && it.subject != null }
         }
 
         // 404 场景下确无收藏：就绪且为 null（允许新建）
@@ -836,7 +921,7 @@ class SubjectDetailsCollectionTest {
 
         // 等待缓存拍落地
         val cachedState = withTimeout(WAIT_BUDGET_MS) {
-            testVm.uiState.first { it.collection.valueOrNull() != null }
+            testVm.uiState.first { it.collection.valueOrNull() != null && it.subject != null }
         }
 
         // 关键断言：缓存命中后从未经过 LOADING；且网络拍仍挂起，说明这是纯缓存拍的结果
@@ -857,7 +942,9 @@ class SubjectDetailsCollectionTest {
         // 首拍：无缓存 → Loading，投影为 LOADING
         assertEquals(CollectionFabState.LOADING, testVm.uiState.value.fabState, "无缓存首拍必须为 LOADING")
 
-        val terminal = withTimeout(WAIT_BUDGET_MS) { testVm.uiState.first { it.collection != Load.Pending } }
+        val terminal = withTimeout(WAIT_BUDGET_MS) {
+            testVm.uiState.first { it.collection != Load.Pending && it.subject != null }
+        }
         assertEquals(CollectionFabState.READY, terminal.fabState, "网络成功后必须落到 READY")
         assertTrue(terminal.collection is Load.Ready)
 
@@ -913,7 +1000,7 @@ class SubjectDetailsCollectionTest {
 
         // 释放网络后仍可正常打开
         gate.complete(Unit)
-        withTimeout(WAIT_BUDGET_MS) { testVm.uiState.first { it.collection is Load.Ready } }
+        withTimeout(WAIT_BUDGET_MS) { testVm.uiState.first { it.collection is Load.Ready && it.subject != null } }
         withContext(main.dispatcher) { testVm.openEditSheet() }
         assertEquals(CollectionSheetPhase.OPEN, testVm.uiState.value.collectionSheet.phase)
 
