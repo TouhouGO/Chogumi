@@ -1650,4 +1650,6 @@
     <string name="stats_regdate_within">Within %1$s</string>
     <string name="stats_layout_empty">No stats modules to show for this work</string>
     <plurals name="stats_collection_tip"><item quantity="one">%1$s: %2$d person (%3$s)</item><item quantity="other">%1$s: %2$d people (%3$s)</item></plurals>
+    <string name="composer_clear_confirm">Clear what you\'re writing? It can\'t be undone.</string>
+    <string name="episode_open_page">Open as page</string>
 </resources>

@@ -245,6 +245,7 @@ fun SubjectDetailsScreen(
     onOpenTopics: () -> Unit,
     onOpenReviews: () -> Unit,
     onOpenIndexes: () -> Unit,
+    onOpenEpisode: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SubjectDetailsViewModel = koinViewModel { parametersOf(subjectId) }
@@ -552,7 +553,16 @@ fun SubjectDetailsScreen(
     // 网格长按：单集面板（正文 + 评论区）。共用 ScrollableModalSheet：进子页不关面板，返回原样还在。
     uiState.episodes.orEmpty().firstOrNull { it.id == detailEpisodeId }?.let { episode ->
         ScrollableModalSheet(onDismiss = { detailEpisodeId = null }, contentKey = episode.id) {
-            EpisodeDetailSheet(episode = episode, loginGate = loginGate, onUserClick = onUserClick)
+            EpisodeDetailSheet(
+                episode = episode,
+                subject = subject,
+                loginGate = loginGate,
+                onOpenPage = {
+                    detailEpisodeId = null
+                    onOpenEpisode(episode.id)
+                },
+                onUserClick = onUserClick,
+            )
         }
     }
 

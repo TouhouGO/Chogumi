@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.businessDateOf
+import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.EpisodeBo
 import io.github.touhougo.chogumi.core.model.EpisodeCellKind
 import io.github.touhougo.chogumi.core.model.EpisodeStatus
@@ -31,6 +32,8 @@ import io.github.touhougo.chogumi.core.ui.composables.EpisodeTileRows
 import io.github.touhougo.chogumi.core.ui.composables.GridCell
 import io.github.touhougo.chogumi.core.ui.composables.LocalNow
 import io.github.touhougo.chogumi.core.ui.composables.NoJoin
+import io.github.touhougo.chogumi.core.ui.composables.PageLink
+import io.github.touhougo.chogumi.core.ui.composables.PageMoreMenu
 import io.github.touhougo.chogumi.core.ui.composables.SkeletonText
 import io.github.touhougo.chogumi.core.ui.composables.TileJoin
 import io.github.touhougo.chogumi.core.ui.composables.TileLabel
@@ -161,8 +164,8 @@ private fun DemoTile(number: Int, kind: EpisodeCellKind, join: TileJoin, pressed
 }
 
 /**
- * 单集面板里的内容：头部是单集面板头部的框架 [EpisodeHeadFrame]（字画成骨架、右边同一个回复按钮），下面是评论楼层（[DemoFloor]）。
- * 面板本身是 [TourSheet]。
+ * 单集面板里的内容：头部是单集面板头部的框架 [EpisodeHeadFrame]（字画成骨架、右边是同一个回复按钮与页面 ⋮ [PageMoreMenu]），
+ * 下面是评论楼层（[DemoFloor]）。面板本身是 [TourSheet]。
  */
 @Composable
 private fun DemoEpisodeSheet() {
@@ -171,6 +174,7 @@ private fun DemoEpisodeSheet() {
         title = { SkeletonText(it, widthFraction = 0.7f) },
         airdate = { SkeletonText(it, widthFraction = 0.45f) },
         onReply = {},
+        more = { PageMoreMenu(PageLink("", BgmWeb.episode(1))) },
     )
     repeat(DemoFloorCount) { DemoFloor() }
 }

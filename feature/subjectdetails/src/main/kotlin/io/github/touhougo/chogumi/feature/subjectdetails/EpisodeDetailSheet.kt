@@ -24,8 +24,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.CommentSurface
 import io.github.touhougo.chogumi.core.model.EpisodeBo
+import io.github.touhougo.chogumi.core.model.IndexCategory
+import io.github.touhougo.chogumi.core.model.IndexTarget
+import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.reader.CollapsibleSynopsis
 import io.github.touhougo.chogumi.core.reader.CommentReactionUsers
@@ -42,6 +46,9 @@ import io.github.touhougo.chogumi.core.ui.common.LoginGate
 import io.github.touhougo.chogumi.core.ui.composables.EpisodeHeadFrame
 import io.github.touhougo.chogumi.core.ui.composables.FabClearance
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
+import io.github.touhougo.chogumi.core.ui.composables.IndexCollect
+import io.github.touhougo.chogumi.core.ui.composables.PageLink
+import io.github.touhougo.chogumi.core.ui.composables.PageMoreMenu
 import io.github.touhougo.chogumi.core.ui.composables.episodeNumberLabel
 import io.github.touhougo.chogumi.core.ui.composables.rememberStickyHeaderEdge
 import io.github.touhougo.chogumi.core.ui.composables.stickyHeaderFade
@@ -52,12 +59,18 @@ import org.koin.core.parameter.parametersOf
 /**
  * 章节网格长按的单集面板（原型对照网页 `ep/{id}`）：集号 → 标题 / 原名 → 播出日 → 正文（简介，折叠 3 行）→ 评论区。
  * 不放「看到这一集」按钮——正片点格子、特别篇点格子都能标记，长按只用来看这一集。
- * 内容就是 [EpisodeThread]，与单集讨论页同一份；面板里没有 FAB，写评论的「回复」在头部右上角。
- * 放在调用方的 `ScrollableModalSheet` 里：点头像进用户主页不关面板，返回原样还在。
+ * 内容就是 [EpisodeThread]，与单集讨论页同一份；面板里没有 FAB，头部右上角是写评论的「回复」与分组菜单 [PageMoreMenu]
+ * （网页、分享、收录，以及展开为单集讨论页）。放在调用方的 `ScrollableModalSheet` 里：点头像进用户主页不关面板，返回原样还在。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ColumnScope.EpisodeDetailSheet(episode: EpisodeBo, loginGate: LoginGate, onUserClick: (String) -> Unit) {
+internal fun ColumnScope.EpisodeDetailSheet(
+    episode: EpisodeBo,
+    subject: SubjectBo?,
+    loginGate: LoginGate,
+    onOpenPage: () -> Unit,
+    onUserClick: (String) -> Unit,
+) {
     // 吸顶排序行用面板底色，否则吸顶时是一条 surface 色带（与面板外壳同一个默认色）
     EpisodeThread(
         episode = episode,
@@ -67,6 +80,14 @@ internal fun ColumnScope.EpisodeDetailSheet(episode: EpisodeBo, loginGate: Login
         onUserClick = onUserClick,
         focusPostId = null,
         replyInHead = true,
+        more = {
+            PageMoreMenu(
+                link = PageLink(episodeShareTitle(episode, subject), BgmWeb.episode(episode.id)),
+                collect = IndexCollect(IndexTarget(IndexCategory.EPISODE, episode.id), loginGate),
+            ) {
+                item(R.string.episode_open_page, R.drawable.open_in_full_24, onClick = onOpenPage)
+            }
+        },
         barColor = BottomSheetDefaults.ContainerColor,
         modifier = Modifier.fillMaxWidth().weight(1f),
     )
@@ -87,6 +108,7 @@ internal fun episodeCommentsViewModel(episodeId: Int): EpisodeCommentsViewModel 
  * @param listState 评论区所在的列表：讨论页的「回复」FAB 随它的滚动收起展开，所以由调用方持有。
  * @param focusPostId 进来就要落到的那层评论（[FloorFocusOnArrival]）；面板里没有。
  * @param replyInHead 头部右上角画「回复」（面板里没有 FAB 的位置）。
+ * @param more 头部右上角紧跟在「回复」后面的分组菜单（面板里给 [PageMoreMenu]；单集讨论页在顶栏，这里为 null）。
  * @param barColor 吸顶排序行的固定底色（底部面板里是面板色）；null（单集讨论页）时吸住后随顶栏填色（[rememberStickyHeaderEdge]）。
  */
 @Composable
@@ -99,6 +121,7 @@ internal fun EpisodeThread(
     focusPostId: Int?,
     replyInHead: Boolean,
     modifier: Modifier = Modifier,
+    more: (@Composable () -> Unit)? = null,
     barColor: Color? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,7 +147,11 @@ internal fun EpisodeThread(
             overscrollEffect = sortEdge.overscrollEffect,
         ) {
             item(key = "episode-head") {
-                EpisodeHead(episode, onReply = if (replyInHead) ({ reply.action(ReplyTarget.Topic) }) else null)
+                EpisodeHead(
+                    episode = episode,
+                    onReply = if (replyInHead) ({ reply.action(ReplyTarget.Topic) }) else null,
+                    more = more,
+                )
             }
             if (hasDesc) {
                 item(key = "episode-desc") {
@@ -166,10 +193,10 @@ internal fun EpisodeThread(
 
 /**
  * 头部：集号（正片「第 N 集」/ 特别篇类型）→ 标题 → 原名（与标题不同时）→ 播出日；给了 [onReply] 时右上角是「回复」
- * （写新的一条评论）。
+ * （写新的一条评论），给了 [more] 时紧挨着它的分组菜单。
  */
 @Composable
-private fun EpisodeHead(episode: EpisodeBo, onReply: (() -> Unit)?) {
+private fun EpisodeHead(episode: EpisodeBo, onReply: (() -> Unit)?, more: (@Composable () -> Unit)? = null) {
     val title = displayNameOf(episode)
     // 播出日缺失 / 不合法 → 「播出日未知」，不说「尚未播出」：网格对未知播出日是按已播出显示的
     val airdate = if (episode.airdate.isBlank()) {
@@ -183,5 +210,6 @@ private fun EpisodeHead(episode: EpisodeBo, onReply: (() -> Unit)?) {
         name = episode.name.takeIf { it.isNotBlank() && it != title }?.let { name -> { Text(name, style = it) } },
         airdate = { Text(airdate, style = it) },
         onReply = onReply,
+        more = more,
     )
 }

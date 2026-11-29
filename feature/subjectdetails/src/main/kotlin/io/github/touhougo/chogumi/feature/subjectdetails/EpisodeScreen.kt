@@ -15,9 +15,10 @@ import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.BgmWeb
-import io.github.touhougo.chogumi.core.model.EpisodeThreadBo
+import io.github.touhougo.chogumi.core.model.EpisodeBo
 import io.github.touhougo.chogumi.core.model.IndexCategory
 import io.github.touhougo.chogumi.core.model.IndexTarget
+import io.github.touhougo.chogumi.core.model.NamedEntity
 import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.reader.ReplyFab
 import io.github.touhougo.chogumi.core.reader.ReplyTarget
@@ -70,7 +71,7 @@ fun EpisodeScreen(
         onBack = onBack,
         actions = {
             PageMoreMenu(
-                PageLink(head?.let(::episodeShareTitle).orEmpty(), BgmWeb.episode(episodeId)),
+                PageLink(head?.let { episodeShareTitle(it.episode, it.subject) }.orEmpty(), BgmWeb.episode(episodeId)),
                 IndexCollect(IndexTarget(IndexCategory.EPISODE, episodeId), loginGate),
             )
         },
@@ -103,7 +104,7 @@ fun EpisodeScreen(
 }
 
 /** 分享这一集时链接上面那一行：作品名（不知道时不写）+ 集号与集名（[episodeLabel]）。 */
-private fun episodeShareTitle(head: EpisodeThreadBo): String {
-    val episode = episodeLabel(head.episode.sort, displayNameOf(head.episode))
-    return head.subject?.let { "${displayNameOf(it)} $episode" } ?: episode
+internal fun episodeShareTitle(episode: EpisodeBo, subject: NamedEntity?): String {
+    val label = episodeLabel(episode.sort, displayNameOf(episode))
+    return subject?.let { "${displayNameOf(it)} $label" } ?: label
 }

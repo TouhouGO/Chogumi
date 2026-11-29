@@ -113,6 +113,7 @@ ICONS: dict[str, tuple[str, bool]] = {
     "music_note_filled": ("music_note", True),
     "notifications": ("notifications", False),
     "notifications_filled": ("notifications", True),
+    "open_in_full": ("open_in_full", False),
     "open_in_new": ("open_in_new", False),
     "palette": ("palette", False),
     "pause_circle": ("pause_circle", False),

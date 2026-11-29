@@ -1653,4 +1653,6 @@
     <string name="stats_regdate_within">%1$s以内</string>
     <string name="stats_layout_empty">这部作品没有能显示的统计模块</string>
     <plurals name="stats_collection_tip"><item quantity="other">%1$s：%2$d 人（%3$s）</item></plurals>
+    <string name="composer_clear_confirm">清空正在编辑的内容？清空后找不回来了</string>
+    <string name="episode_open_page">展开为页面</string>
 </resources>
