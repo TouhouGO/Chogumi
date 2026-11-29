@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.core.ui.composables
 
 import io.github.touhougo.chogumi.core.foundation.displayZone
 import io.github.touhougo.chogumi.core.model.AppFeatures
+import io.github.touhougo.chogumi.core.model.ProgressSort
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -36,6 +37,32 @@ fun subjectCardRatingSubtitle(score: Double, features: AppFeatures): String? =
 
 /** 星号加分数（「★ 8.2」）：封面角标与目录条目共用，各语言写法相同，所以不进字符串资源。 */
 fun starScoreText(score: Double): String = "★ ${formatScore(score)}"
+
+/** 个人打分的星号文案（「★ 9」）：Bangumi 个人评分为 1–10 整数，不补小数位。 */
+fun personalStarScoreText(rate: Int): String = "★ $rate"
+
+/**
+ * 个人评分封面角标的文案：`★ 9`。只在 [showPersonalCoverScores] 开着且已打分（`> 0`）时显示；
+ * 与公共评分、专注模式独立。
+ */
+fun personalCoverScoreSubtitle(rate: Int, showPersonalCoverScores: Boolean): String? =
+    if (showPersonalCoverScores && rate > 0) personalStarScoreText(rate) else null
+
+/**
+ * 进度页列表项封面角标的文案：按个人评分排时画个人评分（受 [showPersonalCoverScores] 控制），
+ * 按公共评分排时画公共评分（受 [features] 的公共评分与封面评分开关控制），其余排序档位不画封面分。
+ */
+fun progressCoverScoreSubtitle(
+    sort: ProgressSort,
+    myRate: Int,
+    publicScore: Double,
+    features: AppFeatures,
+    showPersonalCoverScores: Boolean,
+): String? = when (sort) {
+    ProgressSort.MY_RATING -> personalCoverScoreSubtitle(myRate, showPersonalCoverScores)
+    ProgressSort.PUBLIC_RATING -> subjectCardRatingSubtitle(publicScore, features)
+    else -> null
+}
 
 /**
  * 货架里的位次大字（压在排行榜封面上的那个数字）的可见性 —— 同 [subjectRatingText]。

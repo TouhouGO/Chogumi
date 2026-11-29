@@ -43,6 +43,8 @@ data class PreferenceSettingsUiState(
     val showPublicRatings: Boolean = true,
     /** 封面上画不画分数角标：本地偏好，只在 [showPublicRatings] 开着时起作用。 */
     val showCoverScores: Boolean = true,
+    /** 个人主页收藏与进度页按个人评分排序时封面画不画我的评分角标：本地偏好，与公共评分、体验模式独立。 */
+    val showPersonalCoverScores: Boolean = true,
     /** 首页「待看」显示条数：本地偏好，取值为 [ToWatchLimit.OPTIONS] 中的一档。 */
     val toWatchLimit: Int = ToWatchLimit.DEFAULT,
     /** 进度页启动时打开的分类（null = 全部）：本地偏好，下次建进度页时生效。 */
@@ -73,6 +75,9 @@ interface PreferenceSettingsActions {
 
     /** 封面显示评分开关切换：关闭时海报封面不画分数角标。 */
     fun onShowCoverScoresChange(value: Boolean)
+
+    /** 个人评分封面角标开关切换：关闭时个人主页收藏与进度页按个人评分排序不画封面角标。 */
+    fun onShowPersonalCoverScoresChange(value: Boolean)
 
     /** 首页「待看」显示条数变更（取值见 `ToWatchLimit.OPTIONS`）。 */
     fun onToWatchLimitChange(value: Int)
@@ -175,6 +180,11 @@ class PreferenceSettingsViewModel(
         viewModelScope.launchWrite(failures) { preferencesRepository.setShowCoverScores(value) }
     }
 
+    /** 切换个人评分封面角标显示：只写偏好，界面状态只从 `preferencesRepository.showPersonalCoverScores` 的 collect 来（单一真源）。 */
+    override fun onShowPersonalCoverScoresChange(value: Boolean) {
+        viewModelScope.launchWrite(failures) { preferencesRepository.setShowPersonalCoverScores(value) }
+    }
+
     /**
      * 首页「待看」条数：**只写偏好**，界面状态只从 `preferencesRepository.toWatchLimit` 的 collect 来（单一真源）。
      * 合法性由仓库的 `setToWatchLimit` 断言（选项真源是 `ToWatchLimit`），此处不重复校验。
@@ -216,6 +226,7 @@ class PreferenceSettingsViewModel(
                 mirror(preferencesRepository.commentSortPreference) { copy(commentSortPreference = it) },
                 mirror(preferencesRepository.showPublicRatings) { copy(showPublicRatings = it) },
                 mirror(preferencesRepository.showCoverScores) { copy(showCoverScores = it) },
+                mirror(preferencesRepository.showPersonalCoverScores) { copy(showPersonalCoverScores = it) },
                 mirror(preferencesRepository.toWatchLimit) { copy(toWatchLimit = it) },
                 mirror(preferencesRepository.progressDefaultType) { copy(progressDefaultType = it) },
                 mirror(preferencesRepository.readingTextSize) { copy(readingTextSize = it) },

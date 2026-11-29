@@ -179,7 +179,8 @@
     <string name="settings_theme">主题</string>
     <string name="settings_appearance">外观</string>
     <string name="settings_home_progress">首页与进度</string>
-    <string name="settings_ratings">评分</string>
+    <string name="settings_public_ratings_group">公共评分</string>
+    <string name="settings_my_ratings_group">我的评分</string>
     <string name="settings_community">社区</string>
     <string name="settings_ratings_community">评分与社区</string>
     <string name="settings_content_filter">内容过滤</string>
@@ -263,6 +264,7 @@
     <string name="settings_friend_marks">显示好友标识</string>
     <string name="settings_public_ratings">显示公共评分</string>
     <string name="settings_cover_scores">封面显示评分</string>
+    <string name="settings_personal_cover_scores_details">个人主页收藏、进度页按评分排序时</string>
     <string name="settings_to_watch_limit">首页待看数量</string>
     <string name="settings_progress_default_type">进度页默认分类</string>
     <string name="settings_display_scale">界面大小</string>

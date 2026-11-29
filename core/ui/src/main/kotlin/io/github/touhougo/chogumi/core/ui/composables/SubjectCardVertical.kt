@@ -51,16 +51,35 @@ fun SubjectCardVertical(
  */
 @Composable
 fun BoxScope.CoverScoreBadge(score: Double, mark: PosterMark?) {
-    val text = subjectCardRatingSubtitle(score, LocalAppFeatures.current) ?: return
-    AnimatedVisibility(
-        visible = mark?.pending == null,
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .padding(CoverBadgeInset),
-        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-    ) {
-        CoverBadge(text, Modifier.testTag("subject_score_badge"))
+    CoverScoreTextBadge(subjectCardRatingSubtitle(score, LocalAppFeatures.current), mark)
+}
+
+/**
+ * 封面右下角的分数文字角标（探索/搜索公共评分、个人主页收藏与进度页列表共用）：[text] 为 null 时不画；
+ * 有长按标记 [mark] 时在底部待提交胶囊出现期间淡出让位，无长按标记时直接贴右下角内缩 [CoverBadgeInset]。
+ */
+@Composable
+fun BoxScope.CoverScoreTextBadge(text: String?, mark: PosterMark? = null) {
+    if (text == null) return
+    if (mark != null) {
+        AnimatedVisibility(
+            visible = mark.pending == null,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(CoverBadgeInset),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) {
+            CoverBadge(text, Modifier.testTag("subject_score_badge"))
+        }
+    } else {
+        CoverBadge(
+            text,
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(CoverBadgeInset)
+                .testTag("subject_score_badge"),
+        )
     }
 }
 

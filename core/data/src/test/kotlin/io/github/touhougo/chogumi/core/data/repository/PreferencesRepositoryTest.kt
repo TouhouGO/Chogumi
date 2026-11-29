@@ -91,6 +91,22 @@ class PreferencesRepositoryTest {
     }
 
     @Test
+    fun `个人评分封面角标默认开启且写入后独立于公共评分与专注模式读取`() = runTest {
+        val repo = newRepo()
+        assertEquals(true, repo.showPersonalCoverScores.first())
+        repo.setShowPersonalCoverScores(false)
+        assertEquals(false, repo.showPersonalCoverScores.first())
+        assertEquals(
+            io.github.touhougo.chogumi.core.model.AppFeatures(community = true, publicRatings = true, coverScores = true, friendMarks = true),
+            repo.appFeatures.first(),
+        )
+        repo.setShowPersonalCoverScores(true)
+        repo.setShowPublicRatings(false)
+        repo.setExperienceMode(io.github.touhougo.chogumi.core.model.ExperienceMode.FOCUS)
+        assertEquals(true, repo.showPersonalCoverScores.first())
+    }
+
+    @Test
     fun `首页待看条数默认 8 且写入后读取`() = runTest {
         val repo = newRepo()
         assertEquals(ToWatchLimit.DEFAULT, repo.toWatchLimit.first())

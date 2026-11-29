@@ -114,16 +114,16 @@ internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: Prefe
 )
 
 /**
- * 评分与社区：评分、社区两组。互相置灰的项（封面评分跟着公共评分，好友标识与评论排序跟着专注模式）在同一组；
- * 子项能不能点读 [appFeatures] 里它所属的那一项，不在这里再判一次模式。
+ * 评分与社区：公共评分、我的评分、社区三组。互相置灰的项（公共封面评分跟着公共评分，好友标识与评论排序跟着专注模式）在同一组；
+ * 子项能不能点读 [appFeatures] 里它所属的那一项，不在这里再判一次模式。「我的评分」下的封面评分与公共评分、专注模式独立，始终可点。
  */
 @Composable
 internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> {
     val features = appFeatures(state.experienceMode, state.showPublicRatings, state.showCoverScores, state.showFriendMarks)
     return listOf(
         SettingsGroup(
-            key = "ratings",
-            title = stringResource(R.string.settings_ratings),
+            key = "public_ratings",
+            title = stringResource(R.string.settings_public_ratings_group),
             rows = listOf<SettingsRow>(
                 { index, count ->
                     PublicRatingsRow(index, count, state.showPublicRatings, actions::onShowPublicRatingsChange)
@@ -131,6 +131,17 @@ internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: P
                 { index, count ->
                     CoverScoresRow(
                         index, count, state.showCoverScores, features.publicRatings, actions::onShowCoverScoresChange,
+                    )
+                },
+            ),
+        ),
+        SettingsGroup(
+            key = "my_ratings",
+            title = stringResource(R.string.settings_my_ratings_group),
+            rows = listOf<SettingsRow>(
+                { index, count ->
+                    PersonalCoverScoresRow(
+                        index, count, state.showPersonalCoverScores, actions::onShowPersonalCoverScoresChange,
                     )
                 },
             ),
@@ -181,8 +192,8 @@ private fun ThemeModeRow(index: Int, count: Int, mode: ThemeMode, onSelect: (The
 }
 
 /**
- * 体验模式开关（完整 / 专注）。设置行的标题下面一般不放说明，这一行是唯一的例外：「专注模式」四个字说不出
- * 打开后少了什么，标题下一行写明隐藏的东西（与 core:model `AppFeatures.community` 一致），两种状态都显示。
+ * 体验模式开关（完整 / 专注）。「专注模式」四个字说不出打开后少了什么，标题下一行写明隐藏的东西
+ * （与 core:model `AppFeatures.community` 一致），两种状态都显示。
  */
 @Composable
 private fun ExperienceModeRow(index: Int, count: Int, mode: ExperienceMode, onCheckedChange: (ExperienceMode) -> Unit) {
@@ -283,9 +294,35 @@ private fun CoverScoresRow(
         title = stringResource(R.string.settings_cover_scores),
         checked = showCoverScores,
         onCheckedChange = onCheckedChange,
+        switchTag = PublicCoverScoresSwitchTag,
         enabled = enabled,
     )
 }
+
+/**
+ * 个人评分封面角标开关：标题与公共评分组复用「封面显示评分」，副行写明作用范围（个人主页收藏、进度页按评分排序时）；
+ * 与公共评分和专注模式独立，始终可点。
+ */
+@Composable
+private fun PersonalCoverScoresRow(
+    index: Int,
+    count: Int,
+    showPersonalCoverScores: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    SwitchRow(
+        index = index,
+        count = count,
+        title = stringResource(R.string.settings_cover_scores),
+        checked = showPersonalCoverScores,
+        onCheckedChange = onCheckedChange,
+        switchTag = PersonalCoverScoresSwitchTag,
+        details = { Text(stringResource(R.string.settings_personal_cover_scores_details)) },
+    )
+}
+
+internal const val PublicCoverScoresSwitchTag = "settings_public_cover_scores_switch"
+internal const val PersonalCoverScoresSwitchTag = "settings_personal_cover_scores_switch"
 
 /** 首页「待看」条数（4 档互斥单选，connected button group；放不下时末尾几项收进 overflow 菜单，见 M3 buttons.md）。 */
 @Composable

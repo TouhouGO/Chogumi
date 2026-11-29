@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -144,6 +146,55 @@ class RatingsCommunitySettingsTest {
                 compose.onNode(hasText(option) and hasClickAction()).assertIsNotEnabled()
             }
             assertEquals(CommentSortPreference.LATEST, observedSort.get())
+        } finally {
+            koin.close()
+        }
+    }
+
+    @Test
+    fun `评分与社区页拆分为公共评分_我的评分_社区三组且两个封面评分开关互不干扰`() {
+        val preferences = newPreferences()
+        val observedPublicRatings = AtomicReference(true)
+        val observedPublicCover = AtomicReference(true)
+        val observedPersonalCover = AtomicReference(true)
+        val observedMode = AtomicReference(ExperienceMode.FULL)
+        resources.scope.launch { preferences.showPublicRatings.collect { observedPublicRatings.set(it) } }
+        resources.scope.launch { preferences.showCoverScores.collect { observedPublicCover.set(it) } }
+        resources.scope.launch { preferences.showPersonalCoverScores.collect { observedPersonalCover.set(it) } }
+        resources.scope.launch { preferences.experienceMode.collect { observedMode.set(it) } }
+
+        val koin = mountScreen(preferences)
+        try {
+            compose.onNodeWithText("公共评分").assertExists()
+            compose.onNodeWithText("我的评分").assertExists()
+            compose.onNodeWithText("评分").assertDoesNotExist()
+            compose.onNodeWithText("个人主页收藏、进度页按评分排序时").assertExists()
+
+            compose.onNodeWithTag(PublicCoverScoresSwitchTag).assertExists().assertIsEnabled().assertIsOn()
+            compose.onNodeWithTag(PersonalCoverScoresSwitchTag).assertExists().assertIsEnabled().assertIsOn()
+
+            // 关闭公共评分：公共封面评分置灰，我的评分下的封面显示评分保持可点且已开
+            compose.onNode(hasText("显示公共评分") and isToggleable()).performClick()
+            awaitUi { !observedPublicRatings.get() }
+            compose.waitForIdle()
+            compose.onNodeWithTag(PublicCoverScoresSwitchTag).assertIsNotEnabled()
+            compose.onNodeWithTag(PersonalCoverScoresSwitchTag).assertIsEnabled().assertIsOn()
+
+            // 开启专注模式：我的评分下的封面显示评分仍保持可点
+            compose.onNodeWithTag(SettingsListTag).performScrollToNode(hasText("专注模式"))
+            compose.onNode(hasText("专注模式") and isToggleable()).performClick()
+            awaitUi { observedMode.get() == ExperienceMode.FOCUS }
+            compose.waitForIdle()
+            compose.onNodeWithTag(SettingsListTag).performScrollToNode(hasText("我的评分"))
+            compose.onNodeWithTag(PersonalCoverScoresSwitchTag).assertIsEnabled().assertIsOn()
+
+            // 单独关闭我的评分下的封面显示评分：只写 showPersonalCoverScores，不动公共 showCoverScores
+            compose.onNodeWithTag(PersonalCoverScoresSwitchTag).performClick()
+            awaitUi { !observedPersonalCover.get() }
+            compose.waitForIdle()
+            compose.onNodeWithTag(PersonalCoverScoresSwitchTag).assertIsOff()
+            assertEquals(true, observedPublicCover.get())
+            assertEquals(false, observedPersonalCover.get())
         } finally {
             koin.close()
         }

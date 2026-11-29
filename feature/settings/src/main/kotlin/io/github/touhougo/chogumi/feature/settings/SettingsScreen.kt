@@ -287,7 +287,7 @@ const val SettingsListTag = "settings_list"
  * - 二值设置用 Switch，开关即时生效、无需保存，在行尾；标签文字在开关**外侧**；
  * - Disabled 是合法状态；
  * - 整行是一个可切换节点（读屏念「标题，开关，已开」，点标题也能切），Switch 自己只负责画。
- * [details] 画在标题下面：状态原因（如 NSFW 不可用），或功能说明（只有专注模式与直连两行，理由在 `ExperienceModeRow` 与「网络」页）。[switchTag] 供仪器测试精确定位（页面上有多个开关）。
+ * [details] 画在标题下面：状态原因（如 NSFW 不可用），或少数仅靠标题说不清作用范围的功能说明（专注模式、我的评分封面角标、直连等）。[switchTag] 供仪器测试精确定位（页面上有多个开关）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

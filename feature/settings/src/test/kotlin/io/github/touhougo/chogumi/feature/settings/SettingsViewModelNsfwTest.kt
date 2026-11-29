@@ -585,6 +585,7 @@ class SettingsViewModelNsfwTest {
         h.preferencesRepository.setExperienceMode(ExperienceMode.FOCUS)
         h.preferencesRepository.setShowPublicRatings(false)
         h.preferencesRepository.setShowCoverScores(false)
+        h.preferencesRepository.setShowPersonalCoverScores(false)
         h.preferencesRepository.setShowFriendMarks(false)
         h.preferencesRepository.setToWatchLimit(12)
         h.preferencesRepository.setProgressDefaultType(SubjectType.BOOK)
@@ -600,6 +601,7 @@ class SettingsViewModelNsfwTest {
             experienceMode = ExperienceMode.FOCUS,
             showPublicRatings = false,
             showCoverScores = false,
+            showPersonalCoverScores = false,
             showFriendMarks = false,
             toWatchLimit = 12,
             progressDefaultType = SubjectType.BOOK,
@@ -719,6 +721,20 @@ class SettingsViewModelNsfwTest {
         h.prefs.onShowCoverScoresChange(false)
 
         h.awaitStoredThenShown(false, h.preferencesRepository.showCoverScores) { it.showCoverScores }
+    }
+
+    @Test
+    fun `个人封面评分切换后偏好与界面都到达最终态`() = runBlocking {
+        val h = harness { privacy(allowNsfw = true) }
+
+        h.awaitCollectorsRead()
+
+        h.prefs.onShowPersonalCoverScoresChange(false)
+
+        h.awaitStoredThenShown(false, h.preferencesRepository.showPersonalCoverScores) { it.showPersonalCoverScores }
+
+        h.prefs.onShowPersonalCoverScoresChange(true)
+        h.awaitStoredThenShown(true, h.preferencesRepository.showPersonalCoverScores) { it.showPersonalCoverScores }
     }
 
     @Test

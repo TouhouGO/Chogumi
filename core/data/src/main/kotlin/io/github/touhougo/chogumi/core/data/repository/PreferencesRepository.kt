@@ -101,6 +101,15 @@ class PreferencesRepository(
         prefs.edit { it[PreferenceKeys.SHOW_COVER_SCORES] = value }
     }
 
+    /** 个人评分封面角标开关（个人主页收藏、进度页按个人评分排序时），缺省为 true；与公共评分、体验模式独立。 */
+    val showPersonalCoverScores: Flow<Boolean> = select { prefs ->
+        prefs[PreferenceKeys.SHOW_PERSONAL_COVER_SCORES] ?: true
+    }
+
+    suspend fun setShowPersonalCoverScores(value: Boolean) {
+        prefs.edit { it[PreferenceKeys.SHOW_PERSONAL_COVER_SCORES] = value }
+    }
+
     /** 好友标识开关，缺省为 true。只存开关本身；专注模式下它不起作用，由 [appFeatures] 派生。 */
     val showFriendMarks: Flow<Boolean> = select { prefs ->
         prefs[PreferenceKeys.SHOW_FRIEND_MARKS] ?: true

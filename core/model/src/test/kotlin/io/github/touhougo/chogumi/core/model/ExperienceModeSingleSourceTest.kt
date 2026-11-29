@@ -49,6 +49,19 @@ class ExperienceModeSingleSourceTest {
     }
 
     @Test
+    fun `页面与业务代码不得直接读取showPersonalCoverScores偏好`() {
+        val offenders = productionFiles()
+            .filter { file -> file.readText().contains(SHOW_PERSONAL_COVER_SCORES_LITERAL) }
+            .map(RepoFiles::relativePath)
+            .filterNot { it in ALLOWED_SHOW_PERSONAL_COVER_SCORES }
+
+        assertTrue(
+            "个人评分封面角标只允许经 LocalPersonalCoverScores 与 Format.kt 纯函数读取，以下文件直接引用了 $SHOW_PERSONAL_COVER_SCORES_LITERAL：$offenders",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
     fun `白名单文件确实存在且确实引用了受保护的标识`() {
         ALLOWED_MODE.forEach { relative ->
             val file = RepoFiles.file(relative)
@@ -61,6 +74,14 @@ class ExperienceModeSingleSourceTest {
             assertTrue("showPublicRatings 白名单文件不存在：$relative", file.exists())
             assertTrue("showPublicRatings 白名单文件已不再引用 $SHOW_RATINGS_LITERAL：$relative", file.readText().contains(SHOW_RATINGS_LITERAL))
         }
+        ALLOWED_SHOW_PERSONAL_COVER_SCORES.forEach { relative ->
+            val file = RepoFiles.file(relative)
+            assertTrue("showPersonalCoverScores 白名单文件不存在：$relative", file.exists())
+            assertTrue(
+                "showPersonalCoverScores 白名单文件已不再引用 $SHOW_PERSONAL_COVER_SCORES_LITERAL：$relative",
+                file.readText().contains(SHOW_PERSONAL_COVER_SCORES_LITERAL),
+            )
+        }
     }
 
     // 只扫生产代码：测试可以（也应该）显式构造两种模式来验证隐藏行为
@@ -69,6 +90,7 @@ class ExperienceModeSingleSourceTest {
     private companion object {
         const val FOCUS_LITERAL = "ExperienceMode.FOCUS"
         const val SHOW_RATINGS_LITERAL = "showPublicRatings"
+        const val SHOW_PERSONAL_COVER_SCORES_LITERAL = "showPersonalCoverScores"
 
         val ALLOWED_MODE = setOf(
             "core/model/src/main/kotlin/io/github/touhougo/chogumi/core/model/ExperienceMode.kt",
@@ -79,6 +101,15 @@ class ExperienceModeSingleSourceTest {
             "core/data/src/main/kotlin/io/github/touhougo/chogumi/core/data/repository/PreferenceKeys.kt",
             "core/data/src/main/kotlin/io/github/touhougo/chogumi/core/data/repository/PreferencesRepository.kt",
             "core/model/src/main/kotlin/io/github/touhougo/chogumi/core/model/ExperienceMode.kt",
+            "feature/settings/src/main/kotlin/io/github/touhougo/chogumi/feature/settings/PreferenceSettings.kt",
+            "feature/settings/src/main/kotlin/io/github/touhougo/chogumi/feature/settings/PreferenceSettingsViewModel.kt",
+        )
+
+        val ALLOWED_SHOW_PERSONAL_COVER_SCORES = setOf(
+            "core/data/src/main/kotlin/io/github/touhougo/chogumi/core/data/repository/PreferenceKeys.kt",
+            "core/data/src/main/kotlin/io/github/touhougo/chogumi/core/data/repository/PreferencesRepository.kt",
+            "core/ui/src/main/kotlin/io/github/touhougo/chogumi/core/ui/composables/Format.kt",
+            "app/src/main/kotlin/io/github/touhougo/chogumi/shell/ShellViewModel.kt",
             "feature/settings/src/main/kotlin/io/github/touhougo/chogumi/feature/settings/PreferenceSettings.kt",
             "feature/settings/src/main/kotlin/io/github/touhougo/chogumi/feature/settings/PreferenceSettingsViewModel.kt",
         )

@@ -43,6 +43,8 @@ data class ShellState(
      * 这里是**唯一提供点**的取值来源（AppShell 把它放进 LocalAppFeatures）。
      */
     val features: AppFeatures = AppFeatures(community = true, publicRatings = true, coverScores = true, friendMarks = true),
+    /** 个人主页收藏与进度页按个人评分排序时封面是否画我的评分角标：AppShell 放进 LocalPersonalCoverScores（唯一提供点）。 */
+    val personalCoverScores: Boolean = true,
     /** 阅读字号档位：AppShell 放进 LocalReadingTextSize（唯一提供点）。 */
     val readingTextSize: ReadingTextSize = ReadingTextSize.DEFAULT,
     /** 封面画质档位：AppShell 放进 LocalCoverQuality（唯一提供点）。 */
@@ -142,15 +144,16 @@ class ShellViewModel(
         ) { themeMode, themePreferences, readingTextSize, coverQuality, (refreshRate, simpleBack) ->
             Appearance(themeMode, themePreferences, readingTextSize, coverQuality, refreshRate, simpleBack)
         },
-        preferencesRepository.appFeatures,
+        combine(preferencesRepository.appFeatures, preferencesRepository.showPersonalCoverScores, ::Pair),
         notificationRepository.unreadTotal,
         combine(preferencesRepository.gestureTourShown, gestureTourFinished) { shown, finished -> !shown && !finished },
-    ) { session, appearance, features, unreadCount, gestureTour ->
+    ) { session, appearance, (features, personalCoverScores), unreadCount, gestureTour ->
         ShellState(
             session = session,
             themeMode = appearance.themeMode,
             themePreferences = appearance.themePreferences,
             features = features,
+            personalCoverScores = personalCoverScores,
             readingTextSize = appearance.readingTextSize,
             coverQuality = appearance.coverQuality,
             refreshRate = appearance.refreshRate,

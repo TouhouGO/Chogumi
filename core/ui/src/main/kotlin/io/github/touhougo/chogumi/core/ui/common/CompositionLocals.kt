@@ -35,6 +35,13 @@ val LocalInAppLinkHandler = staticCompositionLocalOf<((Route) -> Unit)?> { null 
 val LocalAppFeatures = staticCompositionLocalOf { AppFeatures(community = true, publicRatings = true, coverScores = true, friendMarks = true) }
 
 /**
+ * 个人评分封面角标开关（个人主页收藏、进度页按个人评分排序时）。**唯一提供点**同 [LocalAppFeatures]
+ * （app 壳 `AppShell`，值由 `ShellViewModel` 从偏好 DataStore 读取）；
+ * 与公共评分、体验模式正交，渲染层经 `personalCoverScoreSubtitle` / `progressCoverScoreSubtitle` 读取。
+ */
+val LocalPersonalCoverScores = staticCompositionLocalOf { true }
+
+/**
  * 当前账号关注的人（[Friends]）。**唯一提供点**：app 壳的 `AppShell`，值由 `ShellViewModel` 从 `FriendsRepository` 取，
  * 加好友、取消好友后当场变。只有 core:ui 的 `FriendMark`（名字旁的「好友」小牌）与 core:reader 的 `UserCardSheet`（卡片里的关注状态按钮）、
  * 楼层长按菜单（`CommentThreadItem`，加为好友 / 解除好友二选一）读它，页面不另存副本。名单会变，所以用 [compositionLocalOf]：
