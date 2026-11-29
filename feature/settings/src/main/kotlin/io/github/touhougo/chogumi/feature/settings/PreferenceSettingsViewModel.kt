@@ -41,7 +41,7 @@ data class PreferenceSettingsUiState(
     val commentSortPreference: CommentSortPreference = CommentSortPreference.DEFAULT,
     /** 是否显示公共评分：本地偏好，与体验模式正交。 */
     val showPublicRatings: Boolean = true,
-    /** 封面上画不画分数角标：本地偏好，只在 [showPublicRatings] 开着时起作用。 */
+    /** 公共评分的封面角标画不画（探索/搜索海报卡、拼盘及进度页按公共评分排序时）：本地偏好，只在 [showPublicRatings] 开着时起作用。 */
     val showCoverScores: Boolean = true,
     /** 个人主页收藏与进度页按个人评分排序时封面画不画我的评分角标：本地偏好，与公共评分、体验模式独立。 */
     val showPersonalCoverScores: Boolean = true,
@@ -73,7 +73,7 @@ interface PreferenceSettingsActions {
     /** 显示公共评分开关切换：关闭时隐藏他人的评分与排名数字。 */
     fun onShowPublicRatingsChange(value: Boolean)
 
-    /** 封面显示评分开关切换：关闭时海报封面不画分数角标。 */
+    /** 公共评分的封面角标开关切换：关闭时探索/搜索海报卡、拼盘及进度页按公共评分排序不画封面角标。 */
     fun onShowCoverScoresChange(value: Boolean)
 
     /** 个人评分封面角标开关切换：关闭时个人主页收藏与进度页按个人评分排序不画封面角标。 */

@@ -31,10 +31,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
@@ -287,7 +290,9 @@ const val SettingsListTag = "settings_list"
  * - 二值设置用 Switch，开关即时生效、无需保存，在行尾；标签文字在开关**外侧**；
  * - Disabled 是合法状态；
  * - 整行是一个可切换节点（读屏念「标题，开关，已开」，点标题也能切），Switch 自己只负责画。
- * [details] 画在标题下面：状态原因（如 NSFW 不可用），或少数仅靠标题说不清作用范围的功能说明（专注模式、我的评分封面角标、直连等）。[switchTag] 供仪器测试精确定位（页面上有多个开关）。
+ * [details] 画在标题下面：状态原因（如 NSFW 不可用），或少数仅靠标题说不清作用范围的功能说明（专注模式、我的评分封面角标、直连等）。
+ * [accessibilityTitle] 用于同屏出现同名标题时补充所属分组（只替换标题自身的文本语义，不设 `contentDescription`，以免盖掉 [details] 的合并读屏文本）。
+ * [switchTag] 供仪器测试精确定位（页面上有多个开关）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -298,6 +303,7 @@ internal fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     switchTag: String? = null,
+    accessibilityTitle: String? = null,
     enabled: Boolean = true,
     details: @Composable (() -> Unit)? = null,
 ) {
@@ -315,7 +321,18 @@ internal fun SwitchRow(
             .then(if (switchTag != null) Modifier.testTag(switchTag) else Modifier),
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         details = details,
-    ) { Text(title) }
+    ) {
+        Text(
+            text = title,
+            modifier = if (accessibilityTitle != null) {
+                Modifier.clearAndSetSemantics {
+                    this[SemanticsProperties.Text] = listOf(AnnotatedString(accessibilityTitle))
+                }
+            } else {
+                Modifier
+            },
+        )
+    }
 }
 
 /**

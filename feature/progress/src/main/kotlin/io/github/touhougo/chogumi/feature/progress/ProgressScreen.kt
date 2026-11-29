@@ -330,7 +330,7 @@ private fun ProgressPageContent(
         ProgressPageShape.LIST -> {
             val features = LocalAppFeatures.current
             val personalCoverScores = LocalPersonalCoverScores.current
-            val sort = state.pageOrder(page).sort
+            val sort = state.pageOrders[page].sort
             val gridState = rememberOrderedGridState(state.pageEpochs[page].toLong())
             ScrollToTopOnTabReselect(gridState)
             LazyVerticalGrid(

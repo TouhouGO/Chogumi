@@ -277,8 +277,8 @@ private fun PublicRatingsRow(index: Int, count: Int, showPublicRatings: Boolean,
 }
 
 /**
- * 封面显示评分开关：只管海报封面右下角的分数角标。它是公共评分的一处，所以和公共评分放在同一组；
- * 公共评分关掉时封面本来就不画分数，这一行置灰（开关值保留，公共评分再打开时照旧生效）。
+ * 封面显示评分开关：只管公共评分的封面角标（探索/搜索海报卡、拼盘及进度页按公共评分排序时）。它是公共评分的一处，所以和公共评分放在同一组；
+ * 公共评分关掉时本来就不画公共封面分，这一行置灰（开关值保留，公共评分再打开时照旧生效）。
  */
 @Composable
 private fun CoverScoresRow(
@@ -288,13 +288,19 @@ private fun CoverScoresRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val title = stringResource(R.string.settings_cover_scores)
     SwitchRow(
         index = index,
         count = count,
-        title = stringResource(R.string.settings_cover_scores),
+        title = title,
         checked = showCoverScores,
         onCheckedChange = onCheckedChange,
         switchTag = PublicCoverScoresSwitchTag,
+        accessibilityTitle = stringResource(
+            R.string.settings_grouped_row_label,
+            stringResource(R.string.settings_public_ratings_group),
+            title,
+        ),
         enabled = enabled,
     )
 }
@@ -310,13 +316,19 @@ private fun PersonalCoverScoresRow(
     showPersonalCoverScores: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val title = stringResource(R.string.settings_cover_scores)
     SwitchRow(
         index = index,
         count = count,
-        title = stringResource(R.string.settings_cover_scores),
+        title = title,
         checked = showPersonalCoverScores,
         onCheckedChange = onCheckedChange,
         switchTag = PersonalCoverScoresSwitchTag,
+        accessibilityTitle = stringResource(
+            R.string.settings_grouped_row_label,
+            stringResource(R.string.settings_my_ratings_group),
+            title,
+        ),
         details = { Text(stringResource(R.string.settings_personal_cover_scores_details)) },
     )
 }

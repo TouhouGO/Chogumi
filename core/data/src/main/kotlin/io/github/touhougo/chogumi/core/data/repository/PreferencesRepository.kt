@@ -92,7 +92,7 @@ class PreferencesRepository(
         prefs.edit { it[PreferenceKeys.SHOW_PUBLIC_RATINGS] = value }
     }
 
-    /** 封面显示评分开关，缺省为 true。只存开关本身；公共评分关掉时它不起作用，由 [appFeatures] 派生。 */
+    /** 公共评分的封面角标开关（探索/搜索海报卡、拼盘及进度页按公共评分排序时），缺省为 true。只存开关本身；公共评分关掉时它不起作用，由 [appFeatures] 派生。 */
     val showCoverScores: Flow<Boolean> = select { prefs ->
         prefs[PreferenceKeys.SHOW_COVER_SCORES] ?: true
     }

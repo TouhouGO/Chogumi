@@ -18,7 +18,6 @@ import io.github.touhougo.chogumi.core.network.api.NextApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.headersOf
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -70,13 +69,17 @@ class ShellViewModelTest {
 
             prefs.setShowPersonalCoverScores(false)
             prefs.setExperienceMode(ExperienceMode.FOCUS)
-            awaitUntil("专注模式已反映到 ShellState") { !shell.uiState.value.features.community }
+            awaitUntil("专注模式与个人封面评分关闭均已反映到 ShellState") {
+                !shell.uiState.value.features.community && !shell.uiState.value.personalCoverScores
+            }
+            assertFalse(shell.uiState.value.features.community)
             assertEquals(false, shell.uiState.value.personalCoverScores)
 
             prefs.setShowPersonalCoverScores(true)
             prefs.setShowPublicRatings(false)
-            prefs.appFeatures.first { !it.publicRatings }
-            awaitUntil("公共评分关闭已反映到 ShellState") { !shell.uiState.value.features.publicRatings }
+            awaitUntil("公共评分关闭与个人封面评分开启均已反映到 ShellState") {
+                !shell.uiState.value.features.publicRatings && shell.uiState.value.personalCoverScores
+            }
             assertFalse(shell.uiState.value.features.coverScores)
             assertTrue(shell.uiState.value.personalCoverScores)
         } finally {

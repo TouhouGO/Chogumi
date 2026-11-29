@@ -265,6 +265,7 @@
     <string name="settings_public_ratings">显示公共评分</string>
     <string name="settings_cover_scores">封面显示评分</string>
     <string name="settings_personal_cover_scores_details">个人主页收藏、进度页按评分排序时</string>
+    <string name="settings_grouped_row_label">%1$s，%2$s</string>
     <string name="settings_to_watch_limit">首页待看数量</string>
     <string name="settings_progress_default_type">进度页默认分类</string>
     <string name="settings_display_scale">界面大小</string>

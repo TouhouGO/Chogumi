@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.profile
 
+import android.os.Looper
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.data.mark.StillCollectionEditing
+import io.github.touhougo.chogumi.core.data.repository.WAIT_BUDGET_MS
+import io.github.touhougo.chogumi.core.data.repository.cancelAndAwait
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.model.CollectionMarkFailure
 import io.github.touhougo.chogumi.core.model.CollectionMarker
@@ -43,10 +46,11 @@ import io.github.touhougo.chogumi.core.ui.composables.ContentGrid
 import io.github.touhougo.chogumi.core.ui.composables.GridCell
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import java.time.LocalDate
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -54,6 +58,7 @@ import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -72,7 +77,12 @@ class ProfileShelfCoverScoreTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        val future = CompletableFuture.runAsync { cancelAndAwait(listOf(scope)) }
+        while (!future.isDone) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.yield()
+        }
+        future.get(WAIT_BUDGET_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun collectionItem(id: Int, title: String, myRate: Int, publicScore: Double): UserCollectionBo =
