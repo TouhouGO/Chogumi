@@ -195,6 +195,15 @@ class PreferencesRepository(
         }
     }
 
+    /** 探索页点顶部搜索框默认进入「全部」分类，缺省为 false（按探索页当前选中的分类进入）。 */
+    val exploreSearchAll: Flow<Boolean> = select { prefs ->
+        prefs[PreferenceKeys.EXPLORE_SEARCH_ALL] ?: false
+    }
+
+    suspend fun setExploreSearchAll(value: Boolean) {
+        prefs.edit { it[PreferenceKeys.EXPLORE_SEARCH_ALL] = value }
+    }
+
     /** 封面画质档位，缺省与未知值回落 [CoverQuality.DEFAULT]。 */
     val coverQuality: Flow<CoverQuality> = select { it.enumOr(PreferenceKeys.COVER_QUALITY, CoverQuality.DEFAULT) }
 

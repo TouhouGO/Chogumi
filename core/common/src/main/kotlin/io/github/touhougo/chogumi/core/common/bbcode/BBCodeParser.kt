@@ -98,6 +98,12 @@ object BBCodeParser {
         "left", "center", "right", "align", "indent", "float", "subject", "list",
     )
 
+    /**
+     * 必须成对闭合才成立的容器标签：缺少足够闭合标签时退回字面文本，不吞掉后续正文（对齐旧站正则配对语义）。
+     * `[code]`、`[img]`、`[photo]` 作为叶子标签单独解析，同样要求闭合。
+     */
+    private val PAIRED_TAGS = setOf("mask", "url", "user", "subject")
+
     /** `[list]` 里开一项的标记（没有闭合标签，也不是字母名，按标签解析认不出来）。 */
     private const val LIST_ITEM = "[*]"
 
@@ -199,6 +205,34 @@ object BBCodeParser {
                             }
                             // 未闭合的 [code]：按字面文本处理，回退到标签之后。
                             cursor = afterOpening
+                            text.append(opening.raw)
+                            continue
+                        }
+
+                        // [img] / [photo]：单行叶子地址——未闭合、跨行或内含同名开标签 / 其他闭合标签时退回字面文本，
+                        // 避免回复里写字面 `[img]` 时把后续整段正文吃成一张坏图片地址。
+                        if (opening.name == "img" || opening.name == "photo") {
+                            val afterOpening = cursor
+                            val close = findClosingTag(opening.name)
+                            if (close != null) {
+                                val rawBody = source.substring(cursor, close.first)
+                                if (isDirectImageBody(rawBody, opening.name)) {
+                                    flush()
+                                    cursor = close.second
+                                    nodes.add(makeImageNode(opening, rawBody))
+                                    continue
+                                }
+                            }
+                            cursor = afterOpening
+                            text.append(opening.raw)
+                            continue
+                        }
+
+                        // 必须成对闭合的标签（[mask]、[url]、[user]、[subject]）：剩余闭合标签不足以闭合当前层级时
+                        // 退回字面文本，不吞掉后续正文；用闭合标签表二分计数（不回溯，避免指数退化）。
+                        if (opening.name in PAIRED_TAGS &&
+                            closingTagsRemaining(opening.name) < open.count { it == opening.name } + 1
+                        ) {
                             text.append(opening.raw)
                             continue
                         }
@@ -345,6 +379,60 @@ object BBCodeParser {
             return tag.first to tag.last + 1
         }
 
+        /** [cursor] 及之后剩余多少个 `[/name]`，O(log N) 二分计数。 */
+        private fun closingTagsRemaining(name: String): Int {
+            val tags = closingTags[name] ?: return 0
+            val found = tags.binarySearch { it.first.compareTo(cursor) }
+            val firstAtOrAfter = if (found >= 0) found else -found - 1
+            return tags.size - firstAtOrAfter
+        }
+
+        /**
+         * `[img]` / `[photo]` 的内容体是否是合法单行地址：去掉首尾空白后不得跨行，
+         * 也不得包含另一个闭合标签（`[/`）或同类开标签（`[img]` / `[img=...]`）。
+         */
+        private fun isDirectImageBody(rawBody: String, tagName: String): Boolean {
+            val trimmed = rawBody.trim()
+            if (trimmed.indexOf('\n') >= 0 || trimmed.indexOf('\r') >= 0) return false
+            if (rawBody.contains("[/")) return false
+            return !containsOpeningTag(rawBody, tagName)
+        }
+
+        private fun containsOpeningTag(text: String, tagName: String): Boolean {
+            var index = text.indexOf('[')
+            while (index >= 0) {
+                var start = index + 1
+                while (start < text.length && text[start].isWhitespace()) start++
+                if (text.regionMatches(start, tagName, 0, tagName.length, ignoreCase = true)) {
+                    var after = start + tagName.length
+                    while (after < text.length && text[after].isWhitespace()) after++
+                    if (after < text.length && (text[after] == ']' || text[after] == '=')) return true
+                }
+                index = text.indexOf('[', index + 1)
+            }
+            return false
+        }
+
+        private fun makeImageNode(opening: Tag, rawBody: String): BBCodeNode = when (opening.name) {
+            "img" -> {
+                // [img]url[/img] 与 [img=W,H]url[/img]：URL 在内容体里；
+                // 有值时它是尺寸声明（"250,250"，从别的论坛粘过来的）。
+                // 把值当 URL 会让 [img=250,250] 变成对 lain.bgm.tv 的无效请求 → 404
+                // → 媒体视图永远是个灰块（反馈 470703）。
+                var urlStr = rawBody.trim()
+                if (urlStr.isEmpty()) urlStr = opening.value?.trim().orEmpty()
+                SmileyCatalog.codeFromImageUrl(urlStr)?.let { return BBCodeNode.Smiley(it) }
+                val (w, h) = parseDimensions(opening.value)
+                BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), w, h, link = null)
+            }
+            "photo" -> {
+                // p1 上传的图片：[photo=171308]d6/c4/xxx.jpg[/photo]
+                // 值是站点图片 id，内容体是相对存储路径。
+                BBCodeNode.Image(BangumiUrls.resolveImageUrl(rawBody.trim()), null, null, link = null)
+            }
+            else -> error("unexpected image tag: ${opening.name}")
+        }
+
         private fun makeNode(opening: Tag, children: List<BBCodeNode>, hasClosingTag: Boolean): BBCodeNode =
             when (opening.name) {
                 "b" -> BBCodeNode.Bold(children)
@@ -384,23 +472,6 @@ object BBCodeParser {
                     BBCodeNode.Section(SectionLayout.Floating(side), children)
                 }
                 "user" -> BBCodeNode.User((opening.value ?: children.joinToString("") { it.plainText() }).trim(), children)
-                "img" -> {
-                    // [img]url[/img] 与 [img=W,H]url[/img]：URL 在**子节点**里；
-                    // 有值时它是尺寸声明（"250,250"，从别的论坛粘过来的）。
-                    // 把值当 URL 会让 [img=250,250] 变成对 lain.bgm.tv 的无效请求 → 404
-                    // → 媒体视图永远是个灰块（反馈 470703）。
-                    var urlStr = children.joinToString("") { it.plainText() }.trim()
-                    if (urlStr.isEmpty()) urlStr = opening.value?.trim().orEmpty()
-                    SmileyCatalog.codeFromImageUrl(urlStr)?.let { return BBCodeNode.Smiley(it) }
-                    val (w, h) = parseDimensions(opening.value)
-                    BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), w, h, link = null)
-                }
-                "photo" -> {
-                    // p1 上传的图片：[photo=171308]d6/c4/xxx.jpg[/photo]
-                    // 值是站点图片 id，子节点是相对存储路径。
-                    val urlStr = children.joinToString("") { it.plainText() }.trim()
-                    BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), null, null, link = null)
-                }
                 else -> BBCodeNode.Unknown(opening.name, opening.value, children, hasClosingTag)
             }
 

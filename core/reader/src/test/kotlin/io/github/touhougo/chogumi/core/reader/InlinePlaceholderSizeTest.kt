@@ -33,7 +33,7 @@ class InlinePlaceholderSizeTest {
         val longMaskContent = "这是一段用于验证长遮罩折行的虚构文字，长度超过三十个汉字并包含标点符号与换行边界。"
         val raw = "这是虚构的前文，[mask]$longMaskContent[/mask]"
         val (annotated, _) = BBCodeParser.parse(raw).nodes.toBlocks(Color.Blue, darkTheme = false, onInAppLink = null, onUserClick = null).toRows()
-            .filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated(imageMarker = "[图片]")
+            .filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated()
 
         val maskStart = annotated.text.indexOf(longMaskContent)
         assertTrue(maskStart >= 0, "长遮罩必须原样保留在文本流中")

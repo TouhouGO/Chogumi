@@ -22,6 +22,8 @@ import io.github.touhougo.chogumi.core.model.GroupTopicScope
 import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.RakuenFilter
 import io.github.touhougo.chogumi.core.model.UserBo
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -85,7 +87,7 @@ class CommunityBlockedUsersTest {
 
     private suspend fun openRakuen(blocked: NoBlockedUsers) {
         viewModel = withContext(main.dispatcher) {
-            CommunityViewModel(community, groups, GroupMuteRepository(FakeMutedGroupDao(), fixedViewer()), AppClock { 0 }, blocked)
+            CommunityViewModel(community, groups, GroupMuteRepository(FakeMutedGroupDao(), fixedViewer()), AppClock { 0 }, blocked, CommunityEntryRequests())
         }
         withContext(main.dispatcher) { viewModel.open(CommunityPage.RAKUEN, isLoggedIn = true) }
     }

@@ -228,5 +228,15 @@ class PreferencesRepositoryTest {
         repo.recordSort(TopicSort.HOT)
         assertEquals(TopicSort.HOT, repo.initialSort(), "记忆上次档位跟随最新一次手选记录")
     }
+
+    @Test
+    fun `探索页搜索默认进入全部默认关闭且写入后读取`() = runTest {
+        val repo = newRepo()
+        assertEquals(false, repo.exploreSearchAll.first())
+        repo.setExploreSearchAll(true)
+        assertEquals(true, repo.exploreSearchAll.first())
+        repo.setExploreSearchAll(false)
+        assertEquals(false, repo.exploreSearchAll.first())
+    }
 }
 

@@ -290,7 +290,7 @@ fun ConnectedButtonGroupSkeleton(weights: List<Float>, modifier: Modifier = Modi
 private const val MIN_SLOT_WEIGHT = 0.001f
 
 /**
- * 单选连通按钮组（文字或「图标 + 文字」）：主页分区、主页页内小类、生涯类型、动态页「好友 / 全站」、搜索排序、设置项共用。
+ * 单选连通按钮组（文字或「图标 + 文字」）：主页分区、主页页内小类、生涯类型、社区页「小组 / 超展开 / 动态」、搜索排序、设置项共用。
  * **全仓文字分段都走这里，不许直接给 [ConnectedButtonGroup] 塞 `Text`**：这里保证任何屏宽、任何字号下文字都不被截成「…」。
  *
  * - 没给 [icon] 时只画文字，排法按顺序取第一个放得下的（判定见 [planTextChoices]）：
@@ -303,7 +303,7 @@ private const val MIN_SLOT_WEIGHT = 0.001f
  *   （给了且每格都放得下时，如作品类型筛选的「图标 + 计数」），否则只留图标；
  *   不会出现个别格掉字、也不出现「…」；读屏始终念完整标签（同为我的设计决定）。
  * - [style] 为 [ChoiceGroupStyle.STATUS] 时图标在上、文字在下（见那里）；放不放得下、整组换 [shortLabel] 还是只留图标，规则同上。
- * - [enabled] 为 false 的项不可点（如未登录时的「好友」）。
+ * - [enabled] 为 false 的项不可点（含收进溢出菜单时同享逐项可用性）。
  * - [visible] 为 false 的项不占位，出现 / 消失走 [ConnectedButtonGroup] 的收放动画（同搜索排序的可用项增减）；
  *   放不放得下文字只按可见项算。
  * - [itemModifier] 挂在每个选项的按钮上（测试标签等）。

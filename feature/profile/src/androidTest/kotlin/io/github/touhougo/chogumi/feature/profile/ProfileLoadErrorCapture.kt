@@ -53,6 +53,7 @@ class ProfileLoadErrorCapture {
                     onOpenShelf = {},
                     onTimelineShown = {},
                     onSelectShelf = {},
+                    onSelectShelfStatus = {},
                     onRefreshShelf = {},
                     onLoadMoreShelf = {},
                     onOpenSocial = {},

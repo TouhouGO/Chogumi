@@ -24,6 +24,7 @@ import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.CollectionEditing
 import io.github.touhougo.chogumi.core.model.CollectionMarker
+import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.ContentDomains
 import io.github.touhougo.chogumi.core.model.PostDraftKind
@@ -94,6 +95,8 @@ data class ProfileUiState(
 data class ShelfState(
     /** 当前分类；收藏 tab 还没打开过时为 null。 */
     val category: ShelfCategory? = null,
+    /** 条目域的收藏状态筛选；null = 全部状态。只对 [ShelfCategory.SubjectDomain] 生效。 */
+    val status: CollectionType? = null,
     val subjects: Load<List<UserCollectionBo>> = Load.Pending,
     /** 条目收藏的下拉刷新在途（条目留在原地，只有指示器在转）；角色、人物的在 [PagedList.isRefreshing]。 */
     val subjectsRefreshing: Boolean = false,
@@ -385,16 +388,33 @@ class ProfileViewModel(
         if (targetUsername == null) return
         updateState { it.copy(shelf = it.shelf.copy(category = category)) }
         when (category) {
-            is ShelfCategory.SubjectDomain -> loadSubjects(category.type, refresh)
-            is ShelfCategory.CharacterPerson ->
+            is ShelfCategory.SubjectDomain -> loadSubjects(category.type, currentState.shelf.status, refresh)
+            is ShelfCategory.CharacterPerson -> {
+                cancelSection(SHELF_SUBJECTS_SECTION)
                 if (refresh) category.tab.pager().reload { failures.post(it, retry = { retryShelf(category) }) }
                 else category.tab.pager().refresh()
+            }
         }
     }
 
-    /** 提示条上的「重试」：还停在那个分类才重新下拉，已经换走的分类不替用户切回去。 */
-    private fun retryShelf(category: ShelfCategory) {
-        if (currentState.shelf.category == category) selectShelf(category, refresh = true)
+    /** 切换条目域的收藏状态筛选；null = 全部状态。换状态立即清空旧列表进入等待，作废在途旧请求。 */
+    fun selectShelfStatus(status: CollectionType?) {
+        val category = currentState.shelf.shownCategory as? ShelfCategory.SubjectDomain ?: return
+        if (targetUsername == null) return
+        if (currentState.shelf.category == category &&
+            currentState.shelf.status == status &&
+            currentState.shelf.subjects !is Load.Failed
+        ) return
+        updateState { it.copy(shelf = it.shelf.copy(category = category, status = status)) }
+        loadSubjects(category.type, status, refresh = false)
+    }
+
+    /** 提示条上的「重试」：还停在那个分类与状态才重新下拉，已经换走的不替用户切回去。 */
+    private fun retryShelf(category: ShelfCategory, status: CollectionType? = currentState.shelf.status) {
+        val shelf = currentState.shelf
+        if (shelf.category == category && (category !is ShelfCategory.SubjectDomain || shelf.status == status)) {
+            selectShelf(category, refresh = true)
+        }
     }
 
     /** 续取当前分类（只有角色、人物分页；条目一次取全）。 */
@@ -408,28 +428,28 @@ class ProfileViewModel(
     }
 
     /**
-     * 条目收藏：自己的走本地收藏流（先缓存、后网络），别人的与生涯页共用会话内缓存、一次取完。
-     * 换分类先清成「等待」：上一个分类的条目不能留在新分类下面。同一分类的下拉刷新不清：条目留在原地，
-     * 失败走提示条（[collectSection] 留住已显示的内容）。
+     * 条目收藏：自己的走本地收藏流（先缓存、后网络），别人的与生涯页共用会话内缓存、一次取完；
+     * 两者都按 `(条目域, 收藏状态)` 各自取全。换分类或换状态先清成「等待」：上一组条件的条目与总数不能留在新条件下。
+     * 同一条件的下拉刷新不清：条目留在原地，失败走提示条（[collectSection] 留住已显示的内容）。
      */
-    private fun loadSubjects(type: SubjectType, refresh: Boolean) {
+    private fun loadSubjects(type: SubjectType, status: CollectionType?, refresh: Boolean) {
         val name = targetUsername ?: return
         val keep = refresh && currentState.shelf.subjects is Load.Ready
         updateState { it.copy(shelf = it.shelf.copy(subjects = if (keep) it.shelf.subjects else Load.Pending, subjectsRefreshing = keep)) }
-        // 同一个键：换分类时上一个分类的取数被作废
+        // 同一个键：换分类或换状态时上一组条件的取数被作废，旧回包不会落到新选择上
         launchSection(
-            "shelfSubjects",
+            SHELF_SUBJECTS_SECTION,
             failures,
             {
                 if (isSelf) {
-                    collectionStore.getUserCollections(type, type = null, refresh = refresh)
+                    collectionStore.getUserCollections(type, type = status, refresh = refresh)
                 } else {
-                    loadOutcome { otherCollections.collectionsFor(name, type, refresh = refresh) }
+                    loadOutcome { otherCollections.collectionsFor(name, type, type = status, refresh = refresh) }
                 }
             },
             { it.shelf.subjects },
             alongside = { load -> if (load is Load.Pending) this else copy(shelf = shelf.copy(subjectsRefreshing = false)) },
-            retry = { retryShelf(ShelfCategory.SubjectDomain(type)) },
+            retry = { retryShelf(ShelfCategory.SubjectDomain(type), status) },
         ) { copy(shelf = shelf.copy(subjects = it)) }
     }
 
@@ -621,3 +641,6 @@ class ProfileViewModel(
 
 /** 还没有目标用户名（看自己而资料未到）时的取页结果；界面只在资料到了之后才打开收藏、好友 tab。 */
 private fun noTarget(): Outcome.Failed = Outcome.Failed(Failure.NotLoggedIn)
+
+/** 条目收藏的分区键：换分类、换状态或切到角色与人物时共用它作废上一轮请求。 */
+private const val SHELF_SUBJECTS_SECTION = "shelfSubjects"

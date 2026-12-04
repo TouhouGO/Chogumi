@@ -5,24 +5,33 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
@@ -60,17 +69,34 @@ private const val TARGET_ROW_HEIGHT_RATIO = 0.5f
 
 private val ImageGap = 4.dp
 
-/** 一组图片（[BBCodeText] 里的一个图片行）。[onOpen] 的参数是组内下标；放不满栏宽的行按所在这一栏的 [align] 摆。 */
+/** 遮罩图片居中提示的几何与不透明度（设计决定，not in M3：小格自动退到紧凑或纯图标，不截断）。 */
+private val MaskIconSize = 24.dp
+private val MaskOverlayPadding = 12.dp
+private val MaskIconTitleGap = 6.dp
+private val MaskTitleHintGap = 2.dp
+private const val MASK_ICON_MAX_FRACTION = 0.5f
+private const val MASK_ICON_ALPHA = 0.9f
+private const val MASK_TITLE_ALPHA = 0.95f
+private const val MASK_HINT_ALPHA = 0.78f
+
+/** 一组图片（[BBCodeText] 里的一个图片行）。[isHidden] 判定每张图此刻是否被遮罩盖住；[onImageClick] 的参数是组内下标；放不满栏宽的行按所在这一栏的 [align] 摆。 */
 @Composable
-internal fun BBCodeImages(images: List<Block.Image>, onOpen: (Int) -> Unit, align: BBCodeAlign, modifier: Modifier = Modifier) {
+internal fun BBCodeImages(
+    images: List<Block.Image>,
+    isHidden: (Block.Image) -> Boolean,
+    onImageClick: (Int) -> Unit,
+    align: BBCodeAlign,
+    modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         if (images.size == 1) {
             val column = maxWidth
+            val image = images.single()
             Column(Modifier.fillMaxWidth(), horizontalAlignment = align.horizontal) {
-                SingleImage(images.single(), column = column, onClick = { onOpen(0) })
+                SingleImage(image, hidden = isHidden(image), column = column, onClick = { onImageClick(0) })
             }
         } else {
-            ImageRows(images, column = maxWidth, align = align, onOpen = onOpen)
+            ImageRows(images, isHidden = isHidden, column = maxWidth, align = align, onImageClick = onImageClick)
         }
     }
 }
@@ -127,11 +153,18 @@ private data class ImageFacts(val pixels: Pair<Float, Float>?, val failed: Boole
 private fun declaredFactsOf(image: Block.Image) =
     ImageFacts(if (image.width != null && image.height != null) image.width.toFloat() to image.height.toFloat() else null)
 
-/** [ImageFacts] 跟着图片地址存档：地址变了（楼层被编辑）不拿回旧图的尺寸。 */
-private fun imageFactsSaver(url: String) = keyedListSaver<ImageFacts>(
+/**
+ * [ImageFacts] 跟着图片地址存档：地址变了（楼层被编辑、槽位换文）不拿回旧图的尺寸。
+ * 直接存 [MutableState] 而非 `stateSaver`：Compose 的 `stateSaver` 在键不匹配返回 null 时会把它塞进非空 state 导致空指针。
+ */
+private fun imageFactsSaver(url: String) = keyedListSaver<MutableState<ImageFacts>>(
     key = url,
-    save = { facts -> listOf(facts.failed) + facts.pixels?.toList().orEmpty() },
-    restore = { saved -> ImageFacts(if (saved.size == 3) saved[1] as Float to saved[2] as Float else null, saved[0] as Boolean) },
+    save = { state -> listOf(state.value.failed) + state.value.pixels?.toList().orEmpty() },
+    restore = { saved ->
+        mutableStateOf(
+            ImageFacts(if (saved.size == 3) saved[1] as Float to saved[2] as Float else null, saved[0] as Boolean),
+        )
+    },
 )
 
 /**
@@ -139,45 +172,65 @@ private fun imageFactsSaver(url: String) = keyedListSaver<ImageFacts>(
  * 真实尺寸：往回滑时这一层从顶上进来，随即缩出屏幕被丢掉，再进来又是占位，列表就卡在这一段来回跳。
  */
 @Composable
-private fun rememberImageFacts(image: Block.Image): MutableState<ImageFacts> =
-    rememberSaveable(image.url, stateSaver = imageFactsSaver(image.url)) { mutableStateOf(declaredFactsOf(image)) }
+private fun rememberImageFacts(image: Block.Image): MutableState<ImageFacts> {
+    val saver = remember(image.url) { imageFactsSaver(image.url) }
+    return rememberSaveable(image.url, saver = saver) { mutableStateOf(declaredFactsOf(image)) }
+}
 
 @Composable
-private fun SingleImage(image: Block.Image, column: Dp, onClick: () -> Unit) {
+private fun SingleImage(image: Block.Image, hidden: Boolean, column: Dp, onClick: () -> Unit) {
     var facts by rememberImageFacts(image)
-    if (facts.failed) {
+    if (!hidden && facts.failed) {
         FailedImage(image.url)
         return
     }
     val cell = imageRowsOf(listOf(facts.pixels), column).single().cells.single()
-    ImageBox(cell.isLong, stringResource(R.string.image_open), onClick, Modifier.size(cell.width, cell.height)) {
-        AsyncImage(
-            model = image.url,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            onSuccess = { facts = ImageFacts(it.result.image.width.toFloat() to it.result.image.height.toFloat()) },
-            onError = { facts = facts.copy(failed = true) },
-            modifier = Modifier.fillMaxSize(),
-        )
+    val clickLabel = stringResource(if (hidden) R.string.bbcode_spoiler_image_tap else R.string.image_open)
+    ImageBox(cell = cell, hidden = hidden, onClickLabel = clickLabel, onClick = onClick, modifier = Modifier.size(cell.width, cell.height)) {
+        if (!facts.failed) {
+            AsyncImage(
+                model = image.url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                onSuccess = { facts = ImageFacts(it.result.image.width.toFloat() to it.result.image.height.toFloat()) },
+                onError = { facts = facts.copy(failed = true) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent { if (!hidden) drawContent() },
+            )
+        }
     }
 }
 
 @Composable
-private fun ImageRows(images: List<Block.Image>, column: Dp, align: BBCodeAlign, onOpen: (Int) -> Unit) {
+private fun ImageRows(
+    images: List<Block.Image>,
+    isHidden: (Block.Image) -> Boolean,
+    column: Dp,
+    align: BBCodeAlign,
+    onImageClick: (Int) -> Unit,
+) {
     val facts = images.mapIndexed { index, image -> key(index, image.url) { rememberImageFacts(image) } }
     val rows = imageRowsOf(facts.map { it.value.pixels }, column)
     val cells = rows.flatMap { it.cells }
     val openLabel = stringResource(R.string.image_open)
+    val maskLabel = stringResource(R.string.bbcode_spoiler_image_tap)
     // 每格是同一个父级下按组内顺序的子项：图加载出尺寸、换了行，格子和它的图不重建
     Layout(
         content = {
             images.forEachIndexed { index, image ->
                 val state = facts[index]
+                val hidden = isHidden(image)
                 key(index, image.url) {
-                    ImageBox(cells[index].isLong, openLabel, onClick = { onOpen(index) }) {
+                    ImageBox(
+                        cell = cells[index],
+                        hidden = hidden,
+                        onClickLabel = if (hidden) maskLabel else openLabel,
+                        onClick = { onImageClick(index) },
+                    ) {
                         if (state.value.failed) {
-                            MissingImageIcon(R.drawable.broken_image_24)
+                            if (!hidden) MissingImageIcon(R.drawable.broken_image_24)
                         } else {
                             AsyncImage(
                                 model = image.url,
@@ -188,7 +241,9 @@ private fun ImageRows(images: List<Block.Image>, column: Dp, align: BBCodeAlign,
                                     state.value = ImageFacts(loaded.result.image.width.toFloat() to loaded.result.image.height.toFloat())
                                 },
                                 onError = { state.value = state.value.copy(failed = true) },
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawWithContent { if (!hidden) drawContent() },
                             )
                         }
                     }
@@ -223,10 +278,14 @@ private fun ImageRows(images: List<Block.Image>, column: Dp, align: BBCodeAlign,
     }
 }
 
-/** 一格图：小圆角、未加载时的底色，点开看图；高被截住、裁掉了下面的（[isLong]）角上标「长图」。尺寸由调用方给。 */
+/**
+ * 一格图：小圆角、未加载时的底色，点开看图；高被截住、裁掉了下面的（[ImageCell.isLong]）角上标「长图」；
+ * [hidden] 时由 [MaskColor] 整块遮盖并居中画隐藏图标，不露出原图、「长图」角标或失败态。尺寸由调用方给。
+ */
 @Composable
 private fun ImageBox(
-    isLong: Boolean,
+    cell: ImageCell,
+    hidden: Boolean,
     onClickLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -235,12 +294,104 @@ private fun ImageBox(
     Box(
         modifier
             .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(if (hidden) MaskColor else MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClickLabel = onClickLabel, onClick = onClick),
     ) {
         content()
-        if (isLong) {
+        if (hidden) {
+            MaskedImageOverlay(cell)
+        } else if (cell.isLong) {
             CoverBadge(stringResource(R.string.bbcode_long_image), Modifier.align(Alignment.BottomEnd).padding(CoverBadgeInset))
+        }
+    }
+}
+
+/** 遮罩图片叠层的三档排法：按这一格的真实可用尺寸与当前字号度量选择，放不下即退档，绝不截断。 */
+private enum class MaskOverlayTier { Full, Compact, IconOnly }
+
+@Composable
+private fun MaskedImageOverlay(cell: ImageCell) {
+    val title = stringResource(R.string.bbcode_spoiler_image)
+    val hint = stringResource(R.string.bbcode_spoiler_image_tap)
+    val titleStyle = MaterialTheme.typography.labelLarge
+    val hintStyle = MaterialTheme.typography.bodySmall
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val tier = remember(cell.width, cell.height, title, hint, titleStyle, hintStyle, density, textMeasurer) {
+        with(density) {
+            val availW = floor(cell.width.toPx()).toInt() - MaskOverlayPadding.roundToPx() * 2
+            val availH = cell.height.roundToPx() - MaskOverlayPadding.roundToPx() * 2
+            val iconPx = MaskIconSize.roundToPx()
+            val iconGap = MaskIconTitleGap.roundToPx()
+            val textGap = MaskTitleHintGap.roundToPx()
+            val titleSize = textMeasurer.measure(title, style = titleStyle, maxLines = 1, softWrap = false).size
+            val hintSize = textMeasurer.measure(hint, style = hintStyle, maxLines = 1, softWrap = false).size
+            when {
+                availW >= maxOf(iconPx, titleSize.width, hintSize.width) &&
+                    availH >= iconPx + iconGap + titleSize.height + textGap + hintSize.height -> MaskOverlayTier.Full
+                availW >= maxOf(iconPx, titleSize.width) &&
+                    availH >= iconPx + iconGap + titleSize.height -> MaskOverlayTier.Compact
+                else -> MaskOverlayTier.IconOnly
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(MaskColor), contentAlignment = Alignment.Center) {
+        when (tier) {
+            MaskOverlayTier.Full -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(MaskOverlayPadding),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.visibility_off_24),
+                    contentDescription = null,
+                    tint = MaskRevealedTextColor.copy(alpha = MASK_ICON_ALPHA),
+                    modifier = Modifier.size(MaskIconSize),
+                )
+                Spacer(Modifier.height(MaskIconTitleGap))
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    color = MaskRevealedTextColor.copy(alpha = MASK_TITLE_ALPHA),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.height(MaskTitleHintGap))
+                Text(
+                    text = hint,
+                    style = hintStyle,
+                    color = MaskRevealedTextColor.copy(alpha = MASK_HINT_ALPHA),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            MaskOverlayTier.Compact -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(MaskOverlayPadding),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.visibility_off_24),
+                    contentDescription = null,
+                    tint = MaskRevealedTextColor.copy(alpha = MASK_ICON_ALPHA),
+                    modifier = Modifier.size(MaskIconSize),
+                )
+                Spacer(Modifier.height(MaskIconTitleGap))
+                Text(
+                    text = title,
+                    style = titleStyle,
+                    color = MaskRevealedTextColor.copy(alpha = MASK_TITLE_ALPHA),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            MaskOverlayTier.IconOnly -> {
+                val iconSize = minOf(MaskIconSize, cell.width * MASK_ICON_MAX_FRACTION, cell.height * MASK_ICON_MAX_FRACTION)
+                Icon(
+                    painter = painterResource(R.drawable.visibility_off_24),
+                    contentDescription = title,
+                    tint = MaskRevealedTextColor.copy(alpha = MASK_ICON_ALPHA),
+                    modifier = Modifier.size(iconSize),
+                )
+            }
         }
     }
 }

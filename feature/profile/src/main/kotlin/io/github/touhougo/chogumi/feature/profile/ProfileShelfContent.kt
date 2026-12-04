@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.profile
 
+import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.RelatedCharacterBo
 import io.github.touhougo.chogumi.core.model.RelatedPersonBo
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
@@ -14,7 +15,11 @@ internal sealed interface ProfileShelfContent {
     /** 这种内容画成哪种网格单元（决定网格列数，见 [GridCell]）。 */
     val cell: GridCell
 
-    data class Subjects(override val list: PagedList<UserCollectionBo>) : ProfileShelfContent {
+    data class Subjects(
+        override val list: PagedList<UserCollectionBo>,
+        /** 当前条件下的真实总数；加载中与失败为 null（尚未读到时不伪造 0）。 */
+        val total: Int?,
+    ) : ProfileShelfContent {
         override val cell get() = GridCell.Poster
     }
 
@@ -32,7 +37,10 @@ internal val ShelfState.shownCategory: ShelfCategory get() = category ?: ShelfCa
 
 /** 分类到展示内容的唯一判定点：「角色与人物」一档内部按分类自带的小类分角色 / 人物。 */
 internal fun shelfContentOf(state: ShelfState): ProfileShelfContent = when (val category = state.shownCategory) {
-    is ShelfCategory.SubjectDomain -> ProfileShelfContent.Subjects(state.subjects.asPagedList().copy(isRefreshing = state.subjectsRefreshing))
+    is ShelfCategory.SubjectDomain -> ProfileShelfContent.Subjects(
+        list = state.subjects.asPagedList().copy(isRefreshing = state.subjectsRefreshing),
+        total = state.subjects.valueOrNull()?.size,
+    )
     is ShelfCategory.CharacterPerson -> when (category.tab) {
         CharacterPersonTab.CHARACTER -> ProfileShelfContent.Characters(state.characters)
         CharacterPersonTab.PERSON -> ProfileShelfContent.Persons(state.persons)

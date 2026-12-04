@@ -1,18 +1,25 @@
 package io.github.touhougo.chogumi.shell
 
 import androidx.compose.ui.unit.dp
+import io.github.touhougo.chogumi.core.model.AppFeatures
 import io.github.touhougo.chogumi.core.model.MonoType
 import io.github.touhougo.chogumi.core.model.SignedInAccount
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TopicType
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.Route
 import io.github.touhougo.chogumi.core.ui.common.navigation.SettingsSection
+import io.github.touhougo.chogumi.core.ui.common.navigation.TopLevelDestination
+import io.github.touhougo.chogumi.core.ui.common.navigation.topLevelDestinationsFor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-/** 每种路由都接上了页面：漏接的路由一导航过去就崩（entryProvider 找不到页面时抛异常）。 */
+/** 每种路由都接上了页面，首页动态入口经社区动态请求跳往社区 tab，底栏不新增动态目的地。 */
 class AppEntriesTest {
 
     private val samples: List<Route> = listOf(
@@ -22,7 +29,6 @@ class AppEntriesTest {
         Route.Community,
         Route.Profile,
         Route.Login,
-        Route.Feed,
         Route.Calendar,
         Route.Settings,
         Route.SettingsPage(SettingsSection.APPEARANCE),
@@ -64,7 +70,53 @@ class AppEntriesTest {
 
     @Test
     fun `每种路由都有页面`() {
-        val entries = appEntries(navigate = {}, goBack = {}, account = SignedInAccount(userId = 1, username = "me"), progressEntryRequests = ProgressEntryRequests(), inboxRequests = InboxRequests(), bottomPadding = { 0.dp })
-        assertEquals(emptyList(), samples.filter { runCatching { entries(it) }.isFailure }, "这些路由没有页面")
+        val signedIn = appEntries(
+            navigate = {},
+            goBack = {},
+            account = SignedInAccount(userId = 1, username = "me"),
+            progressEntryRequests = ProgressEntryRequests(),
+            communityEntryRequests = CommunityEntryRequests(),
+            inboxRequests = InboxRequests(),
+            bottomPadding = { 0.dp },
+        )
+        assertEquals(emptyList(), samples.filter { runCatching { signedIn(it) }.isFailure }, "已登录下这些路由没有页面")
+
+        val guest = appEntries(
+            navigate = {},
+            goBack = {},
+            account = null,
+            progressEntryRequests = ProgressEntryRequests(),
+            communityEntryRequests = CommunityEntryRequests(),
+            inboxRequests = InboxRequests(),
+            bottomPadding = { 0.dp },
+        )
+        assertEquals(emptyList(), samples.filter { runCatching { guest(it) }.isFailure }, "未登录下这些路由没有页面")
+    }
+
+    @Test
+    fun `首页动态入口先登记社区动态页再切到社区`() {
+        val requests = CommunityEntryRequests()
+        val navigated = mutableListOf<Route>()
+        var pendingAtNavigation: CommunityPage? = null
+
+        openCommunityFeed(requests) { route ->
+            pendingAtNavigation = requests.pending.value
+            navigated += route
+        }
+
+        assertEquals(CommunityPage.FEED, pendingAtNavigation)
+        assertEquals(listOf<Route>(Route.Community), navigated)
+        assertEquals(CommunityPage.FEED, requests.pending.value)
+    }
+
+    @Test
+    fun `完整模式底栏保持五个目的地_专注模式隐藏社区`() {
+        val full = topLevelDestinationsFor(AppFeatures(community = true, publicRatings = true, coverScores = true, friendMarks = true))
+        assertEquals(5, full.size)
+        assertTrue(TopLevelDestination.COMMUNITY in full)
+
+        val focus = topLevelDestinationsFor(AppFeatures(community = false, publicRatings = true, coverScores = true, friendMarks = false))
+        assertEquals(4, focus.size)
+        assertFalse(TopLevelDestination.COMMUNITY in focus)
     }
 }

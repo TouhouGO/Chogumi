@@ -50,6 +50,7 @@ import io.github.touhougo.chogumi.core.ui.common.LocalFriends
 import io.github.touhougo.chogumi.core.ui.common.LocalPersonalCoverScores
 import io.github.touhougo.chogumi.core.ui.common.LocalReadingTextSize
 import io.github.touhougo.chogumi.core.ui.common.LocalSignedInAccount
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.PageSheetRegistry
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
@@ -68,6 +69,7 @@ fun AppShell(
     updates: AppUpdateViewModel,
     windowSizeClass: WindowSizeClass,
     progressEntryRequests: ProgressEntryRequests,
+    communityEntryRequests: CommunityEntryRequests,
     inboxRequests: InboxRequests,
 ) {
     val state by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ fun AppShell(
                         )
                     },
                 ) { bottomPadding ->
-                    AppEntries(navigator, bottomPadding, state.account, sheets, progressEntryRequests, inboxRequests, state.simpleBack)
+                    AppEntries(navigator, bottomPadding, state.account, sheets, progressEntryRequests, communityEntryRequests, inboxRequests, state.simpleBack)
                 }
             }
             // 更新提示等引导收起再出

@@ -129,6 +129,15 @@ class ProfileViewModelTest {
     /** 置 true 后条目收藏端点回 500（先取成功、再让下拉刷新失败）。 */
     private var failCollections = false
 
+    /** 指定收藏状态端点回 500（仅该 type 参数失败，便于测单状态报错后切回全部）。 */
+    private var failCollectionStatus: CollectionType? = null
+
+    /** 指定收藏状态端点挂起到放行为止（验证快速切换状态时慢回包不覆盖新状态）。 */
+    private var collectionStatusGates: Map<CollectionType, CompletableDeferred<Unit>> = emptyMap()
+
+    /** 自定义每个 (subjectType, status) 对应的收藏响应；null 时沿用默认单条响应。 */
+    private var customCollectionItems: ((subjectType: Int, status: Int?) -> List<Pair<Int, Int>>)? = null
+
     /** 个人动态端点收到的请求数。 */
     private val timelineRequests: Int get() = requests.count { it.url.encodedPath == "/p1/users/fixture_user/timeline" }
 
@@ -151,6 +160,9 @@ class ProfileViewModelTest {
         failSocial = null
         socialGate = null
         failCollections = false
+        failCollectionStatus = null
+        collectionStatusGates = emptyMap()
+        customCollectionItems = null
         timelineGate = null
     }
 
@@ -176,14 +188,21 @@ class ProfileViewModelTest {
     /** 收藏端点收到的 subject_type 序列（按请求顺序），用于验证切类型确实换了请求。 */
     private val collectionTypes: List<String> get() = requests.mapNotNull { it.url.parameters["subject_type"] }
 
-    private fun collectionJson(subjectType: String) = """
-        {"data":[{"subject_id":8,"subject_type":$subjectType,"type":3,"rate":0,"comment":"","tags":[],
-          "ep_status":0,"vol_status":0,"updated_at":"2026-01-01T00:00:00Z","private":false,
-          "subject":{"id":8,"type":$subjectType,"name":"S","name_cn":"条目","short_summary":"",
-          "images":{"large":"l","common":"c","medium":"m","small":"s","grid":"g"},
-          "eps":12,"volumes":0,"collection_total":0,"score":0,"rank":0,"tags":[]}}],
-         "total":1,"limit":50,"offset":0}
-    """.trimIndent()
+    /** 收藏端点收到的 (subject_type, type) 序列（按请求顺序），用于验证按状态筛选请求参数。 */
+    private val collectionQueries: List<Pair<String, String?>>
+        get() = requests.filter { it.url.parameters["subject_type"] != null }
+            .map { it.url.parameters["subject_type"]!! to it.url.parameters["type"] }
+
+    private fun collectionJson(subjectType: String, items: List<Pair<Int, Int>> = listOf(8 to 3)): String {
+        val data = items.joinToString(",") { (id, statusType) ->
+            """{"subject_id":$id,"subject_type":$subjectType,"type":$statusType,"rate":0,"comment":"","tags":[],
+              "ep_status":0,"vol_status":0,"updated_at":"2026-01-01T00:00:00Z","private":false,
+              "subject":{"id":$id,"type":$subjectType,"name":"S$id","name_cn":"条目$id","short_summary":"",
+              "images":{"large":"l","common":"c","medium":"m","small":"s","grid":"g"},
+              "eps":12,"volumes":0,"collection_total":0,"score":0,"rank":0,"tags":[]}}"""
+        }
+        return """{"data":[$data],"total":${items.size},"limit":50,"offset":0}"""
+    }
 
     private fun makeViewModel(
         username: String? = "fixture_user",
@@ -263,14 +282,18 @@ class ProfileViewModelTest {
                 path.startsWith("/v0/users/") || path == "/v0/me" -> {
                     // 收藏端点带 subject_type；资料端点不带。按这个区分。
                     if (subjectType != null) {
+                        val statusParam = request.url.parameters["type"]?.toIntOrNull()
+                        statusParam?.let(CollectionType::from)?.let { collectionStatusGates[it]?.await() }
                         collectionResultGate?.await()
-                        if (collectionFailure || failCollections) {
+                        val statusFailed = failCollectionStatus != null && statusParam == failCollectionStatus?.value
+                        if (collectionFailure || failCollections || statusFailed) {
                             val response = respond("{}", HttpStatusCode.InternalServerError,
                                 headersOf("Content-Type", ContentType.Application.Json.toString()))
                             collectionFailureResponded?.complete(Unit)
                             response
                         } else {
-                            respond(collectionJson(subjectType), HttpStatusCode.OK,
+                            val items = customCollectionItems?.invoke(subjectType.toInt(), statusParam) ?: listOf(8 to 3)
+                            respond(collectionJson(subjectType, items), HttpStatusCode.OK,
                                 headersOf("Content-Type", ContentType.Application.Json.toString()))
                         }
                     } else {
@@ -826,5 +849,162 @@ class ProfileViewModelTest {
         assertNotNull(vm.uiState.value.moderation.report, "失败面板保留，可重试")
         assertFalse(vm.uiState.value.moderation.report!!.submitting, "提交结束")
         assertEquals(ReportReason.ABUSE.value, vm.uiState.value.moderation.report?.reason, "已选原因保留")
+    }
+
+    // ---- 收藏状态筛选 ----
+
+    @Test
+    fun `条目收藏默认全部状态不传type_选状态后按CollectionType请求并更新列表与总数`() = runBlocking {
+        customCollectionItems = { subjectType, status ->
+            when (subjectType to status) {
+                SubjectType.ANIME.value to null -> listOf(10 to 2, 11 to 2, 12 to 3)
+                SubjectType.ANIME.value to CollectionType.DONE.value -> listOf(10 to 2, 11 to 2)
+                SubjectType.ANIME.value to CollectionType.DROPPED.value -> emptyList()
+                SubjectType.BOOK.value to CollectionType.DONE.value -> listOf(20 to 2)
+                SubjectType.BOOK.value to null -> listOf(20 to 2, 21 to 1)
+                else -> emptyList()
+            }
+        }
+        val vm = makeViewModel()
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.ANIME))
+        awaitUntil("默认全部动画就绪") { vm.uiState.value.shelf.subjects is Load.Ready }
+        assertNull(vm.uiState.value.shelf.status)
+        assertEquals(listOf(SubjectType.ANIME.value.toString() to null), collectionQueries)
+        assertEquals(3, (shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects).total)
+
+        vm.selectShelfStatus(CollectionType.DROPPED)
+        awaitUntil("抛弃状态就绪") {
+            vm.uiState.value.shelf.status == CollectionType.DROPPED &&
+                vm.uiState.value.shelf.subjects is Load.Ready &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.isEmpty() == true
+        }
+        assertEquals(SubjectType.ANIME.value.toString() to CollectionType.DROPPED.value.toString(), collectionQueries.last())
+        val droppedContent = shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects
+        assertEquals(0, droppedContent.total)
+        assertTrue(droppedContent.list.isConfirmedEmpty)
+
+        vm.selectShelfStatus(CollectionType.DONE)
+        awaitUntil("看过状态就绪") {
+            vm.uiState.value.shelf.status == CollectionType.DONE &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(10, 11)
+        }
+        assertEquals(2, (shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects).total)
+
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.BOOK))
+        awaitUntil("书籍读过就绪") {
+            vm.uiState.value.shelf.category == ShelfCategory.SubjectDomain(SubjectType.BOOK) &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(20)
+        }
+        assertEquals(CollectionType.DONE, vm.uiState.value.shelf.status)
+        assertEquals(SubjectType.BOOK.value.toString() to CollectionType.DONE.value.toString(), collectionQueries.last())
+        assertEquals(1, (shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects).total)
+
+        vm.selectShelfStatus(null)
+        awaitUntil("书籍全部状态就绪") {
+            vm.uiState.value.shelf.status == null &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(20, 21)
+        }
+        assertEquals(SubjectType.BOOK.value.toString() to null, collectionQueries.last())
+        assertEquals(2, (shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects).total)
+    }
+
+    @Test
+    fun `本人收藏选状态按CollectionType请求且下拉刷新保留当前状态`() = runBlocking {
+        customCollectionItems = { subjectType, status ->
+            when (subjectType to status) {
+                SubjectType.BOOK.value to null -> listOf(30 to 2, 31 to 3)
+                SubjectType.BOOK.value to CollectionType.DONE.value -> listOf(30 to 2)
+                else -> emptyList()
+            }
+        }
+        val vm = makeViewModel(username = null)
+        awaitUntil("本人资料就绪") { vm.uiState.value.user?.username == "fixture_user" }
+
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.BOOK))
+        awaitUntil("本人书籍全部就绪") { vm.uiState.value.shelf.subjects.valueOrNull()?.size == 2 }
+        assertEquals(SubjectType.BOOK.value.toString() to null, collectionQueries.last())
+
+        vm.selectShelfStatus(CollectionType.DONE)
+        awaitUntil("本人书籍读过就绪") {
+            vm.uiState.value.shelf.status == CollectionType.DONE &&
+                collectionQueries.last() == (SubjectType.BOOK.value.toString() to CollectionType.DONE.value.toString()) &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(30)
+        }
+
+        val countBeforeRefresh = collectionQueries.size
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.BOOK), refresh = true)
+        awaitUntil("下拉刷新发出") { collectionQueries.size > countBeforeRefresh }
+        awaitUntil("下拉刷新结束") { !vm.uiState.value.shelf.subjectsRefreshing }
+        assertEquals(SubjectType.BOOK.value.toString() to CollectionType.DONE.value.toString(), collectionQueries.last())
+    }
+
+    @Test
+    fun `快速切换收藏状态时慢回包的旧状态结果不会覆盖新状态`() = runBlocking {
+        val doneGate = CompletableDeferred<Unit>()
+        collectionStatusGates = mapOf(CollectionType.DONE to doneGate)
+        customCollectionItems = { _, status ->
+            when (status) {
+                CollectionType.DONE.value -> listOf(100 to 2, 101 to 2)
+                CollectionType.DROPPED.value -> listOf(200 to 5)
+                else -> listOf(100 to 2, 101 to 2, 200 to 5)
+            }
+        }
+        val vm = makeViewModel()
+        vm.awaitOthersReady()
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.ANIME))
+        awaitUntil("全部动画就绪") { vm.uiState.value.shelf.subjects is Load.Ready }
+        val viewModelJob = vm.viewModelScope.coroutineContext[Job]!!
+        val jobsBeforeSwitch = viewModelJob.children.toSet()
+
+        vm.selectShelfStatus(CollectionType.DONE)
+        awaitUntil("看过请求已发出") {
+            collectionQueries.any { it.second == CollectionType.DONE.value.toString() }
+        }
+        assertEquals(Load.Pending, vm.uiState.value.shelf.subjects, "切换状态后旧列表应清空进入等待")
+
+        vm.selectShelfStatus(CollectionType.DROPPED)
+        awaitUntil("抛弃状态就绪") {
+            vm.uiState.value.shelf.status == CollectionType.DROPPED &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(200)
+        }
+
+        doneGate.complete(Unit)
+        awaitUntil("状态切换发起的协程全部结束") {
+            viewModelJob.children.none { it !in jobsBeforeSwitch }
+        }
+        assertEquals(CollectionType.DROPPED, vm.uiState.value.shelf.status)
+        assertEquals(listOf(200), vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId })
+    }
+
+    @Test
+    fun `筛选状态加载失败时可切回全部状态恢复`() = runBlocking {
+        failCollectionStatus = CollectionType.DROPPED
+        customCollectionItems = { _, status ->
+            if (status == null) listOf(10 to 2, 11 to 3) else emptyList()
+        }
+        val vm = makeViewModel()
+        vm.selectShelf(ShelfCategory.SubjectDomain(SubjectType.ANIME))
+        awaitUntil("全部状态就绪") { vm.uiState.value.shelf.subjects.valueOrNull()?.size == 2 }
+
+        vm.selectShelfStatus(CollectionType.DROPPED)
+        awaitUntil("抛弃状态失败") { vm.uiState.value.shelf.subjects is Load.Failed }
+        assertNull((shelfContentOf(vm.uiState.value.shelf) as ProfileShelfContent.Subjects).total)
+
+        vm.selectShelfStatus(null)
+        awaitUntil("切回全部状态恢复") {
+            vm.uiState.value.shelf.status == null &&
+                vm.uiState.value.shelf.subjects.valueOrNull()?.map { it.subjectId } == listOf(10, 11)
+        }
+    }
+
+    @Test
+    fun `加载中与失败态的收藏总数为null不伪造零`() {
+        val pending = shelfContentOf(ShelfState(category = ShelfCategory.SubjectDomain(SubjectType.ANIME), subjects = Load.Pending))
+        val failed = shelfContentOf(ShelfState(category = ShelfCategory.SubjectDomain(SubjectType.ANIME), subjects = Load.Failed(Failure.Offline)))
+        val empty = shelfContentOf(ShelfState(category = ShelfCategory.SubjectDomain(SubjectType.ANIME), subjects = Load.Ready(emptyList())))
+
+        assertNull((pending as ProfileShelfContent.Subjects).total, "加载中不得伪造 0 总数")
+        assertNull((failed as ProfileShelfContent.Subjects).total, "失败态不得伪造 0 总数")
+        assertEquals(0, (empty as ProfileShelfContent.Subjects).total, "确认空列表时真实总数为 0")
     }
 }

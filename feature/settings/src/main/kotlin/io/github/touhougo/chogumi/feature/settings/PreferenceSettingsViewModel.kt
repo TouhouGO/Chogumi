@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 
-/** 外观、首页与进度、评分与社区三个分类页共用的状态：本地偏好与桌面图标。 */
+/** 外观、首页/进度/探索、评分与社区三个分类页共用的状态：本地偏好与桌面图标。 */
 data class PreferenceSettingsUiState(
     val themeMode: ThemeMode = ThemeMode.FOLLOW_SYSTEM,
     val themePreferences: ThemePreferences = ThemePreferences(),
@@ -49,6 +49,8 @@ data class PreferenceSettingsUiState(
     val toWatchLimit: Int = ToWatchLimit.DEFAULT,
     /** 进度页启动时打开的分类（null = 全部）：本地偏好，下次建进度页时生效。 */
     val progressDefaultType: SubjectType? = null,
+    /** 探索页点顶部搜索框默认进入「全部」分类：本地偏好，切换即时生效。 */
+    val exploreSearchAll: Boolean = false,
     /** 阅读字号档位：本地偏好，帖子与楼层正文跟随。 */
     val readingTextSize: ReadingTextSize = ReadingTextSize.DEFAULT,
     /** 封面画质档位：本地偏好，作品封面跟随。 */
@@ -57,7 +59,7 @@ data class PreferenceSettingsUiState(
     val simpleBack: Boolean = false,
 )
 
-/** 外观、首页与进度、评分与社区三个分类页的界面事件（失败提示不在这里：走 ViewModel 的 `failures`）。 */
+/** 外观、首页/进度/探索、评分与社区三个分类页的界面事件（失败提示不在这里：走 ViewModel 的 `failures`）。 */
 interface PreferenceSettingsActions {
     fun onThemeModeChange(value: ThemeMode)
 
@@ -85,6 +87,9 @@ interface PreferenceSettingsActions {
     /** 进度页默认分类变更（null = 全部）。 */
     fun onProgressDefaultTypeChange(value: SubjectType?)
 
+    /** 探索页搜索默认进入「全部」开关切换。 */
+    fun onExploreSearchAllChange(value: Boolean)
+
     /** 阅读字号档位变更。 */
     fun onReadingTextSizeChange(value: ReadingTextSize)
 
@@ -107,7 +112,7 @@ interface PreferenceSettingsActions {
     fun onAppIconChange(value: AppIcon)
 }
 
-/** 外观、首页与进度、评分与社区三个分类页的 ViewModel（写偏好即时生效，主题经 ShellViewModel 联动）。 */
+/** 外观、首页/进度/探索、评分与社区三个分类页的 ViewModel（写偏好即时生效，主题经 ShellViewModel 联动）。 */
 class PreferenceSettingsViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val displayScaleRepository: DisplayScaleRepository,
@@ -198,6 +203,11 @@ class PreferenceSettingsViewModel(
         viewModelScope.launchWrite(failures) { preferencesRepository.setProgressDefaultType(value) }
     }
 
+    /** 探索页搜索默认进入「全部」：只写偏好，界面状态只从 `preferencesRepository.exploreSearchAll` 的 collect 来（单一真源）。 */
+    override fun onExploreSearchAllChange(value: Boolean) {
+        viewModelScope.launchWrite(failures) { preferencesRepository.setExploreSearchAll(value) }
+    }
+
     /** 阅读字号：只写偏好，界面状态只从 `preferencesRepository.readingTextSize` 的 collect 来（单一真源）。 */
     override fun onReadingTextSizeChange(value: ReadingTextSize) {
         viewModelScope.launchWrite(failures) { preferencesRepository.setReadingTextSize(value) }
@@ -229,6 +239,7 @@ class PreferenceSettingsViewModel(
                 mirror(preferencesRepository.showPersonalCoverScores) { copy(showPersonalCoverScores = it) },
                 mirror(preferencesRepository.toWatchLimit) { copy(toWatchLimit = it) },
                 mirror(preferencesRepository.progressDefaultType) { copy(progressDefaultType = it) },
+                mirror(preferencesRepository.exploreSearchAll) { copy(exploreSearchAll = it) },
                 mirror(preferencesRepository.readingTextSize) { copy(readingTextSize = it) },
                 mirror(preferencesRepository.coverQuality) { copy(coverQuality = it) },
                 mirror(preferencesRepository.simpleBack) { copy(simpleBack = it) },

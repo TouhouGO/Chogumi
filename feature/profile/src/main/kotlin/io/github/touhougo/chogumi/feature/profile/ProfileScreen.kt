@@ -36,6 +36,7 @@ import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.paging.PagedList
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.model.AppFeatures
+import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.FloorReading
 import io.github.touhougo.chogumi.core.model.TimelineItemBo
@@ -182,6 +183,7 @@ fun ProfileScreen(
             onOpenShelf = viewModel::openShelf,
             onTimelineShown = viewModel::openTimeline,
             onSelectShelf = { viewModel.selectShelf(it) },
+            onSelectShelfStatus = viewModel::selectShelfStatus,
             onRefreshShelf = { viewModel.selectShelf(it, refresh = true) },
             onLoadMoreShelf = viewModel::loadMoreShelf,
             onOpenSocial = viewModel::openSocial,
@@ -255,6 +257,7 @@ internal fun ProfileContent(
     /** 「动态」第一次出现在屏幕上：取这个人的动态。 */
     onTimelineShown: () -> Unit,
     onSelectShelf: (ShelfCategory) -> Unit,
+    onSelectShelfStatus: (CollectionType?) -> Unit,
     onRefreshShelf: (ShelfCategory) -> Unit,
     onLoadMoreShelf: () -> Unit,
     onOpenSocial: () -> Unit,
@@ -506,6 +509,7 @@ internal fun ProfileContent(
                         ProfileTab.SHELF -> shelfItems(
                             state = shelf,
                             isSelf = isSelf,
+                            onStatusChange = onSelectShelfStatus,
                             onCharacterPersonTabChange = { onSelectShelf(ShelfCategory.CharacterPerson(it)) },
                             onSubjectClick = onSubjectClick,
                             onCharacterClick = onCharacterClick,

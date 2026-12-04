@@ -3,13 +3,8 @@ package io.github.touhougo.chogumi.shell
 
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -35,6 +30,8 @@ import io.github.touhougo.chogumi.core.ui.common.LocalIndexPicker
 import io.github.touhougo.chogumi.core.ui.common.LocalUserCareerCard
 import io.github.touhougo.chogumi.core.ui.common.navigation.AppNavDisplay
 import io.github.touhougo.chogumi.core.ui.common.navigation.AppNavigator
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import io.github.touhougo.chogumi.core.ui.common.navigation.PageSheetRegistry
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
@@ -81,7 +78,7 @@ import io.github.touhougo.chogumi.feature.subjectdetails.SubjectRelationsScreen
 import io.github.touhougo.chogumi.feature.subjectdetails.SubjectReviewsScreen
 import io.github.touhougo.chogumi.feature.subjectdetails.SubjectTopicsScreen
 import io.github.touhougo.chogumi.feature.subjectdetails.TopicScreen
-import io.github.touhougo.chogumi.feature.timeline.TimelineScreen
+import io.github.touhougo.chogumi.feature.timeline.TimelineFeed
 
 /** 页面区：当前返回栈交给 [NavDisplay]，转场只用 core:ui 的唯一定义（ChogumiTransitions.kt）。 */
 @Composable
@@ -91,14 +88,23 @@ fun AppEntries(
     account: SignedInAccount?,
     sheets: PageSheetRegistry,
     progressEntryRequests: ProgressEntryRequests,
+    communityEntryRequests: CommunityEntryRequests,
     inboxRequests: InboxRequests,
     simpleBack: Boolean,
 ) {
     // 页面在测量时读这份状态而不是建页时的快照：底栏高度随系统导航条变化（切换手势 / 三键导航）时，
     // 已经建好的页面也跟着重排
     val currentBottomPadding = rememberUpdatedState(bottomPadding)
-    val entries = remember(navigator, account, progressEntryRequests, inboxRequests) {
-        appEntries(navigator::navigate, navigator::goBack, account, progressEntryRequests, inboxRequests, bottomPadding = { currentBottomPadding.value })
+    val entries = remember(navigator, account, progressEntryRequests, communityEntryRequests, inboxRequests) {
+        appEntries(
+            navigator::navigate,
+            navigator::goBack,
+            account,
+            progressEntryRequests,
+            communityEntryRequests,
+            inboxRequests,
+            bottomPadding = { currentBottomPadding.value },
+        )
     }
     val userCareerCard = remember(navigator, account) { userCareerCardOf(navigator::navigate, account) }
     CompositionLocalProvider(LocalUserCareerCard provides userCareerCard, LocalIndexPicker provides indexPicker) {
@@ -122,6 +128,12 @@ internal fun exploreSearchRoute(criteria: SearchCriteria, title: String?, openFi
 
 /** 探索页的放送表语义只在接线层变成 Route。 */
 internal fun exploreCalendarRoute(): Route = Route.Calendar
+
+/** 首页动态入口只在接线层写请求并切到社区 tab。 */
+internal fun openCommunityFeed(communityEntryRequests: CommunityEntryRequests, navigate: (Route) -> Unit) {
+    communityEntryRequests.open(CommunityPage.FEED)
+    navigate(Route.Community)
+}
 
 /** 目录目标只在接线层变成页面 Route；类别反查复用 core:model 的唯一映射。 */
 internal fun indexTargetRoute(target: IndexTarget): Route = when (target.category) {
@@ -151,6 +163,7 @@ internal fun appEntries(
     goBack: () -> Unit,
     account: SignedInAccount?,
     progressEntryRequests: ProgressEntryRequests,
+    communityEntryRequests: CommunityEntryRequests,
     inboxRequests: InboxRequests,
     bottomPadding: () -> Dp,
 ): (NavKey) -> NavEntry<NavKey> {
@@ -212,7 +225,7 @@ internal fun appEntries(
                         progressEntryRequests.open(type)
                         navigate(Route.Progress)
                     },
-                    onFeedClick = { navigate(Route.Feed) },
+                    onFeedClick = { openCommunityFeed(communityEntryRequests, navigate) },
                     modifier = aboveBottomBar,
                 )
             } else {
@@ -252,6 +265,16 @@ internal fun appEntries(
                 onConversation = { navigate(Route.PmConversation(it)) },
                 onWrite = { navigate(Route.PmWrite()) },
                 inboxRequests = inboxRequests,
+                feedContent = { snackbar, publishRequests ->
+                    TimelineFeed(
+                        isLoggedIn = isLoggedIn,
+                        onLogin = toLogin,
+                        onSubjectClick = toSubject,
+                        onUserClick = toUser,
+                        snackbar = snackbar,
+                        publishRequests = publishRequests,
+                    )
+                },
                 modifier = aboveBottomBar,
             )
         }
@@ -265,17 +288,6 @@ internal fun appEntries(
                 onBack = goBack,
                 onNetworkClick = { navigate(Route.SettingsPage(SettingsSection.NETWORK)) },
                 onSettingsClick = toSettings,
-            )
-        }
-        entry<Route.Feed> {
-            TimelineScreen(
-                isLoggedIn = isLoggedIn,
-                onLogin = toLogin,
-                onSubjectClick = toSubject,
-                onUserClick = toUser,
-                onBack = goBack,
-                // 列表铺满整页、内容不叠系统导航条
-                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
             )
         }
         entry<Route.Calendar> {

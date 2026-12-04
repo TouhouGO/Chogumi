@@ -20,6 +20,8 @@ import io.github.touhougo.chogumi.core.model.GroupSummaryBo
 import io.github.touhougo.chogumi.core.model.GroupTopicScope
 import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.RakuenFilter
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -91,7 +93,7 @@ class CommunityRakuenFilterTest {
 
     private suspend fun openRakuen() {
         viewModel = withContext(main.dispatcher) {
-            CommunityViewModel(community, groups, GroupMuteRepository(FakeMutedGroupDao(), fixedViewer()), AppClock { 0 }, NoBlockedUsers())
+            CommunityViewModel(community, groups, GroupMuteRepository(FakeMutedGroupDao(), fixedViewer()), AppClock { 0 }, NoBlockedUsers(), CommunityEntryRequests())
         }
         withContext(main.dispatcher) { viewModel.open(CommunityPage.RAKUEN, isLoggedIn = false) }
     }

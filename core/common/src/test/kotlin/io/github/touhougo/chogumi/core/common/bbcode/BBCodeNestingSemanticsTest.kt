@@ -105,6 +105,60 @@ class BBCodeNestingSemanticsTest {
         assertTrue(ast.plainText.contains("没有闭合"))
     }
 
+    // ---- 未闭合的成对标签：回退字面，不吞掉后续正文 ----
+
+    @Test
+    fun `未闭合的 mask 与 img 退回字面文本，不吞掉后续条目`() {
+        val reply = "感谢反馈，逐条回复一下：\n\n" +
+            "1. [mask] 里嵌套 [img] 只显示 [图片]：确认是问题\n" +
+            "2. 第二条回复\n" +
+            "3. 第三条回复\n" +
+            "4. 第四条回复"
+        val ast = parse(reply)
+        assertTrue(ast.nodes.none { it is BBCodeNode.Mask || it is BBCodeNode.Image }, "未闭合的 mask/img 不得吞掉正文：$ast")
+        assertEquals(reply, ast.plainText)
+    }
+
+    @Test
+    fun `未闭合的 img photo mask url user subject 各自按字面保留`() {
+        val samples = listOf(
+            "关于 [img] 的说明\n第二行",
+            "关于 [photo=123] 的说明\n第二行",
+            "关于 [mask] 的说明\n第二行",
+            "关于 [url=https://bgm.tv] 的说明\n第二行",
+            "关于 [user=alice] 的说明\n第二行",
+            "关于 [subject=12] 的说明\n第二行",
+        )
+        samples.forEach { source ->
+            val ast = parse(source)
+            assertEquals(listOf(BBCodeNode.Text(source)), ast.nodes, "$source 必须完整保留为字面文本")
+        }
+    }
+
+    @Test
+    fun `前文有未闭合 img 且后文有真实闭合 img 时，前文按字面保留且后文正常成图`() {
+        val multiline = "1. [mask] 里嵌套 [img] 只显示 [图片]\n2. 附图：[img]https://example.invalid/real.png[/img]\n3. 结束"
+        val multiAst = parse(multiline)
+        assertEquals(listOf("https://example.invalid/real.png"), multiAst.nodes.filterIsInstance<BBCodeNode.Image>().map { it.url })
+        assertTrue(multiAst.nodes.none { it is BBCodeNode.Mask }, "未闭合的 mask 不得吃掉整段：$multiAst")
+        assertTrue(multiAst.plainText.contains("1. [mask] 里嵌套 [img] 只显示 [图片]"), "前文字面标签不得丢失：${multiAst.plainText}")
+        assertTrue(multiAst.plainText.contains("3. 结束"), "图片后的正文不得丢失：${multiAst.plainText}")
+
+        val sameLine = "说明 [img] 用法：[img]https://example.invalid/same.png[/img] 完"
+        val sameAst = parse(sameLine)
+        assertEquals(listOf("https://example.invalid/same.png"), sameAst.nodes.filterIsInstance<BBCodeNode.Image>().map { it.url })
+        assertTrue(sameAst.plainText.startsWith("说明 [img] 用法："), "同行前一个未闭合 [img] 保留字面：${sameAst.plainText}")
+        assertTrue(sameAst.plainText.endsWith(" 完"), "同行结尾文字保留：${sameAst.plainText}")
+    }
+
+    @Test
+    fun `多余的未闭合 mask 后跟闭合 mask 时，闭合后的正文不被吞进遮罩`() {
+        val source = "1. [mask] 说明\n2. [mask]真剧透[/mask]\n3. 后文"
+        val ast = parse(source)
+        val last = ast.nodes.last() as? BBCodeNode.Text
+        assertEquals("\n3. 后文", last?.value, "闭合标签之后的正文不得被吞进遮罩：$ast")
+    }
+
     // ---- 链接与图片 ----
 
     @Test

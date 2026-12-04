@@ -126,7 +126,7 @@ data class HomeUiState(
     /** 「继续」候选被顶部全覆盖：不画列表与 chip，只留一行「查看全部进度」入口。 */
     val continueCollapsed: Boolean = false,
     val doingItems: List<UserCollectionBo> = emptyList(),
-    /** 「好友在看」区块：五类有一类成功即可就绪，全部失败为 Failed；就绪空结果隐藏，等待与失败仍显示反馈。 */
+    /** 「好友在看」区块：五类有一类成功即可就绪，全部失败为 Failed；就绪空结果收为一行动态入口，等待与失败仍显示反馈。 */
     val friends: Load<List<FriendSubjectGroupBo>> = Load.Pending,
     val pendingVisuals: Map<Int, EpPendingVisual> = emptyMap(),
     /**

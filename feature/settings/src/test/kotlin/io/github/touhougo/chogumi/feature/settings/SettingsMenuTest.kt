@@ -56,7 +56,7 @@ class SettingsMenuTest {
         val opened = mutableListOf<SettingsSection>()
         showSections { opened += it }
 
-        listOf("外观", "首页与进度", "评分与社区", "内容过滤", "通知", "更新", "网络").forEach { title ->
+        listOf("外观", "首页、进度与探索", "评分与社区", "内容过滤", "通知", "更新", "网络").forEach { title ->
             // 惰性列表：靠下的分类行要先滚到，才在组合里
             compose.onNodeWithTag(SettingsListTag).performScrollToNode(hasText(title) and hasClickAction())
             compose.onNode(hasText(title) and hasClickAction()).performClick()

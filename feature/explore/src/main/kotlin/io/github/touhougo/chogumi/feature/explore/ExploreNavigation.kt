@@ -2,6 +2,22 @@ package io.github.touhougo.chogumi.feature.explore
 
 import io.github.touhougo.chogumi.core.model.ExploreEntry
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.SubjectType
+
+/**
+ * 探索页顶部搜索框对应的初始搜索条件（唯一判定点）：
+ * - [searchAllByDefault] 为 false（默认）时按当前选中的分类 [selectedType] 进入；
+ * - 为 true 时不限定分类（进入「全部」范围，查看搜索历史并跨分类搜索）。
+ *
+ * 探索页顶部搜索框的提示语（经 [SearchCriteria.searchHint]）与点击跳转共用这一份条件；
+ * 入口行、货架、方块与年代尺继续走各自的条件，不经这里。
+ */
+internal fun exploreSearchBarCriteria(
+    selectedType: SubjectType,
+    searchAllByDefault: Boolean,
+): SearchCriteria = SearchCriteria(
+    subjectType = if (searchAllByDefault) null else selectedType,
+)
 
 /**
  * [ExploreEntry] → 页面导航语义的唯一映射。
