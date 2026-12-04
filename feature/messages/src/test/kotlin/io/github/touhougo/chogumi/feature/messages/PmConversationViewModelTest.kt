@@ -498,13 +498,46 @@ class PmConversationViewModelTest {
 
     @Test
     fun `草稿按收件人与线存_再写给同一个人时没写完的还在`() = runBlocking {
-        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_USERNAME/0", title = "主题", text = "没写完", now = 1L)
+        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_ID/0", title = "主题", text = "没写完", now = 1L)
 
         val vm = open(PmChatKey.Peer(PEER_USERNAME))
 
         awaitUntil("编辑器已弹出") { vm.uiState.value.composer.target != null }
         assertEquals("没写完", vm.uiState.value.composer.text)
         assertEquals("主题", vm.uiState.value.composer.title)
+
+        withContext(main.dispatcher) {
+            vm.composer.edit(ComposerDraft(title = "主题", text = "续写第一封"))
+            vm.composer.close()
+            vm.reply()
+        }
+        awaitUntil("续写草稿重新打开") { vm.uiState.value.composer.target != null }
+        assertEquals("续写第一封", vm.uiState.value.composer.text)
+        assertEquals("$PEER_ID/0", vm.uiState.value.composer.target?.draftKey)
+    }
+
+    @Test
+    fun `自定义用户名且已知uid的已有会话保留按uid索引的线草稿并可续写`() = runBlocking {
+        site.conversations[CONVERSATION] = TWO_THREADS
+            .replace("/user/400100", "/user/alice")
+            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
+        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_ID/500003", title = "旧标题", text = "旧线草稿", now = 1L)
+
+        val vm = open(PmChatKey.Conversation(CONVERSATION))
+        withContext(main.dispatcher) { vm.reply() }
+        awaitUntil("回复面板已打开") { vm.uiState.value.composer.target != null }
+
+        assertEquals("旧线草稿", vm.uiState.value.composer.text)
+        assertEquals("旧标题", vm.uiState.value.composer.title)
+        assertEquals("$PEER_ID/500003", vm.uiState.value.composer.target?.draftKey)
+
+        withContext(main.dispatcher) {
+            vm.composer.edit(ComposerDraft(title = "旧标题", text = "续写线草稿"))
+            vm.composer.close()
+            vm.reply()
+        }
+        awaitUntil("续写线草稿重新打开") { vm.uiState.value.composer.target != null }
+        assertEquals("续写线草稿", vm.uiState.value.composer.text)
     }
 
     @Test

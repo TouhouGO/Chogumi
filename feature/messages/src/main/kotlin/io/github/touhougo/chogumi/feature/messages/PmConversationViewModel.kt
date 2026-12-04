@@ -71,8 +71,8 @@ data class PmReplyTarget(
         receiverId = receiverId,
     )
 
-    /** 草稿的键：收件人与线（新信是 0），同一个人的同一条线一份草稿。 */
-    val draftKey: String get() = "$receiver/${threadId ?: 0}"
+    /** 草稿的键：已知对方正数 uid 时按 uid，未知（默认头像且自定义用户名）时按收件人用户名，与线号（新信是 0）组成键。 */
+    val draftKey: String get() = "${receiverId?.takeIf { it > 0 } ?: receiver}/${threadId ?: 0}"
 }
 
 /**
