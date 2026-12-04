@@ -18,6 +18,11 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**扩展本地持久化键以兼容新场景时，保留既有稳定主键、只在缺失时回退新键，且不顺手改掉旧键回归用例。** 本地草稿表按精确键查询，没有自动迁移时把已知正数 UID 的短信草稿键整体换成用户名，用户升级后写给自定义用户名对象的未发出草稿就会读不出来；同时在单测里把预置的旧 UID 键改成新键，等于亲手抹掉了升级兼容回归。已知正数 UID 时沿用 UID 键，仅在 UID 未知（默认头像且自定义用户名）时回退用户名键，既兼容既有草稿又避免 `0/...` 撞键。
+- 出事：#67 初版（`875052a`）把 `PmReplyTarget.draftKey` 一律改为 `"$receiver/${threadId ?: 0}"`，并将 `PmConversationViewModelTest` 既有的 `"$PEER_ID/0"` 预置草稿改写成 `"$PEER_USERNAME/0"`，导致升级后既有按 UID 保存的未发出草稿无法读取；Codex 审查发现。
+- 修好：#67（`036549f`，`PmReplyTarget.draftKey` 改为 `"${receiverId?.takeIf { it > 0 } ?: receiver}/${threadId ?: 0}"`，恢复 `"$PEER_ID/0"` 回归用例并补齐 `"$PEER_ID/500003"` 线草稿续写与默认头像 `alice` / `bob` 隔离测试；先红单测 `PmConversationViewModelTest` 在旧实现上分别红 `org.junit.ComparisonFailure: expected:<[没写完]> but was:<[]>` 与 `org.junit.ComparisonFailure: expected:<[旧线草稿]> but was:<[]>`）。
+- Seen 1×（2026-12-04）。
+
 **跨 tab 切到目标根页的特定页签或面板时，同步清掉目标 tab 已压入的子页栈、露出根页。** `AppNavigator.navigate(tab)` 会原样保留目标 tab 既有的返回栈：目标 tab 上面还压着子页（如「全部小组」「作品详情」）时，登记入口请求后再只切 tab，只会把页签或面板改在被遮住的根页下面，用户看到的仍是旧子页。这类「直达根页某视图」的兄弟入口应共用 `AppNavigator.openTabRoot(tab)`（清子页但不发底栏回顶事件）。
 - 出事：#64 初版 `openCommunityFeed`、兄弟入口 `onProgress` 与系统通知 `linkRoutes` 均只调 `navigator.navigate(Route.Community / Route.Progress)`，目标 tab 栈上压着子页时切换后仍停在子页；Codex 审查发现。
 - 修好：#64（`19e3bba`，`AppNavigator` 新增 `openTabRoot(tab)` 与 `selectTab` 共用 `popToRoot(stack)`，并将 `openCommunityFeed`、`openProgress`、`openLinkRoute` 三处兄弟入口收口到 `openTabRoot`；先红单测 `TabRootNavigationTest` 在旧实现上分别红 `java.lang.AssertionError: 目标社区 tab 必须回到第一层`、`java.lang.AssertionError: 目标进度 tab 必须回到第一层`、`java.lang.AssertionError: 通知切到社区必须露出第一层`）。
