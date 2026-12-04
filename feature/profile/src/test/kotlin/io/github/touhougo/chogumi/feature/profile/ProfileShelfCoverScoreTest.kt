@@ -151,6 +151,7 @@ class ProfileShelfCoverScoreTest {
                             shelfItems(
                                 state = shelf,
                                 isSelf = true,
+                                onStatusChange = {},
                                 onCharacterPersonTabChange = {},
                                 onSubjectClick = {},
                                 onCharacterClick = {},
@@ -213,6 +214,7 @@ class ProfileShelfCoverScoreTest {
                             shelfItems(
                                 state = shelf,
                                 isSelf = false,
+                                onStatusChange = {},
                                 onCharacterPersonTabChange = {},
                                 onSubjectClick = {},
                                 onCharacterClick = {},
@@ -271,6 +273,7 @@ class ProfileShelfCoverScoreTest {
                             shelfItems(
                                 state = shelf,
                                 isSelf = true,
+                                onStatusChange = {},
                                 onCharacterPersonTabChange = {},
                                 onSubjectClick = {},
                                 onCharacterClick = {},

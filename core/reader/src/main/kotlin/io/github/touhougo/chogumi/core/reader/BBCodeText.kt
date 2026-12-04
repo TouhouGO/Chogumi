@@ -33,7 +33,6 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -61,7 +60,6 @@ import io.github.touhougo.chogumi.core.common.bbcode.BBCodeNode
 import io.github.touhougo.chogumi.core.common.bbcode.SectionLayout
 import io.github.touhougo.chogumi.core.common.bbcode.SmileyCatalog
 import io.github.touhougo.chogumi.core.common.bbcode.plainText
-import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.LocalInAppLinkHandler
 import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
 import io.github.touhougo.chogumi.core.ui.common.navigation.Route
@@ -81,8 +79,16 @@ import kotlin.math.roundToInt
  * Compose 里把图片/引用块塞进 `AnnotatedString` 是做不到的，
  * 而一张 `Text` 里又要能混排粗体、链接、表情。
  * 所以：
- * - **行内**（粗体/斜体/颜色/链接/表情）→ [AnnotatedString]，一次 Text 绘制；
+ * - **行内**（粗体/斜体/颜色/链接/表情/纯文字遮罩）→ [AnnotatedString]，一次 Text 绘制；
  * - **块级**（图片/引用/代码块）→ 独立 Composable，与行内片段按顺序排列。
+ *
+ * ## 遮罩（`[mask]`）的模型
+ *
+ * - 不含有效图片的遮罩保持纯行内路径（[Block.SpoilerBlock]，`maskGroup = null`），与前后文字同处一条文本流，
+ *   揭示状态按段各自存档（[rememberRevealedMasks]）；
+ * - 含一张或多张有效图片的遮罩分配一个栏内共享组号（`maskGroup`），在图片处切分为同组的文字片段与图片块：
+ *   文字片段照常并入前后行内流，图片走唯一的 [BBCodeImages] 管线并盖上同色遮罩；同组任意文字或遮罩图片被点按时
+ *   同步揭示，共享揭示状态按本栏内容摘要存档（[rememberRevealedMaskGroups]），未揭示的遮罩图片不进入全屏大图画廊。
  *
  * 这样既保住了富文本的排版连续性，又不需要自绘文本。
  */
@@ -134,14 +140,22 @@ private fun BBCodeColumn(
     // 表情只有这一种画法：不管整段是不是只有表情，一律进行内流、按字号定大小，与网页一致。
     // 不设「整段只有 1–3 个表情就放大单独画」的第二条路径：那样同一页里表情时大时小。
     val rows = remember(blocks) { blocks.toRows() }
-    // 全屏大图翻页的范围是这段正文里的全部图片；每个图片行记下它在其中的起始下标。
-    val imageUrls = remember(rows) { rows.filterIsInstance<Row.Images>().flatMap { row -> row.images.map { it.url } } }
-    val imageOffsets = remember(rows) {
-        var next = 0
-        rows.map { row -> if (row is Row.Images) next.also { next += row.images.size } else -1 }
+    val hasSharedMasks = remember(rows) { rows.hasSharedMasks() }
+    val sharedRevealed = if (hasSharedMasks) rememberRevealedMaskGroups(rows) else null
+    val revealedMaskGroups = sharedRevealed?.value.orEmpty()
+    val toggleMaskGroup = remember(sharedRevealed) {
+        sharedRevealed?.let { state ->
+            { group: Int -> state.value = if (group in state.value) state.value - group else state.value + group }
+        }
     }
-    var viewerIndex by rememberViewerIndex(imageUrls)
-    viewerIndex?.let { ImageViewer(imageUrls, startIndex = it, onDismiss = { viewerIndex = null }) }
+    // 全屏大图翻页的范围是这段正文里全部可见图片；未揭开的遮罩图片排除在画廊外，避免左右滑泄露剧透。
+    val gallery = remember(rows, revealSpoilers, revealedMaskGroups) {
+        imageGalleryOf(rows, revealSpoilers, revealedMaskGroups)
+    }
+    var viewerIndex by rememberViewerIndex(gallery.urls)
+    viewerIndex?.takeIf { it in gallery.urls.indices }?.let {
+        ImageViewer(gallery.urls, startIndex = it, onDismiss = { viewerIndex = null })
+    }
     // 每个文字行最近一次的排版结果：由 Text 的 onTextLayout 在**测量时同步**写入、同一次测量里读出，
     // 不是 snapshot 状态，不跨帧（折叠判定必须在同一次测量里定下来）。
     val textLayouts = remember(rows) { arrayOfNulls<TextLayoutResult>(rows.size) }
@@ -154,28 +168,44 @@ private fun BBCodeColumn(
         content = {
             rows.forEachIndexed { index, row ->
                 when (row) {
-                    is Row.InlineFlow -> InlineFlow(
-                        items = row.items,
-                        style = rowStyle,
-                        onUserClick = onUserClick,
-                        revealSpoilers = revealSpoilers,
-                        modifier = Modifier.layoutId(index),
-                        onTextLayout = { result -> textLayouts[index] = result },
-                    )
+                    is Row.InlineFlow -> {
+                        val rowHasSharedMasks = row.items.any { it is Block.SpoilerBlock && it.maskGroup != null }
+                        InlineFlow(
+                            items = row.items,
+                            style = rowStyle,
+                            onUserClick = onUserClick,
+                            revealSpoilers = revealSpoilers,
+                            modifier = Modifier.layoutId(index),
+                            revealedMaskGroups = if (rowHasSharedMasks) revealedMaskGroups else emptySet(),
+                            onMaskGroupClick = if (rowHasSharedMasks) toggleMaskGroup else null,
+                            onTextLayout = { result -> textLayouts[index] = result },
+                        )
+                    }
                     is Row.BlankLine -> Spacer(Modifier.layoutId(index).height(BlankLineHeight))
                     is Row.Images -> BBCodeImages(
                         images = row.images,
-                        onOpen = { i ->
-                            // 链接里的图片点了去链接（与网页一致），其余进全屏大图
-                            val link = row.images[i].link
-                            if (link != null) openLink(link, onInAppLink, uriHandler) else viewerIndex = imageOffsets[index] + i
+                        isHidden = { it.isHidden(revealSpoilers, revealedMaskGroups) },
+                        onImageClick = { i ->
+                            val image = row.images[i]
+                            val group = image.maskGroup
+                            if (group != null && image.isHidden(revealSpoilers, revealedMaskGroups)) {
+                                sharedRevealed?.let { it.value = it.value + group }
+                            } else {
+                                // 链接里的图片点了去链接（与网页一致），其余进全屏大图
+                                val link = image.link
+                                if (link != null) {
+                                    openLink(link, onInAppLink, uriHandler)
+                                } else {
+                                    gallery.indexOf[index to i]?.let { viewerIndex = it }
+                                }
+                            }
                         },
                         align = align,
                         modifier = Modifier.layoutId(index),
                     )
                     is Row.Single -> Box(Modifier.layoutId(index)) {
                         when (val block = row.block) {
-                            is Block.QuoteBlock -> QuoteBlock(block, style, onUserClick)
+                            is Block.QuoteBlock -> QuoteBlock(block, style, onUserClick, revealSpoilers)
                             is Block.Code -> CodeBlock(block.text)
                             is Block.Section -> SectionBlock(block, align, style, onUserClick, revealSpoilers)
                             is Block.Plugged -> block.content.Content()
@@ -413,7 +443,7 @@ internal fun List<Block>.toRows(): List<Row> {
 
 /** 只有半角空格、制表符、不换行空格的行内行（全角空格「　」是作者有意的留白，照常占一行）。 */
 private fun Row.isSpacesOnly(): Boolean =
-    this is Row.InlineFlow && items.all { it is Block.Inline && it.text.text.all { c -> c == ' ' || c == '\t' || c == '\u00A0' } }
+    this is Row.InlineFlow && items.all { it is Block.Inline && it.text.text.all(::isIgnorableSpace) }
 
 /**
  * 一行行内内容：文字、表情与遮罩交错。
@@ -430,27 +460,32 @@ internal fun InlineFlow(
     onUserClick: ((String) -> Unit)?,
     revealSpoilers: Boolean,
     modifier: Modifier = Modifier,
+    revealedMaskGroups: Set<Int> = emptySet(),
+    onMaskGroupClick: ((Int) -> Unit)? = null,
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
-    // 只有含遮罩的段落才有揭示状态（[rememberRevealedMasks]）；没有遮罩的段落不往存档里写任何东西。
-    val revealed = if (items.any { it is Block.SpoilerBlock }) rememberRevealedMasks(items) else null
+    // 只有含段落内独立遮罩的段落才持有段落级揭示状态（[rememberRevealedMasks]）；
+    // 含图遮罩的共享揭示状态由外层 [BBCodeColumn] 持有；没有遮罩的段落不往存档里写任何东西。
+    val revealed = if (items.any { it is Block.SpoilerBlock && it.maskGroup == null }) rememberRevealedMasks(items) else null
     val revealedMasks = revealed?.value.orEmpty()
     val linkColor = MaterialTheme.colorScheme.primary
     val onInAppLink = LocalInAppLinkHandler.current
     val darkTheme = isDarkThemeActive()
-    val imageMarker = stringResource(R.string.bbcode_image_marker)
-    val (annotated, placed) = remember(items, revealSpoilers, revealedMasks, linkColor, darkTheme, onInAppLink, onUserClick, imageMarker) {
+    val (annotated, placed) = remember(
+        items, revealSpoilers, revealedMasks, revealedMaskGroups, linkColor, darkTheme, onInAppLink, onUserClick, onMaskGroupClick,
+    ) {
         items.toInlineAnnotated(
             revealSpoilers = revealSpoilers,
             revealedMasks = revealedMasks,
             onMaskClick = { maskId ->
                 revealed?.let { it.value = if (maskId in it.value) it.value - maskId else it.value + maskId }
             },
+            revealedMaskGroups = revealedMaskGroups,
+            onMaskGroupClick = onMaskGroupClick,
             linkColor = linkColor,
             darkTheme = darkTheme,
             onInAppLink = onInAppLink,
             onUserClick = onUserClick,
-            imageMarker = imageMarker,
         )
     }
     if (placed.isEmpty()) {
@@ -488,6 +523,62 @@ private fun rememberRevealedMasks(items: List<Block>): MutableState<Set<Int>> {
 }
 
 /**
+ * 含图遮罩在整栏内的共享揭示状态，跟着这一栏的内容摘要（[rowsDigestOf]）走：同一遮罩里的文字与图片共用同一组号，
+ * 列表滚走或重建页面后首帧恢复，换了内容时不沿用旧揭示。未揭开任何组时不占存档。
+ */
+@Composable
+private fun rememberRevealedMaskGroups(rows: List<Row>): MutableState<Set<Int>> {
+    val identity = remember(rows) { rowsDigestOf(rows) }
+    val saver = remember(identity) {
+        keyedListSaver<MutableState<Set<Int>>>(
+            identity,
+            save = { state -> state.value.takeIf { it.isNotEmpty() }?.toList() },
+            restore = { saved -> mutableStateOf(saved.map { it as Int }.toSet()) },
+        )
+    }
+    return rememberSaveable(identity, saver = saver) { mutableStateOf(emptySet()) }
+}
+
+private fun List<Row>.hasSharedMasks(): Boolean = any { row ->
+    when (row) {
+        is Row.Images -> row.images.any { it.maskGroup != null }
+        is Row.InlineFlow -> row.items.any { it is Block.SpoilerBlock && it.maskGroup != null }
+        is Row.Single, Row.BlankLine -> false
+    }
+}
+
+/** 一张正文图片此刻是否处于未揭开的遮罩之下。 */
+internal fun Block.Image.isHidden(revealSpoilers: Boolean, revealedMaskGroups: Set<Int>): Boolean =
+    maskGroup != null && !revealSpoilers && maskGroup !in revealedMaskGroups
+
+/** 一栏正文当前可进入全屏看图画廊的图片地址及 `(行号, 行内下标) → 画廊页号` 映射。 */
+internal data class ImageGallery(
+    val urls: List<String>,
+    val indexOf: Map<Pair<Int, Int>, Int>,
+)
+
+/** 生成全屏看图画廊：跳过仍处于遮罩下的图片，避免从普通图滑入未揭开的剧透图。 */
+internal fun imageGalleryOf(
+    rows: List<Row>,
+    revealSpoilers: Boolean,
+    revealedMaskGroups: Set<Int>,
+): ImageGallery {
+    val urls = mutableListOf<String>()
+    val indexOf = mutableMapOf<Pair<Int, Int>, Int>()
+    rows.forEachIndexed { rowIndex, row ->
+        if (row is Row.Images) {
+            row.images.forEachIndexed { imageIndex, image ->
+                if (!image.isHidden(revealSpoilers, revealedMaskGroups)) {
+                    indexOf[rowIndex to imageIndex] = urls.size
+                    urls.add(image.url)
+                }
+            }
+        }
+    }
+    return ImageGallery(urls, indexOf)
+}
+
+/**
  * 全屏大图开在这段正文的第几张图（null = 没开），跟着这段的图片走（[keyedListSaver]）：转屏、切深浅色重建页面后
  * 大图还开着、停在原来那张；恢复时图片已经不是这些（帖子改过）就不恢复，旧下标不拿去翻新的图。
  * 键是图片地址的摘要（[digestOf]），定长。
@@ -506,12 +597,29 @@ private fun rememberViewerIndex(urls: List<String>): MutableState<Int?> {
     return rememberSaveable(identity, saver = saver) { mutableStateOf(null) }
 }
 
+private fun blockDigestPart(block: Block): String = when (block) {
+    is Block.Inline -> "T" + block.text.text
+    is Block.Plugged -> "P"
+    else -> block.toString()
+}
+
 /**
  * 一段内容的摘要（[digestOf]）。文字块取纯文字（遮罩不在文字块里，样式不影响哪个遮罩是哪个），
  * 其余块（遮罩、表情、图片……）都是数据类，取其文本形式。
  */
 internal fun contentDigestOf(items: List<Block>): String =
-    digestOf(items.map { block -> if (block is Block.Inline) "T" + block.text.text else block.toString() })
+    digestOf(items.map(::blockDigestPart))
+
+private fun rowsDigestOf(rows: List<Row>): String = digestOf(
+    rows.flatMap { row ->
+        when (row) {
+            is Row.InlineFlow -> listOf("F") + row.items.map(::blockDigestPart)
+            is Row.Images -> listOf("I") + row.images.map(::blockDigestPart)
+            is Row.Single -> listOf("S", blockDigestPart(row.block))
+            Row.BlankLine -> listOf("B")
+        }
+    },
+)
 
 /** 一串文字的 SHA-256 摘要（十六进制），段与段之间用 0 字节隔开：定长、跨进程不变，做存档的键。 */
 private fun digestOf(parts: List<String>): String {
@@ -609,15 +717,16 @@ internal fun List<Block>.toInlineAnnotated(
     revealSpoilers: Boolean = false,
     revealedMasks: Set<Int> = emptySet(),
     onMaskClick: ((Int) -> Unit)? = null,
+    revealedMaskGroups: Set<Int> = emptySet(),
+    onMaskGroupClick: ((Int) -> Unit)? = null,
     linkColor: Color = Color.Unspecified,
     darkTheme: Boolean = false,
     onInAppLink: ((Route) -> Unit)? = null,
     onUserClick: ((String) -> Unit)? = null,
-    imageMarker: String,
 ): Pair<AnnotatedString, List<Placed>> {
     val placed = mutableListOf<Placed>()
     var maskIndex = 0
-    fun leaves(hidden: Boolean) = InlineLeaves(imageMarker) { smiley ->
+    fun onSmiley(hidden: Boolean): AnnotatedString.Builder.(BBCodeNode.Smiley) -> Unit = { smiley ->
         appendSmiley(resolvableSmileyCode(smiley.code), smiley.code, placed, hidden)
     }
     val annotated = buildAnnotatedString {
@@ -626,23 +735,33 @@ internal fun List<Block>.toInlineAnnotated(
                 is Block.Inline -> append(block.text)
                 is Block.Smiley -> appendSmiley(block.code, block.rawCode, placed, hidden = false)
                 is Block.StyledSmiley ->
-                    append(buildText(listOf(block.node), linkColor, darkTheme, onInAppLink, onUserClick, leaves(hidden = false)))
+                    append(buildText(listOf(block.node), linkColor, darkTheme, onInAppLink, onUserClick, onSmiley(hidden = false)))
                 is Block.SpoilerBlock -> {
-                    val currentMaskId = maskIndex++
-                    val isRevealed = revealSpoilers || revealedMasks.contains(currentMaskId)
+                    val group = block.maskGroup
+                    val isRevealed: Boolean
+                    val tag: String
+                    val onClick: () -> Unit
+                    if (group != null) {
+                        isRevealed = revealSpoilers || group in revealedMaskGroups
+                        tag = "mask-group-$group"
+                        onClick = { onMaskGroupClick?.invoke(group) }
+                    } else {
+                        val currentMaskId = maskIndex++
+                        isRevealed = revealSpoilers || revealedMasks.contains(currentMaskId)
+                        tag = "mask-$currentMaskId"
+                        onClick = { onMaskClick?.invoke(currentMaskId) }
+                    }
                     val maskStyle = SpanStyle(
                         background = MaskColor,
                         color = if (isRevealed) MaskRevealedTextColor else MaskColor,
                     )
                     val link = LinkAnnotation.Clickable(
-                        tag = "mask-$currentMaskId",
+                        tag = tag,
                         styles = TextLinkStyles(style = maskStyle),
-                        linkInteractionListener = {
-                            onMaskClick?.invoke(currentMaskId)
-                        },
+                        linkInteractionListener = { onClick() },
                     )
                     withLink(link) {
-                        val innerText = buildText(block.children, linkColor, darkTheme, onInAppLink, onUserClick, leaves(hidden = !isRevealed))
+                        val innerText = buildText(block.children, linkColor, darkTheme, onInAppLink, onUserClick, onSmiley(hidden = !isRevealed))
                         val start = length
                         append(if (isRevealed) innerText else innerText.flatMapAnnotations { range ->
                             val nestedLink = range.item as? LinkAnnotation
@@ -665,9 +784,16 @@ internal fun List<Block>.toInlineAnnotated(
 /** 渲染单元：行内富文本，或一个需要独立 Composable 的块。 */
 internal sealed interface Block {
     data class Inline(val text: AnnotatedString) : Block
-    /** [link] 非 null 时这张图在链接里，点了去链接。 */
-    data class Image(val url: String, val width: Double?, val height: Double?, val link: String?) : Block
-    data class SpoilerBlock(val children: List<BBCodeNode>) : Block
+    /** [link] 非 null 时这张图在链接里，点了去链接；[maskGroup] 非 null 时归属栏内对应的共享遮罩组。 */
+    data class Image(
+        val url: String,
+        val width: Double?,
+        val height: Double?,
+        val link: String?,
+        val maskGroup: Int? = null,
+    ) : Block
+    /** [maskGroup] 为 null 表示段落内独立遮罩；非 null 表示与同组遮罩图片共用揭示状态。 */
+    data class SpoilerBlock(val children: List<BBCodeNode>, val maskGroup: Int? = null) : Block
     data class QuoteBlock(val children: List<BBCodeNode>) : Block
     data class Code(val text: String) : Block
 
@@ -707,6 +833,18 @@ internal fun List<BBCodeNode>.toBlocks(
     onUserClick: ((String) -> Unit)?,
     plugin: BBCodeBlockPlugin? = null,
 ): List<Block> {
+    var nextMaskGroup = 0
+    return toBlocksWithMaskGroups(linkColor, darkTheme, onInAppLink, onUserClick, plugin) { nextMaskGroup++ }
+}
+
+private fun List<BBCodeNode>.toBlocksWithMaskGroups(
+    linkColor: Color,
+    darkTheme: Boolean,
+    onInAppLink: ((Route) -> Unit)?,
+    onUserClick: ((String) -> Unit)?,
+    plugin: BBCodeBlockPlugin?,
+    allocateMaskGroup: () -> Int,
+): List<Block> {
     val blocks = mutableListOf<Block>()
     val inline = mutableListOf<BBCodeNode>()
 
@@ -714,7 +852,7 @@ internal fun List<BBCodeNode>.toBlocks(
         if (inline.isEmpty()) return
         // 纯空白的行内片段不产生可视块
         if (inline.any { it.plainTextForRender().isNotEmpty() }) {
-            val annotated = buildText(inline, linkColor, darkTheme, onInAppLink, onUserClick, leaves = null)
+            val annotated = buildText(inline, linkColor, darkTheme, onInAppLink, onUserClick, onSmiley = null)
             blocks.addAll(annotated.splitNewlines())
         }
         inline.clear()
@@ -731,10 +869,14 @@ internal fun List<BBCodeNode>.toBlocks(
                 if (url != null) blocks.add(Block.Image(url, node.width, node.height, node.link?.takeIf(::isHttp)))
             }
             is BBCodeNode.Mask -> {
-                // 先落盘前序文字以保证顺序；但**不构成行边界** ——
-                // 行边界由 toRows 决定，那里把 SpoilerBlock 归入行内流。
+                // 先落盘前序文字以保证顺序；纯文字遮罩不构成行边界，由 toRows 归入行内流；
+                // 含有效图片的遮罩拆成共享同组号的文字片段与图片块，图片照常走 BBCodeImages 管线。
                 flushInline()
-                blocks.add(Block.SpoilerBlock(node.children))
+                if (node.containsValidImage()) {
+                    emitMaskedWithImages(node.children, maskGroup = allocateMaskGroup(), out = blocks)
+                } else {
+                    blocks.add(Block.SpoilerBlock(node.children))
+                }
             }
             is BBCodeNode.Quote -> {
                 flushInline()
@@ -759,7 +901,16 @@ internal fun List<BBCodeNode>.toBlocks(
                 } else {
                     node.items.forEach { item ->
                         blocks.add(Block.LineBreak())
-                        blocks.addAll(item.toBlocks(linkColor, darkTheme, onInAppLink, onUserClick))
+                        blocks.addAll(
+                            item.toBlocksWithMaskGroups(
+                                linkColor,
+                                darkTheme,
+                                onInAppLink,
+                                onUserClick,
+                                plugin = null,
+                                allocateMaskGroup = allocateMaskGroup,
+                            ),
+                        )
                     }
                     blocks.add(Block.LineBreak())
                 }
@@ -819,7 +970,7 @@ private fun hoistBlockElements(nodes: List<BBCodeNode>): List<BBCodeNode> {
                 is BBCodeNode.Color -> hoistContainer(node.children, result) { BBCodeNode.Color(node.value, it) }
                 is BBCodeNode.Size -> hoistContainer(node.children, result) { BBCodeNode.Size(node.value, it) }
                 // 链接里的图片带着链接地址上浮（见 BBCodeNode.Image.link），其余文字照旧是链接
-                is BBCodeNode.Url -> hoistContainer(node.children, result) { BBCodeNode.Url(node.url, it) }
+                is BBCodeNode.Url -> hoistContainer(node.children, result, link = node.url) { BBCodeNode.Url(node.url, it) }
                 is BBCodeNode.User -> hoistContainer(node.children, result) { BBCodeNode.User(node.username, it) }
                 // 认不出的标签没有样式可往里带，只有两半字面方括号：前后各留一份，里面的块照常上浮。
                 // 不能像样式标签那样逐段重包：每段都会重印一遍方括号（「[list]文字[/list]表情[list]文字[/list]」）
@@ -838,6 +989,7 @@ private fun hoistBlockElements(nodes: List<BBCodeNode>): List<BBCodeNode> {
 private fun hoistContainer(
     children: List<BBCodeNode>,
     result: MutableList<BBCodeNode>,
+    link: String? = null,
     wrap: (List<BBCodeNode>) -> BBCodeNode,
 ) {
     val hoistedChildren = hoistBlockElements(children)
@@ -854,7 +1006,11 @@ private fun hoistContainer(
                 flushInline()
                 result.add(wrap(listOf(child)))
             }
-            is BBCodeNode.Image, is BBCodeNode.Quote, is BBCodeNode.CodeBlock -> {
+            is BBCodeNode.Image -> {
+                flushInline()
+                result.add(if (link != null && child.link == null) child.copy(link = link) else child)
+            }
+            is BBCodeNode.Quote, is BBCodeNode.CodeBlock -> {
                 flushInline()
                 result.add(child)
             }
@@ -940,21 +1096,360 @@ private fun BBCodeNode.plainTextForRender(): String = when (this) {
 }
 
 /**
- * 行内渲染里要由外层登记的叶子：表情登记成占位符（[Placed]，带遮罩的揭示状态），图片换成文字标记 [imageMarker]。
+ * 节点及其子树里是否包含至少一张有效图片（`url != null`）。
+ * 只有含有效图片的 `[mask]` 才会拆成栏内共享遮罩组，其余遮罩保持纯行内路径。
  */
-private class InlineLeaves(
-    val imageMarker: String,
-    val smiley: AnnotatedString.Builder.(BBCodeNode.Smiley) -> Unit,
-)
+private fun BBCodeNode.containsValidImage(): Boolean = when (this) {
+    is BBCodeNode.Image -> url != null
+    is BBCodeNode.Bold -> children.any { it.containsValidImage() }
+    is BBCodeNode.Italic -> children.any { it.containsValidImage() }
+    is BBCodeNode.Underline -> children.any { it.containsValidImage() }
+    is BBCodeNode.Strike -> children.any { it.containsValidImage() }
+    is BBCodeNode.Size -> children.any { it.containsValidImage() }
+    is BBCodeNode.Color -> children.any { it.containsValidImage() }
+    is BBCodeNode.Mask -> children.any { it.containsValidImage() }
+    is BBCodeNode.Quote -> children.any { it.containsValidImage() }
+    is BBCodeNode.Section -> children.any { it.containsValidImage() }
+    is BBCodeNode.Url -> children.any { it.containsValidImage() }
+    is BBCodeNode.User -> children.any { it.containsValidImage() }
+    is BBCodeNode.Unknown -> children.any { it.containsValidImage() }
+    is BBCodeNode.ListBlock -> items.any { item -> item.any { it.containsValidImage() } }
+    is BBCodeNode.Text, is BBCodeNode.Smiley, is BBCodeNode.CodeBlock -> false
+}
+
+/** 含图遮罩拆分后的中间片段：行内节点段、带同组号的图片块、或显式换行。 */
+private sealed interface MaskPiece {
+    data class Inline(val nodes: List<BBCodeNode>) : MaskPiece
+    data class Image(val block: Block.Image) : MaskPiece
+    data class Break(val isBlankLine: Boolean = false) : MaskPiece
+}
+
+/**
+ * 把含有效图片的 `[mask]` 子节点按文档顺序拆成同属 [maskGroup] 的行内遮罩块与图片块：
+ * 外层样式 / `[url]` / `[user]` 沿行内段保留，`[url]` 的地址向下传给其中的图片，
+ * 图片紧邻处的纯空白与换行转为 [Block.LineBreak] 而不画出空灰条。
+ */
+private fun emitMaskedWithImages(children: List<BBCodeNode>, maskGroup: Int, out: MutableList<Block>) {
+    val pieces = splitForMask(children, maskGroup, inheritedLink = null)
+    pieces.forEachIndexed { index, piece ->
+        when (piece) {
+            is MaskPiece.Image -> out.add(piece.block)
+            is MaskPiece.Break -> out.add(Block.LineBreak(piece.isBlankLine))
+            is MaskPiece.Inline -> emitMaskedInline(
+                nodes = piece.nodes,
+                maskGroup = maskGroup,
+                trimLeading = pieces.getOrNull(index - 1) is MaskPiece.Image,
+                trimTrailing = pieces.getOrNull(index + 1) is MaskPiece.Image,
+                out = out,
+            )
+        }
+    }
+}
+
+private fun splitForMask(
+    nodes: List<BBCodeNode>,
+    maskGroup: Int,
+    inheritedLink: String?,
+): List<MaskPiece> {
+    val pieces = mutableListOf<MaskPiece>()
+    val currentInline = mutableListOf<BBCodeNode>()
+
+    fun flushInline() {
+        if (currentInline.isNotEmpty()) {
+            pieces.add(MaskPiece.Inline(currentInline.toList()))
+            currentInline.clear()
+        }
+    }
+
+    fun appendPieces(sub: List<MaskPiece>) {
+        sub.forEach { piece ->
+            when (piece) {
+                is MaskPiece.Inline -> currentInline.addAll(piece.nodes)
+                is MaskPiece.Image, is MaskPiece.Break -> {
+                    flushInline()
+                    pieces.add(piece)
+                }
+            }
+        }
+    }
+
+    fun splitWrapped(
+        children: List<BBCodeNode>,
+        link: String?,
+        wrap: (List<BBCodeNode>) -> BBCodeNode,
+    ): List<MaskPiece> = splitForMask(children, maskGroup, link).map { piece ->
+        if (piece is MaskPiece.Inline) MaskPiece.Inline(listOf(wrap(piece.nodes))) else piece
+    }
+
+    nodes.forEach { node ->
+        when (node) {
+            is BBCodeNode.Image -> {
+                val url = node.url
+                if (url != null) {
+                    flushInline()
+                    val link = (node.link ?: inheritedLink)?.takeIf(::isHttp)
+                    pieces.add(MaskPiece.Image(Block.Image(url, node.width, node.height, link, maskGroup = maskGroup)))
+                }
+            }
+            is BBCodeNode.Bold -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Bold(it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Italic -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Italic(it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Underline -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Underline(it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Strike -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Strike(it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Size -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Size(node.value, it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Color -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.Color(node.value, it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Url -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, node.url ?: inheritedLink) { BBCodeNode.Url(node.url, it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.User -> if (node.containsValidImage()) {
+                appendPieces(splitWrapped(node.children, inheritedLink) { BBCodeNode.User(node.username, it) })
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Mask -> if (node.containsValidImage()) {
+                appendPieces(splitForMask(node.children, maskGroup, inheritedLink))
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Quote -> if (node.containsValidImage()) {
+                appendPieces(splitForMask(node.children, maskGroup, inheritedLink))
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Section -> if (node.containsValidImage()) {
+                appendPieces(splitForMask(node.children, maskGroup, inheritedLink))
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.ListBlock -> if (node.containsValidImage()) {
+                node.items.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        flushInline()
+                        pieces.add(MaskPiece.Break())
+                    }
+                    appendPieces(splitForMask(item, maskGroup, inheritedLink))
+                }
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Unknown -> if (node.containsValidImage()) {
+                currentInline.add(BBCodeNode.Text(node.openingLiteral))
+                appendPieces(splitForMask(node.children, maskGroup, inheritedLink))
+                if (node.hasClosingTag) currentInline.add(BBCodeNode.Text(node.closingLiteral))
+            } else {
+                currentInline.add(node)
+            }
+            is BBCodeNode.Text, is BBCodeNode.Smiley, is BBCodeNode.CodeBlock -> currentInline.add(node)
+        }
+    }
+    flushInline()
+    return pieces
+}
+
+private fun emitMaskedInline(
+    nodes: List<BBCodeNode>,
+    maskGroup: Int,
+    trimLeading: Boolean,
+    trimTrailing: Boolean,
+    out: MutableList<Block>,
+) {
+    fun emitBreaks(newlineCount: Int) {
+        if (newlineCount >= 1) out.add(Block.LineBreak(isBlankLine = false))
+        if (newlineCount >= 2) out.add(Block.LineBreak(isBlankLine = true))
+    }
+
+    if (!nodes.hasVisibleMaskContent()) {
+        emitBreaks(nodes.countNewlines())
+        return
+    }
+    var trimmed = nodes
+    var leadingBreaks = 0
+    var trailingBreaks = 0
+    if (trimLeading) {
+        val (rest, count) = trimBoundaryNewlines(trimmed, fromStart = true)
+        trimmed = rest
+        leadingBreaks = count
+    }
+    if (trimTrailing) {
+        val (rest, count) = trimBoundaryNewlines(trimmed, fromStart = false)
+        trimmed = rest
+        trailingBreaks = count
+    }
+    emitBreaks(leadingBreaks)
+    if (trimmed.hasVisibleMaskContent()) {
+        out.add(Block.SpoilerBlock(trimmed, maskGroup = maskGroup))
+    }
+    emitBreaks(trailingBreaks)
+}
+
+/** 遮罩拆分后的行内段是否包含可见内容（半角空格、制表符、不换行空格与换行不算，全角空格「　」算）。 */
+private fun List<BBCodeNode>.hasVisibleMaskContent(): Boolean = any { it.hasVisibleMaskContent() }
+
+private fun BBCodeNode.hasVisibleMaskContent(): Boolean = when (this) {
+    is BBCodeNode.Text -> value.any { c -> !isIgnorableSpace(c) && c != '\n' && c != '\r' }
+    is BBCodeNode.Smiley, is BBCodeNode.Unknown -> true
+    is BBCodeNode.CodeBlock -> text.isNotEmpty()
+    is BBCodeNode.Image -> false
+    is BBCodeNode.Url -> children.hasVisibleMaskContent() || (children.isEmpty() && !url.isNullOrBlank())
+    is BBCodeNode.User -> children.hasVisibleMaskContent() || (children.isEmpty() && username.isNotBlank())
+    is BBCodeNode.Bold -> children.hasVisibleMaskContent()
+    is BBCodeNode.Italic -> children.hasVisibleMaskContent()
+    is BBCodeNode.Underline -> children.hasVisibleMaskContent()
+    is BBCodeNode.Strike -> children.hasVisibleMaskContent()
+    is BBCodeNode.Size -> children.hasVisibleMaskContent()
+    is BBCodeNode.Color -> children.hasVisibleMaskContent()
+    is BBCodeNode.Mask -> children.hasVisibleMaskContent()
+    is BBCodeNode.Quote -> children.hasVisibleMaskContent()
+    is BBCodeNode.Section -> children.hasVisibleMaskContent()
+    is BBCodeNode.ListBlock -> items.any { it.hasVisibleMaskContent() }
+}
+
+private fun List<BBCodeNode>.countNewlines(): Int = sumOf { node ->
+    val text = node.plainText()
+    var i = 0
+    var count = 0
+    while (i < text.length) {
+        when (text[i]) {
+            '\r' -> {
+                count++
+                i += if (i + 1 < text.length && text[i + 1] == '\n') 2 else 1
+            }
+            '\n' -> {
+                count++
+                i++
+            }
+            else -> i++
+        }
+    }
+    count
+}
+
+/** 剥掉贴着图片一侧的边界换行（含被换行隔开的空白行），返回剩余节点与剥出的换行个数。 */
+private fun trimBoundaryNewlines(nodes: List<BBCodeNode>, fromStart: Boolean): Pair<List<BBCodeNode>, Int> {
+    val result = nodes.toMutableList()
+    var total = 0
+    while (result.isNotEmpty()) {
+        val index = if (fromStart) 0 else result.lastIndex
+        val (trimmed, count, consumedAll) = trimNodeBoundaryNewlines(result[index], fromStart)
+        total += count
+        if (trimmed == null) {
+            result.removeAt(index)
+        } else {
+            result[index] = trimmed
+        }
+        if (!consumedAll) break
+    }
+    return result to total
+}
+
+private data class BoundaryTrim(val node: BBCodeNode?, val newlines: Int, val consumedAll: Boolean)
+
+private fun trimNodeBoundaryNewlines(node: BBCodeNode, fromStart: Boolean): BoundaryTrim {
+    fun wrapChildren(children: List<BBCodeNode>, rebuild: (List<BBCodeNode>) -> BBCodeNode): BoundaryTrim {
+        val (trimmed, count) = trimBoundaryNewlines(children, fromStart)
+        return if (trimmed.isEmpty()) BoundaryTrim(null, count, consumedAll = true)
+        else BoundaryTrim(rebuild(trimmed), count, consumedAll = false)
+    }
+
+    return when (node) {
+        is BBCodeNode.Text -> {
+            val (rest, count) = if (fromStart) trimStartNewlines(node.value) else trimEndNewlines(node.value)
+            if (rest.isEmpty()) BoundaryTrim(null, count, consumedAll = true)
+            else BoundaryTrim(BBCodeNode.Text(rest), count, consumedAll = false)
+        }
+        is BBCodeNode.Bold -> wrapChildren(node.children) { BBCodeNode.Bold(it) }
+        is BBCodeNode.Italic -> wrapChildren(node.children) { BBCodeNode.Italic(it) }
+        is BBCodeNode.Underline -> wrapChildren(node.children) { BBCodeNode.Underline(it) }
+        is BBCodeNode.Strike -> wrapChildren(node.children) { BBCodeNode.Strike(it) }
+        is BBCodeNode.Size -> wrapChildren(node.children) { BBCodeNode.Size(node.value, it) }
+        is BBCodeNode.Color -> wrapChildren(node.children) { BBCodeNode.Color(node.value, it) }
+        is BBCodeNode.Url -> if (node.children.isEmpty()) BoundaryTrim(node, 0, false) else wrapChildren(node.children) { BBCodeNode.Url(node.url, it) }
+        is BBCodeNode.User -> if (node.children.isEmpty()) BoundaryTrim(node, 0, false) else wrapChildren(node.children) { BBCodeNode.User(node.username, it) }
+        is BBCodeNode.Mask -> wrapChildren(node.children) { BBCodeNode.Mask(it) }
+        is BBCodeNode.Quote -> wrapChildren(node.children) { BBCodeNode.Quote(it) }
+        is BBCodeNode.Section -> wrapChildren(node.children) { node.copy(children = it) }
+        else -> BoundaryTrim(node, 0, consumedAll = false)
+    }
+}
+
+private fun isIgnorableSpace(c: Char): Boolean = c == ' ' || c == '\t' || c == '\u00A0'
+
+private fun trimStartNewlines(text: String): Pair<String, Int> {
+    var cursor = 0
+    var count = 0
+    while (cursor < text.length) {
+        var scan = cursor
+        while (scan < text.length && isIgnorableSpace(text[scan])) scan++
+        if (scan >= text.length) break
+        when (text[scan]) {
+            '\r' -> {
+                count++
+                cursor = if (scan + 1 < text.length && text[scan + 1] == '\n') scan + 2 else scan + 1
+            }
+            '\n' -> {
+                count++
+                cursor = scan + 1
+            }
+            else -> break
+        }
+    }
+    return text.substring(cursor) to count
+}
+
+private fun trimEndNewlines(text: String): Pair<String, Int> {
+    var end = text.length
+    var count = 0
+    while (end > 0) {
+        var scan = end
+        while (scan > 0 && isIgnorableSpace(text[scan - 1])) scan--
+        if (scan == 0) break
+        when (text[scan - 1]) {
+            '\n' -> {
+                count++
+                end = if (scan >= 2 && text[scan - 2] == '\r') scan - 2 else scan - 1
+            }
+            '\r' -> {
+                count++
+                end = scan - 1
+            }
+            else -> break
+        }
+    }
+    return text.substring(0, end) to count
+}
 
 /**
  * 行内节点 → [AnnotatedString]。BBCode 的样式嵌套是**叠加**语义：子层在外层样式上继续追加。
  *
  * 块级节点在行内只有一条降级规则：**留下它的文字，排不进一行的结构丢掉**。引用、段落容器、嵌套遮罩展开子节点；
- * 列表一项一行；代码保留文字、换等宽字体；没有文字的图片显示 [InlineLeaves.imageMarker]。只有遮罩里会走到这些分支
- * （遮罩是行内元素，里面的块没法另起一段）；遮罩样式与揭示状态由外层统一加。
+ * 列表一项一行；代码保留文字、换等宽字体。有效图片都在拆分阶段进入 [Block.Image]；无效空图片不输出内容。
  *
- * [leaves] 为 null 只给 [toBlocks] 合并的行内片段用：那里的节点不含表情、图片与其他块级节点（已切成独立块）。
+ * [onSmiley] 为 null 只给 [toBlocks] 合并的行内片段用：那里的节点不含表情、图片与其他块级节点（已切成独立块）。
  */
 private fun buildText(
     nodes: List<BBCodeNode>,
@@ -962,7 +1457,7 @@ private fun buildText(
     darkTheme: Boolean,
     onInAppLink: ((Route) -> Unit)?,
     onUserClick: ((String) -> Unit)?,
-    leaves: InlineLeaves?,
+    onSmiley: (AnnotatedString.Builder.(BBCodeNode.Smiley) -> Unit)?,
 ): AnnotatedString = buildAnnotatedString {
     fun styled(style: SpanStyle?, content: AnnotatedString.Builder.() -> Unit) {
         if (style != null) withStyle(style) { content() } else content()
@@ -1041,9 +1536,9 @@ private fun buildText(
                 // 占位符的 em 按所在位置的字号换算，表情图按正文字号画（inlineContentOf）：外层 [size] 不带进来，
                 // 占位与图同按正文字号取尺寸，和 [size] 外的表情一样大
                 is BBCodeNode.Smiley -> styled(inherited?.copy(fontSize = TextUnit.Unspecified)) {
-                    checkNotNull(leaves).smiley(this, node)
+                    checkNotNull(onSmiley)(this, node)
                 }
-                is BBCodeNode.Image -> styled(inherited) { append(checkNotNull(leaves).imageMarker) }
+                is BBCodeNode.Image -> Unit
                 is BBCodeNode.CodeBlock -> withStyle(inherited.merge(SpanStyle(fontFamily = FontFamily.Monospace))) { append(node.text) }
                 is BBCodeNode.Mask -> emit(node.children, inherited)
                 is BBCodeNode.Quote -> emit(node.children, inherited)
@@ -1128,16 +1623,17 @@ private fun isHttp(url: String) = url.startsWith("http://") || url.startsWith("h
  * 即「深色底 + 同色文字 + 同色边框」，文字因此不可见但**照常参与排版**。
  * 官方不随主题切换此色，深浅色下均为可见的中深灰。
  */
-private val MaskColor = Color(0xFF555555)
+internal val MaskColor = Color(0xFF555555)
 
 /** 揭示后的文字色。官方 `span.text_mask:hover{color:#fff!important}`。 */
-private val MaskRevealedTextColor = Color(0xFFFFFFFF)
+internal val MaskRevealedTextColor = Color(0xFFFFFFFF)
 
 @Composable
 private fun QuoteBlock(
     block: Block.QuoteBlock,
     style: androidx.compose.ui.text.TextStyle,
     onUserClick: ((String) -> Unit)?,
+    revealSpoilers: Boolean,
 ) {
     val ast = remember(block.children) { BBCodeAst(block.children) }
     Surface(
@@ -1148,7 +1644,7 @@ private fun QuoteBlock(
         Box(Modifier.padding(12.dp).quoteBar(MaterialTheme.colorScheme.outlineVariant)) {
             // 引用的是别人的话：插件（投票卡）绑的是这一楼的数据，引文里的块不交给它
             CompositionLocalProvider(LocalBBCodeBlockPlugin provides null) {
-                BBCodeText(ast, style = style, onUserClick = onUserClick)
+                BBCodeText(ast, style = style, onUserClick = onUserClick, revealSpoilers = revealSpoilers)
             }
         }
     }

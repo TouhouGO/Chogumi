@@ -229,23 +229,21 @@ internal fun TodayHomeContent(
             }
         }
 
-        // 5. 好友在看：专注模式不画，就绪空结果隐藏；等待与失败按同一个区块三态判定。
+        // 5. 好友在看：专注模式不画；就绪空结果收成一行「动态」入口；等待与失败按同一个区块三态判定。
         if (state.showFriends) {
             val friendsState = sectionStateOf(state.friends) { it.isEmpty() }
-            if (friendsState != SectionState.EMPTY) {
-                item(key = "section_friends", contentType = "section_friends") {
-                    SectionHeader(
-                        title = stringResource(R.string.home_friends_section),
-                        onArrowClick = onFeedClick,
-                    )
-                    when (friendsState) {
-                        SectionState.LOADING -> FriendsActivitiesSkeleton()
-                        SectionState.ERROR -> state.friends.failureOrNull()?.let {
-                            RetryError(it, onRetry = onRefresh, modifier = Modifier.fillMaxWidth(), compact = true)
-                        }
-                        SectionState.CONTENT -> FriendsActivities(groups = state.friends.valueOrNull().orEmpty(), onSubjectClick = onSubjectClick)
-                        SectionState.EMPTY -> Unit
+            item(key = "section_friends", contentType = "section_friends") {
+                SectionHeader(
+                    title = stringResource(if (friendsState == SectionState.EMPTY) R.string.timeline_title else R.string.home_friends_section),
+                    onArrowClick = onFeedClick,
+                )
+                when (friendsState) {
+                    SectionState.LOADING -> FriendsActivitiesSkeleton()
+                    SectionState.ERROR -> state.friends.failureOrNull()?.let {
+                        RetryError(it, onRetry = onRefresh, modifier = Modifier.fillMaxWidth(), compact = true)
                     }
+                    SectionState.CONTENT -> FriendsActivities(groups = state.friends.valueOrNull().orEmpty(), onSubjectClick = onSubjectClick)
+                    SectionState.EMPTY -> Unit
                 }
             }
         }

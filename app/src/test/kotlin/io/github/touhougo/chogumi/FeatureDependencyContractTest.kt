@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * 模块分层的可执行守卫（构建文件里两种写法都认：`project(":x:y")` 与类型安全的 `projects.x.y`）：
- * - feature 模块只能依赖 core 系列模块，需要另一个 feature 的内容时一律由 app 壳层经槽位参数注入（如首页「动态」tab）；
+ * - feature 模块只能依赖 core 系列模块，需要另一个 feature 的内容时一律由 app 壳层经槽位参数注入（如社区「动态」页签）；
  * - 渲染层（core:ui、core:reader）不依赖数据层（core:data）：它们只拿模型与回调，取数与写入在 ViewModel 与仓库里。
  * - feature 主源码不用 core:network（import 与全限定名都算）：core:data 以 `api` 带出网络层，构建文件拦不住，所以按源码查。
  *   网络层的类型由仓库包住（如账号密码登录的 `LoginAttempt`），失败已在 core:network 变成 `Failure`。

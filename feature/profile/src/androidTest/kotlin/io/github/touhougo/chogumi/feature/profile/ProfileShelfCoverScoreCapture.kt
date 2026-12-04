@@ -144,6 +144,7 @@ class ProfileShelfCoverScoreCapture {
                                     shelfItems(
                                         state = shelf,
                                         isSelf = isSelf,
+                                        onStatusChange = {},
                                         onCharacterPersonTabChange = {},
                                         onSubjectClick = {},
                                         onCharacterClick = {},

@@ -93,4 +93,40 @@ class AppNavigatorTest {
         assertTrue(reselected.isActive, "切 tab 不是再点一次")
         reselected.cancel()
     }
+
+    @Test
+    fun `openTabRoot切到目标tab第一层时清掉该tab的子页_保留其他tab的栈且不发回顶事件`() = runTest {
+        navigator.navigate(Route.SubjectDetails(1))
+        navigator.navigate(Route.Community)
+        navigator.navigate(Route.AllGroups)
+        navigator.navigate(Route.Group("boring"))
+        navigator.navigate(Route.Home)
+        val reselected = async(start = CoroutineStart.UNDISPATCHED) { navigator.tabReselects(Route.Community).first() }
+
+        navigator.openTabRoot(Route.Community)
+        testScheduler.runCurrent()
+
+        assertEquals(Route.Community, navigator.currentTab)
+        assertTrue(navigator.atTabRoot)
+        assertEquals(listOf<NavKey>(Route.Community), stacks.getValue(Route.Community).toList())
+        assertEquals(listOf<NavKey>(Route.Home, Route.SubjectDetails(1)), stacks.getValue(Route.Home).toList())
+        assertTrue(reselected.isActive, "露出第一层不是底栏再点一次")
+        reselected.cancel()
+    }
+
+    @Test
+    fun `已在目标tab子页上时openTabRoot清掉子页回到第一层_不发回顶事件`() = runTest {
+        navigator.navigate(Route.Community)
+        navigator.navigate(Route.AllGroups)
+        val reselected = async(start = CoroutineStart.UNDISPATCHED) { navigator.tabReselects(Route.Community).first() }
+
+        navigator.openTabRoot(Route.Community)
+        testScheduler.runCurrent()
+
+        assertEquals(Route.Community, navigator.currentTab)
+        assertTrue(navigator.atTabRoot)
+        assertEquals(listOf<NavKey>(Route.Community), stacks.getValue(Route.Community).toList())
+        assertTrue(reselected.isActive)
+        reselected.cancel()
+    }
 }

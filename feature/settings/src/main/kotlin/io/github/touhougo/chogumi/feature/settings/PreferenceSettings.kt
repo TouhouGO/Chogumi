@@ -27,7 +27,7 @@ import io.github.touhougo.chogumi.core.ui.theme.screenModes
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * 外观、首页与进度、评分与社区三个分类页：同一个 [PreferenceSettingsViewModel]，[groups] 是这一页排哪几组。
+ * 外观、首页/进度/探索、评分与社区三个分类页：同一个 [PreferenceSettingsViewModel]，[groups] 是这一页排哪几组。
  * 分类与它的组只在 [SettingsPageScreen] 里对应一次。
  */
 @Composable
@@ -98,7 +98,7 @@ internal fun appearanceGroups(state: PreferenceSettingsUiState, actions: Prefere
     )
 }
 
-/** 首页与进度：首页待看数量、进度页默认分类。 */
+/** 首页、进度与探索：首页待看数量、进度页默认分类、探索页搜索默认进入「全部」。 */
 @Composable
 internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> = listOf(
     SettingsGroup(
@@ -108,6 +108,9 @@ internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: Prefe
             { index, count -> ToWatchLimitRow(index, count, state.toWatchLimit, actions::onToWatchLimitChange) },
             { index, count ->
                 ProgressDefaultTypeRow(index, count, state.progressDefaultType, actions::onProgressDefaultTypeChange)
+            },
+            { index, count ->
+                ExploreSearchAllRow(index, count, state.exploreSearchAll, actions::onExploreSearchAllChange)
             },
         ),
     ),
@@ -366,6 +369,19 @@ private fun ProgressDefaultTypeRow(index: Int, count: Int, type: SubjectType?, o
         selected = types.indexOf(type),
         label = { stringResource(types[it].labelOrAllRes()) },
         onSelect = { onSelect(types[it]) },
+    )
+}
+
+/** 探索页搜索默认进入「全部」开关：只影响点探索页顶部搜索框的初始范围，入口行与货架不受影响。 */
+@Composable
+private fun ExploreSearchAllRow(index: Int, count: Int, exploreSearchAll: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    SwitchRow(
+        index = index,
+        count = count,
+        title = stringResource(R.string.settings_explore_search_all),
+        checked = exploreSearchAll,
+        onCheckedChange = onCheckedChange,
+        details = { Text(stringResource(R.string.settings_explore_search_all_details)) },
     )
 }
 

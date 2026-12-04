@@ -22,7 +22,7 @@ class InlineFlowSingleTextTest {
         val ast = BBCodeParser.parse(raw)
         val rows = ast.nodes.toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = null).toRows()
         val inline = rows.single() as Row.InlineFlow
-        return inline.items.toInlineAnnotated(imageMarker = "[图片]")
+        return inline.items.toInlineAnnotated()
     }
 
     /** 去掉行内内容的占位字符，只留可见文字 —— 用于断言文字本身没丢没乱。 */

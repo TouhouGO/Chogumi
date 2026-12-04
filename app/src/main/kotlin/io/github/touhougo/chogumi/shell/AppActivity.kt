@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.qualifier.named
 import io.github.touhougo.chogumi.core.ui.common.SystemNotices
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxTab
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
@@ -54,6 +55,7 @@ class AppActivity : ComponentActivity() {
     /** 按需表情的下载能力；由外壳经 CompositionLocal 下发给渲染层（渲染层不该知道 DI 的存在）。 */
     private val smileyAssetStore: SmileyAssetStore by inject()
     private val progressEntryRequests: ProgressEntryRequests by inject()
+    private val communityEntryRequests: CommunityEntryRequests by inject()
     private val inboxRequests: InboxRequests by inject()
     private val computationDispatcher: CoroutineDispatcher by inject(named("computationDispatcher"))
     private val displayScale: DisplayScaleRepository by inject()
@@ -102,7 +104,7 @@ class AppActivity : ComponentActivity() {
                     LocalCoverComputationDispatcher provides computationDispatcher,
                 ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        AppShell(viewModel, updates, windowSizeClass, progressEntryRequests, inboxRequests)
+                        AppShell(viewModel, updates, windowSizeClass, progressEntryRequests, communityEntryRequests, inboxRequests)
                     }
                 }
             }
@@ -127,8 +129,8 @@ class AppActivity : ComponentActivity() {
         val noticeId = intent.getIntExtra(SystemNotices.EXTRA_NOTICE_ID, 0)
         if (noticeId > 0) viewModel.markNoticeRead(noticeId, intent.getStringExtra(SystemNotices.EXTRA_NOTICE_PROOF))
         InboxTab.entries.firstOrNull { it.name == intent.getStringExtra(SystemNotices.EXTRA_INBOX) }?.let { tab ->
-            viewModel.openLink(Route.Community)
             inboxRequests.open(tab)
+            viewModel.openLink(Route.Community)
         }
         handleLink(intent.data)
     }

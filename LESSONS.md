@@ -18,6 +18,26 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**跨 tab 切到目标根页的特定页签或面板时，同步清掉目标 tab 已压入的子页栈、露出根页。** `AppNavigator.navigate(tab)` 会原样保留目标 tab 既有的返回栈：目标 tab 上面还压着子页（如「全部小组」「作品详情」）时，登记入口请求后再只切 tab，只会把页签或面板改在被遮住的根页下面，用户看到的仍是旧子页。这类「直达根页某视图」的兄弟入口应共用 `AppNavigator.openTabRoot(tab)`（清子页但不发底栏回顶事件）。
+- 出事：#64 初版 `openCommunityFeed`、兄弟入口 `onProgress` 与系统通知 `linkRoutes` 均只调 `navigator.navigate(Route.Community / Route.Progress)`，目标 tab 栈上压着子页时切换后仍停在子页；Codex 审查发现。
+- 修好：#64（`19e3bba`，`AppNavigator` 新增 `openTabRoot(tab)` 与 `selectTab` 共用 `popToRoot(stack)`，并将 `openCommunityFeed`、`openProgress`、`openLinkRoute` 三处兄弟入口收口到 `openTabRoot`；先红单测 `TabRootNavigationTest` 在旧实现上分别红 `java.lang.AssertionError: 目标社区 tab 必须回到第一层`、`java.lang.AssertionError: 目标进度 tab 必须回到第一层`、`java.lang.AssertionError: 通知切到社区必须露出第一层`）。
+- Seen 1×（2026-12-04）。
+
+**解析器校验并拒绝畸形或未闭合标签时，只按源串下标与预建边界索引判，不在接受前截出后缀子串重扫。** 评论正文由 UI 直接解析，像重复几万个未闭合 `[img]` 后跟一个 `[/img]` 的输入，如果每次开标签都先 `substring(cursor, close.first)` 再扫描拒绝，就会在无嵌套上限的叶子路径上退化成 O(N²) 拷贝与扫描，长畸形评论足以卡住界面；只有先经 O(log N) 边界索引确认可接受后才按最终区间截一次子串。
+- 出事：#64 初版 `BBCodeParser` 校验 `[img]` / `[photo]` 时先 `source.substring(cursor, close.first)` 再扫是否含同行开标签或 `[/`，面对 2 万个未闭合 `[img]` / `[photo]` 退化成平方级拷贝与扫描；Codex 审查发现。
+- 修好：#64（`19e3bba`，`BBCodeParser` 改为懒建单趟原始 `IntArray` 索引 `ImageBoundaries`，按源串下标二分校验、零后缀拷贝且仅在接受时截取正文；先红对抗单测 `BBCodeDepthLimitTest` 在旧实现上分别红 `java.lang.AssertionError: 重复未闭合 img 解析耗时 553ms，不得退化成平方级拷贝或扫描` 与 `java.lang.AssertionError: 重复未闭合 photo 解析耗时 759ms，不得退化成平方级拷贝或扫描`，修后降至 51ms / 35ms）。
+- Seen 1×（2026-12-04）。
+
+**拍平进同一父容器的递归转换，跨块状态编号由调用方共享分配器，不在子递归里从零重启。** 列表项等嵌套块最后拍平进同一栏正文、共用同一份栏级揭示态：如果在子递归入口各自新起计数器从 `0` 开始分配 `maskGroup`，列表里第一组含图遮罩就会与列表外第一组撞号，点一个时两处不相关的剧透同时被揭开。
+- 出事：`c54fbee` 初版 `BBCodeText` 在 `BBCodeNode.ListBlock` 递归调用 `item.toBlocks` 时各自把 `nextMaskGroup` 从 `0` 重启，导致列表内外及不同列表项里的独立含图遮罩分到同一个 `maskGroup`、点击联动串揭；合并前复审发现。
+- 修好：`c54fbee`（`toBlocks` 改经 `toBlocksWithMaskGroups(..., allocateMaskGroup)` 将共享组号分配器透传进各 `ListBlock` 列表项递归展开，列表内外与各列表项的含图遮罩分获独立 `maskGroup`；先红单测 `BBCodeMaskedImageTest`「列表内外各自独立的含图遮罩分属不同组号_点击互不影响」在旧实现上红 `java.lang.AssertionError: Failed to assert count of nodes. Reason: Expected exactly '1' node but found '3' nodes that satisfy: (可打开的图片)`）。
+- Seen 1×（2026-12-04）。
+
+**同一槽位按状态切换多份分页列表时，按字符串键隔离列表与续取页脚的组合生命周期。** 两份列表共用同一个无键的 `LazyColumn` 与底部 `loadMoreFooter` 槽位时，若两边页脚都停在可续取态，切换状态后 Compose 会复用同一个页脚组合实例，里面的 `LaunchedEffect(Unit)` 不会重新启动，切过去的那一份列表续取就会就此卡死；保留外层各自的 `LazyListState` 与筛选行滚动位置，只用 `key(scope.name)` 隔开列表组合即可让页脚随作用域重起。
+- 出事：`c54fbee` 初版 `TimelineScreen` 在社区「动态」页签里切换「好友 / 全站」时共用无键 `FeedList`，好友页与全站页页脚同为可续取态时切到全站不再触发 `loadMore`；合并前复审发现。
+- 修好：`c54fbee`（将 `friendsListState`、`allListState` 与筛选行 `filterScrollState` 留在外层，用 `key(shownScope.name) { FeedList(...) }` 隔离两份列表与 `loadMoreFooter` 的组合生命周期；先红单测 `TimelineFeedTest`「好友与全站页脚都停在待续取时_切换范围各自触发续取」在旧实现上红 `java.lang.AssertionError: expected:<[FRIENDS, ALL]> but was:<[FRIENDS]>`）。
+- Seen 1×（2026-12-04）。
+
 **面板入口的就绪门禁与面板保存依赖的数据同源，不单看其中一路并发流放行。** 详情页同时发起作品本体与收藏两路读取，面板的展示与保存都要读合起来的 `collectionWork`（作品与收藏都到齐才有）：入口 `fabState` 与 `open` 如果只看收藏这一路就绪就标 `READY`、打开面板，作品本体在高负载下晚到一拍，面板打开后保存就会因 `collectionWork == null` 被静默丢弃。
 - 出事：#59 整仓 CI 上 `SubjectDetailsCollectionTest`「已就绪收藏在遭遇非404失败时门禁保持true且保存可正常发起」偶发红 `TimeoutCancellationException: Timed out waiting for 10000 ms`；收藏缓存首拍先到而作品本体仍在 `computationDispatcher`（`Dispatchers.Default`）途中时 `openEditSheet` 放行打开空面板，紧接着 `onSaveCollection` 因 `collectionWork == null` 直接返回。
 - 修好：#60（`SubjectDetailsUiState.fabState` 要求 `collectionWork != null` 才进入 `READY`，`CollectionSheetController.open` 对页面源 `current() == null` 同样拒开空壳面板，并收紧同文件 11 处并发等待条件、首拍闸门与逐集状态路由桩；确定性先红单测在旧代码上分别红 `作品未到齐时不得打开空壳面板 expected:<CLOSED> but was:<OPEN>` 与 `expected:<LOADING> but was:<READY>`）。

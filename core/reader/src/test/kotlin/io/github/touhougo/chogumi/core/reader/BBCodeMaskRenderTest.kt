@@ -26,10 +26,6 @@ class BBCodeMaskRenderTest {
 
     private val testLinkColor = Color.Blue
 
-    private companion object {
-        const val IMAGE_MARKER = "[图片]"
-    }
-
     @Test
     fun `遮罩中的表情保留在文字之间，未知表情保留原文`() {
         for (revealed in listOf(false, true)) {
@@ -102,16 +98,37 @@ class BBCodeMaskRenderTest {
     }
 
     @Test
-    fun `遮罩中的块级内容只留文字：图片换成标记，引用与段落展开，列表一项一行`() {
-        val source = "[mask]前[img]https://example.com/a.png[/img][quote][b]引用[/b][/quote]" +
-            "[center]居中[/center][list][*]甲[*][b]乙[/b][/list]后[/mask]"
+    fun `纯文字遮罩中的块级内容只留文字：引用与段落展开，列表一项一行`() {
+        val source = "[mask]前[quote][b]引用[/b][/quote][center]居中[/center][list][*]甲[*][b]乙[/b][/list]后[/mask]"
         for (revealed in listOf(false, true)) {
             val (text, placed) = renderMask(source, revealed)
-            assertEquals("前${IMAGE_MARKER}引用居中甲\n乙后", text.text)
+            assertEquals("前引用居中甲\n乙后", text.text)
             assertTrue(placed.isEmpty())
             assertTrue(text.spanStyles.any { it.item.fontWeight == FontWeight.Bold && text.text.substring(it.start, it.end) == "引用" })
             assertTrue(text.spanStyles.any { it.item.fontWeight == FontWeight.Bold && text.text.substring(it.start, it.end) == "乙" })
         }
+    }
+
+    @Test
+    fun `含图遮罩拆成共享组号的行内文字与图片块，不退化成图片文字标记`() {
+        val source = "[mask]前[img]https://example.com/a.png[/img][quote][b]引用[/b][/quote][center]居中[/center][list][*]甲[*][b]乙[/b][/list]后[/mask]"
+        val rows = BBCodeParser.parse(source).nodes
+            .toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = null)
+            .toRows()
+        assertEquals(3, rows.size)
+        val before = (rows[0] as Row.InlineFlow).items.single() as Block.SpoilerBlock
+        val image = (rows[1] as Row.Images).images.single()
+        val after = (rows[2] as Row.InlineFlow).items.single() as Block.SpoilerBlock
+        assertEquals(0, before.maskGroup)
+        assertEquals(0, image.maskGroup)
+        assertEquals("https://example.com/a.png", image.url)
+        assertEquals(0, after.maskGroup)
+        val (beforeText, _) = (rows[0] as Row.InlineFlow).items.toInlineAnnotated(revealSpoilers = true)
+        val (afterText, _) = (rows[2] as Row.InlineFlow).items.toInlineAnnotated(revealSpoilers = true)
+        assertEquals("前", beforeText.text)
+        assertEquals("引用居中甲\n乙后", afterText.text)
+        assertTrue(afterText.spanStyles.any { it.item.fontWeight == FontWeight.Bold && afterText.text.substring(it.start, it.end) == "引用" })
+        assertTrue(afterText.spanStyles.any { it.item.fontWeight == FontWeight.Bold && afterText.text.substring(it.start, it.end) == "乙" })
     }
 
     @Test
@@ -132,7 +149,7 @@ class BBCodeMaskRenderTest {
                 val items = BBCodeParser.parse(source).nodes
                     .toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = { clicked = it })
                     .toRows().filterIsInstance<Row.InlineFlow>().single().items
-                val (text, placed) = items.toInlineAnnotated(onUserClick = { clicked = it }, imageMarker = IMAGE_MARKER)
+                val (text, placed) = items.toInlineAnnotated(onUserClick = { clicked = it })
                 if (code == "bgm38") assertEquals(listOf(InlineItem.Smiley(code)), placed.map { it.item })
                 else assertEquals("($code)", text.text)
                 val link = text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Clickable
@@ -157,7 +174,6 @@ class BBCodeMaskRenderTest {
     fun `外层样式包住遮罩时块内容保留用户链接和嵌套样式`() {
         val cases = listOf(
             "[quote]引用[/quote]" to "引用",
-            "[img]https://example.com/a.png[/img]" to IMAGE_MARKER,
             "[code]代码[/code]" to "代码",
             "[list][*]一[*]二[/list]" to "一\n二",
         )
@@ -185,11 +201,18 @@ class BBCodeMaskRenderTest {
                 }
             }
         }
+
+        // 外层样式与用户标签包住遮罩图片时，图片走图片块且不额外生成 @用户名
+        val imageBlocks = BBCodeParser.parse("[b][mask][user=alice][i][img]https://example.com/a.png[/img][/i][/user][/mask][/b]").nodes
+            .toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = {})
+        val image = imageBlocks.single() as Block.Image
+        assertEquals("https://example.com/a.png", image.url)
+        assertEquals(0, image.maskGroup)
     }
 
     private fun renderMask(raw: String, revealed: Boolean, onUserClick: ((String) -> Unit)? = null) =
         BBCodeParser.parse(raw).nodes.toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = null)
-            .toRows().filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated(revealSpoilers = revealed, onUserClick = onUserClick, imageMarker = IMAGE_MARKER)
+            .toRows().filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated(revealSpoilers = revealed, onUserClick = onUserClick)
 
     @Test
     fun `未揭开的遮罩保留原文，字色与底色同为官方的 555 深灰`() {
@@ -206,7 +229,7 @@ class BBCodeMaskRenderTest {
         val raw = "[s]，示例文字(bgm38)[/s]"
         val ast = BBCodeParser.parse(raw)
         val blocks = ast.nodes.toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = null)
-        val (text, placed) = blocks.toRows().filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated(imageMarker = IMAGE_MARKER)
+        val (text, placed) = blocks.toRows().filterIsInstance<Row.InlineFlow>().single().items.toInlineAnnotated()
 
         assertEquals(listOf(InlineItem.Smiley("bgm38")), placed.map { it.item }, "删除线内嵌的表情 (bgm38) 必须登记成行内表情，当前块为: $blocks")
         val smileyOffset = text.text.length - 1

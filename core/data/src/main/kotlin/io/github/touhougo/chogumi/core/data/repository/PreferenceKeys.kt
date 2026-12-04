@@ -52,6 +52,9 @@ object PreferenceKeys {
     /** 进度页启动时打开的分类（`SubjectType` 的名字；没有这个键 = 全部）。读盘经 [PreferencesRepository.progressDefaultType] 收敛。 */
     val PROGRESS_DEFAULT_TYPE = stringPreferencesKey("pref_progress_default_type")
 
+    /** 探索页点顶部搜索框时默认进入「全部」分类（[PreferencesRepository.exploreSearchAll]）：没有这个键 = 关着（按当前分类进入）。 */
+    val EXPLORE_SEARCH_ALL = booleanPreferencesKey("pref_explore_search_all")
+
     /** 封面画质档位（`CoverQuality` 的名字）；读盘经 `PreferencesRepository` 的 `enumOr` 收敛。 */
     val COVER_QUALITY = stringPreferencesKey("pref_cover_quality")
 

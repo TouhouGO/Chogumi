@@ -118,6 +118,7 @@ private object NoOpPreferenceSettingsActions : PreferenceSettingsActions {
     override fun onShowPersonalCoverScoresChange(value: Boolean) = Unit
     override fun onToWatchLimitChange(value: Int) = Unit
     override fun onProgressDefaultTypeChange(value: SubjectType?) = Unit
+    override fun onExploreSearchAllChange(value: Boolean) = Unit
     override fun onReadingTextSizeChange(value: ReadingTextSize) = Unit
     override fun onCoverQualityChange(value: CoverQuality) = Unit
     override fun onSimpleBackChange(value: Boolean) = Unit

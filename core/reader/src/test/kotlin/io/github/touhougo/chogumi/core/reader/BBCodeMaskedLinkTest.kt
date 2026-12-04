@@ -54,7 +54,7 @@ class BBCodeMaskedLinkTest {
     private fun render(raw: String, revealed: Boolean = false, onMaskClick: ((Int) -> Unit)? = null): AnnotatedString =
         BBCodeParser.parse(raw).nodes.toBlocks(Color.Blue, darkTheme = false, onInAppLink = {}, onUserClick = {})
             .toRows().filterIsInstance<Row.InlineFlow>().single().items
-            .toInlineAnnotated(revealedMasks = if (revealed) setOf(0) else emptySet(), onMaskClick = onMaskClick, linkColor = Color.Blue, imageMarker = "[图片]").first
+            .toInlineAnnotated(revealedMasks = if (revealed) setOf(0) else emptySet(), onMaskClick = onMaskClick, linkColor = Color.Blue).first
 
     private fun AnnotatedString.styleAt(offset: Int): SpanStyle = spanStyles
         .filter { offset >= it.start && offset < it.end }

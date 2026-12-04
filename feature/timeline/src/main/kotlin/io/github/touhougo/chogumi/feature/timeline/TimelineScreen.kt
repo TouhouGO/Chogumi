@@ -1,35 +1,34 @@
 package io.github.touhougo.chogumi.feature.timeline
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.touhougo.chogumi.core.ui.composables.ConfirmDialog
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.paging.PagedList
 import io.github.touhougo.chogumi.core.model.FloorReading
@@ -48,39 +47,37 @@ import io.github.touhougo.chogumi.core.reader.TimelineRowSkeleton
 import io.github.touhougo.chogumi.core.reader.groupConsecutiveByUser
 import io.github.touhougo.chogumi.core.reader.mergeConsecutiveTimelineItems
 import io.github.touhougo.chogumi.core.res.R
+import io.github.touhougo.chogumi.core.ui.common.navigation.ScrollToTopOnTabReselect
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.composables.ChogumiPullToRefreshBox
-import io.github.touhougo.chogumi.core.ui.composables.ConnectedChoiceGroup
+import io.github.touhougo.chogumi.core.ui.composables.ConfirmDialog
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.FabClearance
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.composables.MenuChip
-import io.github.touhougo.chogumi.core.ui.composables.PageScaffold
-import io.github.touhougo.chogumi.core.ui.composables.PinnedRowFrame
 import io.github.touhougo.chogumi.core.ui.composables.RetryError
-import io.github.touhougo.chogumi.core.ui.composables.TabPager
+import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
 import io.github.touhougo.chogumi.core.ui.composables.loadMoreFooter
-import io.github.touhougo.chogumi.core.ui.composables.rememberTabPagerState
 import io.github.touhougo.chogumi.core.ui.moderation.ModerationHost
+import kotlinx.coroutines.flow.Flow
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * 动态页的「好友 / 全站」（原型 `.cbg`）。
+ * 动态流的范围：「好友 / 全站」。
  *
  * @property endRes 翻到底时的页脚；全站时间线服务端只留最近一千条左右，到底时说清楚。
  * @property emptyRes 按类别筛、翻到底也没有一条时整页的那句话（`%1$s` 是类别名）。
  */
-private enum class FeedScope(
+internal enum class FeedScope(
     val labelRes: Int,
     val iconRes: Int,
-    val selectedIconRes: Int,
     val mode: TimelineMode,
     val endRes: Int,
     val emptyRes: Int,
 ) {
-    FRIENDS(R.string.friends, R.drawable.group_24, R.drawable.group_filled_24, TimelineMode.FRIENDS, R.string.load_more_end_timeline, R.string.timeline_empty_friends),
+    FRIENDS(R.string.friends, R.drawable.group_24, TimelineMode.FRIENDS, R.string.load_more_end_timeline, R.string.timeline_empty_friends),
     ALL(
-        R.string.everyone, R.drawable.explore_24, R.drawable.explore_filled_24, TimelineMode.ALL,
+        R.string.everyone, R.drawable.explore_24, TimelineMode.ALL,
         R.string.load_more_end_timeline_everyone, R.string.timeline_empty_everyone,
     ),
 }
@@ -93,121 +90,59 @@ private const val SKELETON_GROUPS = 2
 private const val SKELETON_ROWS_PER_GROUP = 2
 
 /**
- * 动态页（原型「首页 → 动态」）：首页「好友在看 ›」进入，是动态唯一的入口；右下角发动态。
+ * 社区页「动态」页签的内容区（由 app 壳层经槽位注入社区页）：
  *
- * - 顶部「好友 / 全站」连通按钮组，两者各一页、左右滑切换（[TabPager]）；未登录只有全站一页，好友不可点；
- * - 同一行尾端是类别下拉 chip（[MenuChip]，与网页端动态的分类相同）：十个类别排成一行 chip 放不下，
- *   常驻一整行又占地方；两页共用一个类别，左右滑对比好友与全站的同一类；
- *   接口不能按类别查，筛的是已取到的列表，不够一屏就往前翻页找（[TimelineViewModel.loadMore]）；
- * - 同一人连续的动态只出一次作者头，下面是分段列表；
- * - 点一条打开详情面板（贴贴 / 楼层回复），自己的动态长按删除。
+ * - 列表头是一排可横滑的筛选 chip（与社区「超展开」页签的筛选行同一排法）：「好友 / 全站」单选 chip +
+ *   类别下拉 chip（[MenuChip]，与网页端动态分类相同）；未登录时停在「全站」，「好友」禁用；
+ *   不套内层水平翻页器，内容区左右滑动归社区页的「小组 / 超展开 / 动态」；
+ * - 好友与全站各自保留滚动位置；再点社区底栏时当前范围滚回顶部（[ScrollToTopOnTabReselect]）；
+ * - 发动态的 FAB 放在社区页自己的脚手架槽位里，点击经 [publishRequests] 触发这里打开编辑器面板（[ComposerSheet]）；
+ * - 同一人连续的动态只出一次作者头，下面是分段列表；点一条打开详情面板（[TimelineDetailSheet]），自己的动态长按删除。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimelineScreen(
+fun TimelineFeed(
     isLoggedIn: Boolean,
     onLogin: () -> Unit,
     onSubjectClick: (Int) -> Unit,
     onUserClick: (String) -> Unit,
-    onBack: () -> Unit,
+    snackbar: SnackbarHostState,
+    publishRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
+    viewModel: TimelineViewModel = koinViewModel(),
 ) {
-    val viewModel: TimelineViewModel = koinViewModel()
     val loginGate = rememberLoginGate(isLoggedIn, onLogin)
     var scope by rememberSaveable { mutableStateOf(if (isLoggedIn) FeedScope.FRIENDS else FeedScope.ALL) }
-    // 未登录只有「全站」一页；选中哪一页的唯一真源是 scope，按钮组与左右翻页的同步在 core:ui 的 TabPager 里
-    val scopes = if (isLoggedIn) FeedScope.entries else listOf(FeedScope.ALL)
     val shownScope = if (isLoggedIn) scope else FeedScope.ALL
-    val selectScope: (FeedScope) -> Unit = { scope = it }
-    val pager = rememberTabPagerState(
-        selected = scopes.indexOf(shownScope),
-        pageCount = scopes.size,
-        onSelect = { selectScope(scopes[it]) },
-    )
     val query = queryOf(shownScope)
     val state by remember(query) { viewModel.feed(query) }.collectAsStateWithLifecycle()
     val page by viewModel.uiState.collectAsStateWithLifecycle()
     val detail = page.detail
-
-    val snackbar = remember { SnackbarHostState() }
     var deleting by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(query, page.filter) { viewModel.open(query) }
+    LaunchedEffect(publishRequests, viewModel) {
+        publishRequests.collect { viewModel.composer.open(Unit) }
+    }
     FailureNoticeEffect(viewModel.failures, snackbar)
 
-    PageScaffold(
-        title = stringResource(R.string.timeline_title),
-        onBack = onBack,
-        snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { loginGate.run { viewModel.composer.open(Unit) } }) {
-                Icon(painterResource(R.drawable.add_24), stringResource(R.string.publish))
-            }
-        },
-        contentWindowInsets = WindowInsets(0),
+    TimelineFeedContent(
+        isLoggedIn = isLoggedIn,
+        scope = shownScope,
+        onSelectScope = { scope = it },
+        filter = page.filter,
+        onSelectFilter = viewModel::selectFilter,
+        state = state,
+        scanning = query.mode in page.scanning,
+        paused = scanPaused(state.items, page.filter, page.resumeAfter[query.mode]),
+        onRefresh = { viewModel.refresh(query) },
+        onUser = onUserClick,
+        onSubject = onSubjectClick,
+        onOpen = viewModel.detail::open,
+        onDelete = { deleting = it },
+        onLoadMore = { viewModel.loadMore(query) },
+        onRetry = { viewModel.refresh(query) },
         modifier = modifier,
-    ) { padding ->
-        PinnedRowFrame(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            pinned = {
-                // 范围与类别同一行，类别 chip 在尾端；两者间距 8（我的设计决定，not in M3）
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ConnectedChoiceGroup(
-                        options = FeedScope.entries,
-                        selected = scopes[pager.shownPage],
-                        label = { stringResource(it.labelRes) },
-                        onSelect = selectScope,
-                        icon = { option, selected -> if (selected) option.selectedIconRes else option.iconRes },
-                        enabled = { it != FeedScope.FRIENDS || isLoggedIn },
-                        modifier = Modifier.weight(1f),
-                    )
-                    MenuChip(
-                        selected = page.filter,
-                        options = TimelineFilter.entries,
-                        label = { stringResource(it.labelRes) },
-                        icon = R.drawable.filter_list_24,
-                        onSelect = viewModel::selectFilter,
-                    )
-                }
-            },
-        ) {
-            // 每个范围一页：各自的动态流、各自的滚动位置；没加载过的那页翻过去先是骨架，落定后才去取
-            TabPager(pager, Modifier.fillMaxSize(), key = { scopes[it].name }) { index ->
-                val pageScope = scopes[index]
-                val pageQuery = queryOf(pageScope)
-                val feed by remember(pageQuery) { viewModel.feed(pageQuery) }.collectAsStateWithLifecycle()
-                ChogumiPullToRefreshBox(
-                    isRefreshing = feed.isRefreshing,
-                    onRefresh = { viewModel.refresh(pageQuery) },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    FeedList(
-                        state = feed,
-                        filter = page.filter,
-                        markFriends = !pageQuery.mode.onlyFriends,
-                        scanning = pageQuery.mode in page.scanning,
-                        paused = scanPaused(feed.items, page.filter, page.resumeAfter[pageQuery.mode]),
-                        endText = stringResource(pageScope.endRes),
-                        emptyText = if (page.filter == TimelineFilter.ALL) {
-                            stringResource(R.string.no_content)
-                        } else {
-                            stringResource(pageScope.emptyRes, stringResource(page.filter.labelRes))
-                        },
-                        onUser = onUserClick,
-                        onSubject = onSubjectClick,
-                        onOpen = viewModel.detail::open,
-                        onDelete = { deleting = it },
-                        onLoadMore = { viewModel.loadMore(pageQuery) },
-                        onRetry = { viewModel.refresh(pageQuery) },
-                    )
-                }
-            }
-        }
-    }
+    )
 
     detail.id?.let { id ->
         TimelineDetailSheet(
@@ -255,15 +190,120 @@ fun TimelineScreen(
     }
 }
 
+/** 动态流的纯界面内容：下拉刷新 + 筛选行 + 动态列表；测试与生产共用这一路径。 */
+@Composable
+internal fun TimelineFeedContent(
+    isLoggedIn: Boolean,
+    scope: FeedScope,
+    onSelectScope: (FeedScope) -> Unit,
+    filter: TimelineFilter,
+    onSelectFilter: (TimelineFilter) -> Unit,
+    state: PagedList<TimelineItemBo>,
+    scanning: Boolean,
+    paused: Boolean,
+    onRefresh: () -> Unit,
+    onUser: (String) -> Unit,
+    onSubject: (Int) -> Unit,
+    onOpen: (TimelineItemBo) -> Unit,
+    onDelete: (Long) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shownScope = if (isLoggedIn) scope else FeedScope.ALL
+    val friendsListState = rememberLazyListState()
+    val allListState = rememberLazyListState()
+    val filterScrollState = rememberScrollState()
+    val listState = if (shownScope == FeedScope.FRIENDS) friendsListState else allListState
+    ScrollToTopOnTabReselect(listState)
+
+    ChogumiPullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        // 好友与全站按字符串键隔离组合周期：各自续取页脚的 LaunchedEffect(Unit) 独立触发，不跨范围复用同 id 项槽位。
+        key(shownScope.name) {
+            FeedList(
+                listState = listState,
+                state = state,
+                filter = filter,
+                markFriends = !shownScope.mode.onlyFriends,
+                scanning = scanning,
+                paused = paused,
+                endText = stringResource(shownScope.endRes),
+                emptyText = if (filter == TimelineFilter.ALL) {
+                    stringResource(R.string.no_content)
+                } else {
+                    stringResource(shownScope.emptyRes, stringResource(filter.labelRes))
+                },
+                header = {
+                    FeedFilterRow(
+                        selectedScope = shownScope,
+                        isLoggedIn = isLoggedIn,
+                        scrollState = filterScrollState,
+                        onSelectScope = onSelectScope,
+                        filter = filter,
+                        onSelectFilter = onSelectFilter,
+                    )
+                },
+                onUser = onUser,
+                onSubject = onSubject,
+                onOpen = onOpen,
+                onDelete = onDelete,
+                onLoadMore = onLoadMore,
+                onRetry = onRetry,
+            )
+        }
+    }
+}
+
+/** 范围与类别筛选行：与社区「超展开」页签的筛选行同一排法（间距 8，左右 16，下 8），随列表滚走。 */
+@Composable
+private fun FeedFilterRow(
+    selectedScope: FeedScope,
+    isLoggedIn: Boolean,
+    scrollState: ScrollState,
+    onSelectScope: (FeedScope) -> Unit,
+    filter: TimelineFilter,
+    onSelectFilter: (TimelineFilter) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FeedScope.entries.forEach { option ->
+            SelectableChip(
+                label = stringResource(option.labelRes),
+                selected = option == selectedScope,
+                unselectedLeadingIcon = option.iconRes,
+                enabled = option != FeedScope.FRIENDS || isLoggedIn,
+                onClick = { onSelectScope(option) },
+            )
+        }
+        MenuChip(
+            selected = filter,
+            options = TimelineFilter.entries,
+            label = { stringResource(it.labelRes) },
+            icon = R.drawable.filter_list_24,
+            onSelect = onSelectFilter,
+        )
+    }
+}
 
 /**
- * 动态流（原型 `.feed`：上 4、左右 16、组间 16；组内分段项间 2）。
+ * 动态流（上 4、底部让出发动态 FAB、行左右 16、组间 16、组内分段项间 2）。
  *
  * 只出一个加载指示器：首屏是骨架，翻页是统一页脚。当前类别还一条都没列出、仍在往前找时也是骨架
- * （内容没到画占位，不在空页正中转圈）。
+ * （内容没到画占位，不在空页正中转圈）。列表头在加载、出错、空态与正文里始终留在第一项，切换范围或类别不必等当前请求落定。
  */
 @Composable
 private fun FeedList(
+    listState: LazyListState,
     state: PagedList<TimelineItemBo>,
     filter: TimelineFilter,
     /** 作者名旁画不画「好友」小牌：好友动态里人人都是好友，不画（[TimelineMode.onlyFriends]）。 */
@@ -274,6 +314,7 @@ private fun FeedList(
     paused: Boolean,
     endText: String,
     emptyText: String,
+    header: @Composable () -> Unit,
     onUser: (String) -> Unit,
     onSubject: (Int) -> Unit,
     onOpen: (TimelineItemBo) -> Unit,
@@ -290,23 +331,32 @@ private fun FeedList(
         pluralStringResource(R.plurals.timeline_scan_paused, state.items.size, state.items.size, stringResource(filter.labelRes))
     } else null
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         // 底部让出发动态的 FAB
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = FabClearance),
+        contentPadding = PaddingValues(top = 4.dp, bottom = FabClearance),
     ) {
+        item(key = "head") { header() }
         if ((state.isLoading && state.items.isEmpty()) || searching) {
             repeat(SKELETON_GROUPS) { group ->
                 item(key = "skeleton-head-$group") {
-                    TimelineGroupHeaderSkeleton(markFriend = markFriends, modifier = Modifier.groupTop(group))
+                    TimelineGroupHeaderSkeleton(
+                        markFriend = markFriends,
+                        modifier = Modifier.padding(horizontal = 16.dp).groupTop(group),
+                    )
                 }
-                items(SKELETON_ROWS_PER_GROUP) { row ->
-                    TimelineRowSkeleton(row, SKELETON_ROWS_PER_GROUP, modifier = Modifier.segmentTop(row))
+                items(SKELETON_ROWS_PER_GROUP, key = { row -> "skeleton-row-$group-$row" }) { row ->
+                    TimelineRowSkeleton(
+                        row,
+                        SKELETON_ROWS_PER_GROUP,
+                        modifier = Modifier.padding(horizontal = 16.dp).segmentTop(row),
+                    )
                 }
             }
             return@LazyColumn
         }
         state.error?.let { error ->
-            item(key = "error") { RetryError(error, onRetry = onRetry, Modifier.fillMaxWidth()) }
+            item(key = "error") { RetryError(error, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true) }
             return@LazyColumn
         }
         userGroups.forEachIndexed { groupIndex, userGroup ->
@@ -319,7 +369,7 @@ private fun FeedList(
                     count = userGroup.items.size,
                     markFriend = markFriends,
                     onUser = { onUser(userKeyOf(userGroup.user?.username, userGroup.uid)) },
-                    modifier = Modifier.groupTop(groupIndex),
+                    modifier = Modifier.padding(horizontal = 16.dp).groupTop(groupIndex),
                 )
             }
             itemsIndexed(userGroup.items, key = { _, group -> "row-${group.anchor.id}" }) { index, group ->
@@ -331,7 +381,7 @@ private fun FeedList(
                     onOpen = { onOpen(item) },
                     onDelete = if (item.isOwn) ({ onDelete(item.id) }) else null,
                     onSubject = onSubject,
-                    modifier = Modifier.segmentTop(index),
+                    modifier = Modifier.padding(horizontal = 16.dp).segmentTop(index),
                 )
             }
         }
@@ -350,7 +400,7 @@ private fun FeedList(
     }
 }
 
-/** 组与组之间 16（原型 `.feed{gap:16px}`），第一组贴顶。 */
+/** 组与组之间 16，第一组贴顶。 */
 private fun Modifier.groupTop(groupIndex: Int): Modifier = if (groupIndex == 0) this else padding(top = 16.dp)
 
 /** 组内分段项之间 [ListItemDefaults.SegmentedGap]，第一项贴着作者头。 */

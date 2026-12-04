@@ -98,6 +98,12 @@ object BBCodeParser {
         "left", "center", "right", "align", "indent", "float", "subject", "list",
     )
 
+    /**
+     * 必须成对闭合才成立的容器标签：缺少足够闭合标签时退回字面文本，不吞掉后续正文（对齐旧站正则配对语义）。
+     * `[code]`、`[img]`、`[photo]` 作为叶子标签单独解析，同样要求闭合。
+     */
+    private val PAIRED_TAGS = setOf("mask", "url", "user", "subject")
+
     /** `[list]` 里开一项的标记（没有闭合标签，也不是字母名，按标签解析认不出来）。 */
     private const val LIST_ITEM = "[*]"
 
@@ -108,6 +114,18 @@ object BBCodeParser {
     private const val MAX_NESTING = 64
 
     private class Tag(val name: String, val value: String?, val raw: String)
+
+    /**
+     * 图片叶子标签校验用的边界索引：单次线性扫描原文建好（仅遇到带闭合标签的 `[img]` / `[photo]` 时惰性构造），
+     * 之后每次检查区间内是否存在 `[/` 或同类开标签均为 O(log N) 二分、零子串拷贝。
+     */
+    private class ImageBoundaries(
+        val closingMarkers: IntArray,
+        val imgOpenStarts: IntArray,
+        val imgOpenDelims: IntArray,
+        val photoOpenStarts: IntArray,
+        val photoOpenDelims: IntArray,
+    )
 
     /** [itemStarts]：`[list]` 这一层里每个 [LIST_ITEM] 落在 [nodes] 的哪个下标（别的层恒为空）。 */
     private class SequenceResult(val nodes: List<BBCodeNode>, val closed: Boolean, val itemStarts: List<Int> = emptyList())
@@ -199,6 +217,33 @@ object BBCodeParser {
                             }
                             // 未闭合的 [code]：按字面文本处理，回退到标签之后。
                             cursor = afterOpening
+                            text.append(opening.raw)
+                            continue
+                        }
+
+                        // [img] / [photo]：单行叶子地址——未闭合、跨行或内含同名开标签 / 其他闭合标签时退回字面文本，
+                        // 避免回复里写字面 `[img]` 时把后续整段正文吃成一张坏图片地址。
+                        // 在原文区间上先经预索引 O(log N) 校验，通过后才截出裁剪后的地址，避免重复未闭合标签平方级拷贝后缀。
+                        if (opening.name == "img" || opening.name == "photo") {
+                            val afterOpening = cursor
+                            val close = findClosingTag(opening.name)
+                            val body = close?.let { directImageBody(cursor, it.first, opening.name) }
+                            if (close != null && body != null) {
+                                flush()
+                                cursor = close.second
+                                nodes.add(makeImageNode(opening, body))
+                                continue
+                            }
+                            cursor = afterOpening
+                            text.append(opening.raw)
+                            continue
+                        }
+
+                        // 必须成对闭合的标签（[mask]、[url]、[user]、[subject]）：剩余闭合标签不足以闭合当前层级时
+                        // 退回字面文本，不吞掉后续正文；用闭合标签表二分计数（不回溯，避免指数退化）。
+                        if (opening.name in PAIRED_TAGS &&
+                            closingTagsRemaining(opening.name) < open.count { it == opening.name } + 1
+                        ) {
                             text.append(opening.raw)
                             continue
                         }
@@ -345,6 +390,119 @@ object BBCodeParser {
             return tag.first to tag.last + 1
         }
 
+        /** [cursor] 及之后剩余多少个 `[/name]`，O(log N) 二分计数。 */
+        private fun closingTagsRemaining(name: String): Int {
+            val tags = closingTags[name] ?: return 0
+            val found = tags.binarySearch { it.first.compareTo(cursor) }
+            val firstAtOrAfter = if (found >= 0) found else -found - 1
+            return tags.size - firstAtOrAfter
+        }
+
+        private val imageBoundaries: ImageBoundaries by lazy {
+            val closeMarkers = ArrayList<Int>()
+            val imgStarts = ArrayList<Int>()
+            val imgDelims = ArrayList<Int>()
+            val photoStarts = ArrayList<Int>()
+            val photoDelims = ArrayList<Int>()
+            var i = source.indexOf('[')
+            while (i >= 0) {
+                if (i + 1 < source.length && source[i + 1] == '/') {
+                    closeMarkers.add(i)
+                } else {
+                    var nameStart = i + 1
+                    while (nameStart < source.length && source[nameStart].isWhitespace()) nameStart++
+                    val matched = when {
+                        source.regionMatches(nameStart, "img", 0, 3, ignoreCase = true) -> "img"
+                        source.regionMatches(nameStart, "photo", 0, 5, ignoreCase = true) -> "photo"
+                        else -> null
+                    }
+                    if (matched != null) {
+                        var after = nameStart + matched.length
+                        while (after < source.length && source[after].isWhitespace()) after++
+                        if (after < source.length && (source[after] == ']' || source[after] == '=')) {
+                            if (matched == "img") {
+                                imgStarts.add(i)
+                                imgDelims.add(after)
+                            } else {
+                                photoStarts.add(i)
+                                photoDelims.add(after)
+                            }
+                        }
+                    }
+                }
+                i = source.indexOf('[', i + 1)
+            }
+            ImageBoundaries(
+                closingMarkers = closeMarkers.toIntArray(),
+                imgOpenStarts = imgStarts.toIntArray(),
+                imgOpenDelims = imgDelims.toIntArray(),
+                photoOpenStarts = photoStarts.toIntArray(),
+                photoOpenDelims = photoDelims.toIntArray(),
+            )
+        }
+
+        /**
+         * 校验 `[img]` / `[photo]` 的原文区间 `[start, end)` 是否为合法单行地址，并返回裁剪首尾空白后的地址；
+         * 不合法返回 null。区间内含 `[/` 或同类开标签时 O(log N) 直接拒绝且零拷贝；
+         * 通过后每个闭合标签前最多只有一个紧邻的开标签扫过文字区（各区间互不重叠，整体线性）。
+         */
+        private fun directImageBody(start: Int, end: Int, tagName: String): String? {
+            if (hasClosingMarkerIn(start, end)) return null
+            if (hasOpeningTagIn(tagName, start, end)) return null
+            var trimStart = start
+            while (trimStart < end && source[trimStart].isWhitespace()) trimStart++
+            var trimEnd = end
+            while (trimEnd > trimStart && source[trimEnd - 1].isWhitespace()) trimEnd--
+            for (i in trimStart until trimEnd) {
+                val c = source[i]
+                if (c == '\n' || c == '\r') return null
+            }
+            return if (trimStart == trimEnd) "" else source.substring(trimStart, trimEnd)
+        }
+
+        private fun hasClosingMarkerIn(start: Int, end: Int): Boolean {
+            if (end - start < 2) return false
+            val markers = imageBoundaries.closingMarkers
+            val found = markers.binarySearch(start)
+            val index = if (found >= 0) found else -found - 1
+            return index < markers.size && markers[index] <= end - 2
+        }
+
+        private fun hasOpeningTagIn(tagName: String, start: Int, end: Int): Boolean {
+            if (start >= end) return false
+            val starts: IntArray
+            val delims: IntArray
+            if (tagName == "img") {
+                starts = imageBoundaries.imgOpenStarts
+                delims = imageBoundaries.imgOpenDelims
+            } else {
+                starts = imageBoundaries.photoOpenStarts
+                delims = imageBoundaries.photoOpenDelims
+            }
+            val found = starts.binarySearch(start)
+            val index = if (found >= 0) found else -found - 1
+            return index < starts.size && delims[index] < end
+        }
+
+        private fun makeImageNode(opening: Tag, trimmedBody: String): BBCodeNode = when (opening.name) {
+            "img" -> {
+                // [img]url[/img] 与 [img=W,H]url[/img]：URL 在内容体里；
+                // 有值时它是尺寸声明（"250,250"，从别的论坛粘过来的）。
+                // 把值当 URL 会让 [img=250,250] 变成对 lain.bgm.tv 的无效请求 → 404
+                // → 媒体视图永远是个灰块（反馈 470703）。
+                val urlStr = trimmedBody.ifEmpty { opening.value?.trim().orEmpty() }
+                SmileyCatalog.codeFromImageUrl(urlStr)?.let { return BBCodeNode.Smiley(it) }
+                val (w, h) = parseDimensions(opening.value)
+                BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), w, h, link = null)
+            }
+            "photo" -> {
+                // p1 上传的图片：[photo=171308]d6/c4/xxx.jpg[/photo]
+                // 值是站点图片 id，内容体是相对存储路径。
+                BBCodeNode.Image(BangumiUrls.resolveImageUrl(trimmedBody), null, null, link = null)
+            }
+            else -> error("unexpected image tag: ${opening.name}")
+        }
+
         private fun makeNode(opening: Tag, children: List<BBCodeNode>, hasClosingTag: Boolean): BBCodeNode =
             when (opening.name) {
                 "b" -> BBCodeNode.Bold(children)
@@ -384,23 +542,6 @@ object BBCodeParser {
                     BBCodeNode.Section(SectionLayout.Floating(side), children)
                 }
                 "user" -> BBCodeNode.User((opening.value ?: children.joinToString("") { it.plainText() }).trim(), children)
-                "img" -> {
-                    // [img]url[/img] 与 [img=W,H]url[/img]：URL 在**子节点**里；
-                    // 有值时它是尺寸声明（"250,250"，从别的论坛粘过来的）。
-                    // 把值当 URL 会让 [img=250,250] 变成对 lain.bgm.tv 的无效请求 → 404
-                    // → 媒体视图永远是个灰块（反馈 470703）。
-                    var urlStr = children.joinToString("") { it.plainText() }.trim()
-                    if (urlStr.isEmpty()) urlStr = opening.value?.trim().orEmpty()
-                    SmileyCatalog.codeFromImageUrl(urlStr)?.let { return BBCodeNode.Smiley(it) }
-                    val (w, h) = parseDimensions(opening.value)
-                    BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), w, h, link = null)
-                }
-                "photo" -> {
-                    // p1 上传的图片：[photo=171308]d6/c4/xxx.jpg[/photo]
-                    // 值是站点图片 id，子节点是相对存储路径。
-                    val urlStr = children.joinToString("") { it.plainText() }.trim()
-                    BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), null, null, link = null)
-                }
                 else -> BBCodeNode.Unknown(opening.name, opening.value, children, hasClosingTag)
             }
 

@@ -43,6 +43,7 @@ class ProfileLoadErrorTest {
                     onOpenShelf = {},
                     onTimelineShown = {},
                     onSelectShelf = {},
+                    onSelectShelfStatus = {},
                     onRefreshShelf = {},
                     onLoadMoreShelf = {},
                     onOpenSocial = {},

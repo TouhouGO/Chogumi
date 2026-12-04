@@ -29,6 +29,39 @@ class BBCodeDepthLimitTest {
         assertTrue(BBCodeParser.parse(source).nodes.first() is BBCodeNode.Quote, "最外层仍是引用块")
     }
 
+    @Test
+    fun `两万个未闭合 img 后跟合法图片不退化成平方级且尾图正常成图`() {
+        val count = 20_000
+        val source = "[img]".repeat(count) + "https://example.invalid/a.png[/img]"
+        val (ast, millis) = timedParse(source)
+        val images = ast.nodes.filterIsInstance<BBCodeNode.Image>()
+        assertEquals(listOf("https://example.invalid/a.png"), images.map { it.url }, "末尾配对的图片必须正常成图")
+        assertEquals("[img]".repeat(count - 1), ast.nodes.filterIsInstance<BBCodeNode.Text>().joinToString("") { it.value })
+        assertTrue(millis < 500, "重复未闭合 img 解析耗时 ${millis}ms，不得退化成平方级拷贝或扫描")
+    }
+
+    @Test
+    fun `两万个未闭合 photo 后跟合法图片不退化成平方级且尾图正常成图`() {
+        val count = 20_000
+        val source = "[photo]".repeat(count) + "d6/c4/xxx.jpg[/photo]"
+        val (ast, millis) = timedParse(source)
+        val images = ast.nodes.filterIsInstance<BBCodeNode.Image>()
+        assertEquals(listOf("https://lain.bgm.tv/pic/photo/l/d6/c4/xxx.jpg"), images.map { it.url })
+        assertEquals("[photo]".repeat(count - 1), ast.nodes.filterIsInstance<BBCodeNode.Text>().joinToString("") { it.value })
+        assertTrue(millis < 500, "重复未闭合 photo 解析耗时 ${millis}ms，不得退化成平方级拷贝或扫描")
+    }
+
+    @Test
+    fun `未闭合 img 夹杂大量其他闭合标签时保持线性时间`() {
+        val source = ("[img]x[b]y[/b]").repeat(10_000) + "[img]https://example.invalid/tail.png[/img]"
+        val (ast, millis) = timedParse(source)
+        assertEquals(
+            listOf("https://example.invalid/tail.png"),
+            ast.nodes.filterIsInstance<BBCodeNode.Image>().map { it.url },
+        )
+        assertTrue(millis < 500, "夹杂其他闭合标签的未闭合 img 解析耗时 ${millis}ms")
+    }
+
     /**
      * 解析 [source] 的耗时（毫秒）：先不计时解析一遍，量的是第二遍。第一遍里有类加载与 JIT 预热，
      * 在共享的 CI 机器上能占掉几百毫秒，那是 JVM 的冷启动，不是解析器的复杂度。

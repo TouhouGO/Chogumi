@@ -27,17 +27,13 @@ import io.github.touhougo.chogumi.core.model.withoutMutedGroups
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.common.paging.PagedList
 import io.github.touhougo.chogumi.core.common.paging.Pager
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-
-/** 社区 tab 的两页：「小组」在前（默认），「超展开」在后。 */
-enum class CommunityPage(val labelRes: Int) {
-    GROUPS(R.string.community_page_groups),
-    RAKUEN(R.string.community_page_rakuen),
-}
 
 /**
  * 社区 tab 的状态：停在哪一页、小组页的帖子流、超展开每个分类各自的帖子流（左右翻页、换分类时都在，切走再切回不重取）、
@@ -45,7 +41,7 @@ enum class CommunityPage(val labelRes: Int) {
  *
  * 小组页是我加入的小组的新帖（未登录或没加入小组时是全部小组，范围由数据层定），按顶部那一行的实时名单再筛一遍（[onlyJoinedGroups]）；
  * 超展开是 [rakuenFilter] 分类下的帖子，换分类就是换一份列表：取过的马上出现，还在路上的画骨架，不留别的分类的帖子。
- * 两页都不出现屏蔽的小组的帖子。
+ * 两页都不出现屏蔽的小组的帖子；动态页由注入的动态内容独立承载。
  */
 data class CommunityUiState(
     val page: CommunityPage = CommunityPage.GROUPS,
@@ -58,6 +54,7 @@ data class CommunityUiState(
     fun listFor(page: CommunityPage): PagedList<CommunityTopicBo> = when (page) {
         CommunityPage.GROUPS -> groupFeed
         CommunityPage.RAKUEN -> rakuen.getValue(rakuenFilter)
+        CommunityPage.FEED -> error("动态页不由社区帖子流承载")
     }
 
     /** 小组页顶部那一行：置顶的在前（[pinnedFirst]）；我加入的还没到时为 null。 */
@@ -70,7 +67,8 @@ class CommunityViewModel(
     private val mutes: GroupMuteRepository,
     private val clock: AppClock,
     blockedUsers: BlockedUsersFeed,
-) : StateViewModel<CommunityUiState>(CommunityUiState()) {
+    private val entryRequests: CommunityEntryRequests,
+) : StateViewModel<CommunityUiState>(CommunityUiState(page = entryRequests.take() ?: CommunityPage.GROUPS)) {
 
     /** 本页的失败提示：下拉刷新失败（帖子还在屏幕上）。 */
     val failures = FailureNotices()
@@ -131,6 +129,7 @@ class CommunityViewModel(
     private fun pagerOf(page: CommunityPage): Pager<CommunityTopicBo> = when (page) {
         CommunityPage.GROUPS -> groupPager
         CommunityPage.RAKUEN -> rakuenPagers.getValue(currentState.rakuenFilter)
+        CommunityPage.FEED -> error("动态页不由社区帖子流承载")
     }
 
     /** 登录状态（页面从 `appEntries` 拿到的那份）：变了，两页都要按新身份重取。 */
@@ -140,6 +139,11 @@ class CommunityViewModel(
     private val opened = mutableSetOf<CommunityPage>()
 
     init {
+        viewModelScope.launch {
+            entryRequests.pending.collect {
+                entryRequests.take()?.let(::selectPage)
+            }
+        }
         follow(failures, { groups.pinned }) { names -> updateState { it.copy(pinnedGroups = names) } }
         viewModelScope.launch {
             // 加入名单到了或变了（回到社区页、下拉时重取）：小组页按新名单重筛；多了小组（刚加入）就重取，把它的帖子合进来
@@ -179,6 +183,7 @@ class CommunityViewModel(
                     rakuenPagers.getValue(current).refresh(keepItems = true)
                     rakuenPagers.forEach { (filter, pager) -> if (filter != current) pager.refresh(keepItems = true) }
                 }
+                CommunityPage.FEED -> Unit
             }
         }
     }

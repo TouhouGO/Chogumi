@@ -386,11 +386,11 @@ class SettingsViewModelNsfwTest {
     }
 
     /**
-     * 九条偏好订阅都已读过存储才拨开关；首读计数只增不减，不等可能短暂追平的「已读 / 已启动」比值。
+     * 十五条偏好订阅都已读过存储才拨开关；首读计数只增不减，不等可能短暂追平的「已读 / 已启动」比值。
      * 初始默认 uiState 证明不了订阅就绪（写入途中开始的收集者可能停在旧值，见 [awaitStoredThenShown]）。
      */
     private suspend fun Harness.awaitCollectorsRead() {
-        withTimeout(WAIT_BUDGET_MS) { collectorsFirstRead.first { it >= 9 } }
+        withTimeout(WAIT_BUDGET_MS) { collectorsFirstRead.first { it >= 15 } }
         withContext(Dispatchers.Main) { }
     }
 
@@ -589,6 +589,7 @@ class SettingsViewModelNsfwTest {
         h.preferencesRepository.setShowFriendMarks(false)
         h.preferencesRepository.setToWatchLimit(12)
         h.preferencesRepository.setProgressDefaultType(SubjectType.BOOK)
+        h.preferencesRepository.setExploreSearchAll(true)
         h.preferencesRepository.setReadingTextSize(ReadingTextSize.LARGE)
         h.preferencesRepository.setCoverQuality(CoverQuality.ORIGINAL)
         h.preferencesRepository.setRefreshRate(120)
@@ -605,6 +606,7 @@ class SettingsViewModelNsfwTest {
             showFriendMarks = false,
             toWatchLimit = 12,
             progressDefaultType = SubjectType.BOOK,
+            exploreSearchAll = true,
             readingTextSize = ReadingTextSize.LARGE,
             coverQuality = CoverQuality.ORIGINAL,
             refreshRate = 120,
@@ -760,6 +762,31 @@ class SettingsViewModelNsfwTest {
 
         h.prefs.onShowPublicRatingsChange(true)
         h.awaitStoredThenShown(true, h.preferencesRepository.showPublicRatings) { it.showPublicRatings }
+    }
+
+    @Test
+    fun `探索页搜索默认进入全部切换只写偏好_界面状态只从偏好流来`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val h = harness(gatePreferencesRead = gate) { privacy(allowNsfw = true) }
+
+        val before = withTimeout(WAIT_BUDGET_MS) { h.prefs.uiState.first() }
+        assertFalse(before.exploreSearchAll)
+
+        h.prefs.onExploreSearchAllChange(true)
+
+        assertFalse(
+            h.prefs.uiState.value.exploreSearchAll,
+            "onExploreSearchAllChange 不得自行写 uiState（单一真源：状态只从偏好流来）",
+        )
+
+        withTimeout(WAIT_BUDGET_MS) { h.preferencesWrites.first { it >= 1 } }
+        assertFalse(h.prefs.uiState.value.exploreSearchAll, "写偏好的协程里也不得自行写 uiState")
+
+        gate.complete(Unit)
+        h.awaitStoredThenShown(true, h.preferencesRepository.exploreSearchAll) { it.exploreSearchAll }
+
+        h.prefs.onExploreSearchAllChange(false)
+        h.awaitStoredThenShown(false, h.preferencesRepository.exploreSearchAll) { it.exploreSearchAll }
     }
 
     @Test

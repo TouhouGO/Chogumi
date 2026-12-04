@@ -50,6 +50,8 @@ import io.github.touhougo.chogumi.core.ui.common.LocalFriends
 import io.github.touhougo.chogumi.core.ui.common.LocalPersonalCoverScores
 import io.github.touhougo.chogumi.core.ui.common.LocalReadingTextSize
 import io.github.touhougo.chogumi.core.ui.common.LocalSignedInAccount
+import io.github.touhougo.chogumi.core.ui.common.navigation.AppNavigator
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.PageSheetRegistry
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
@@ -68,6 +70,7 @@ fun AppShell(
     updates: AppUpdateViewModel,
     windowSizeClass: WindowSizeClass,
     progressEntryRequests: ProgressEntryRequests,
+    communityEntryRequests: CommunityEntryRequests,
     inboxRequests: InboxRequests,
 ) {
     val state by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -103,9 +106,9 @@ fun AppShell(
             }
         }
 
-        // 从别的应用点进来的链接：导航（随账号作用域）建好之后才收，换号后由新的导航接着收。
+        // 从别的应用或系统通知点进来的链接：导航（随账号作用域）建好之后才收，换号后由新的导航接着收。
         LaunchedEffect(navigator) {
-            mainViewModel.linkRoutes.collect(navigator::navigate)
+            mainViewModel.linkRoutes.collect { openLinkRoute(navigator, it) }
         }
 
         val context = LocalContext.current
@@ -146,7 +149,7 @@ fun AppShell(
                         )
                     },
                 ) { bottomPadding ->
-                    AppEntries(navigator, bottomPadding, state.account, sheets, progressEntryRequests, inboxRequests, state.simpleBack)
+                    AppEntries(navigator, bottomPadding, state.account, sheets, progressEntryRequests, communityEntryRequests, inboxRequests, state.simpleBack)
                 }
             }
             // 更新提示等引导收起再出
@@ -154,6 +157,11 @@ fun AppShell(
             ReportDrawn()
         }
     }
+}
+
+/** 外部链接与系统通知路由落点：顶级目的地露出第一层（如通知开社区铃铛面板），其余压进当前 tab 的栈。 */
+internal fun openLinkRoute(navigator: AppNavigator, route: Route) {
+    if (navigator.isTopLevel(route)) navigator.openTabRoot(route) else navigator.navigate(route)
 }
 
 /** 更新提示框：画在页面之上，App 进来之后任何页面上都可能弹出（自动检查到点、设置里「立即检查」）。 */

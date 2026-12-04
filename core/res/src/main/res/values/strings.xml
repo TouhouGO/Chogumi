@@ -178,7 +178,7 @@
     <string name="detail_track_disc">第 %1$d 碟</string>
     <string name="settings_theme">主题</string>
     <string name="settings_appearance">外观</string>
-    <string name="settings_home_progress">首页与进度</string>
+    <string name="settings_home_progress">首页、进度与探索</string>
     <string name="settings_public_ratings_group">公共评分</string>
     <string name="settings_my_ratings_group">我的评分</string>
     <string name="settings_community">社区</string>
@@ -268,6 +268,8 @@
     <string name="settings_grouped_row_label">%1$s，%2$s</string>
     <string name="settings_to_watch_limit">首页待看数量</string>
     <string name="settings_progress_default_type">进度页默认分类</string>
+    <string name="settings_explore_search_all">探索页搜索默认进入「全部」</string>
+    <string name="settings_explore_search_all_details">点探索页顶部搜索框时不限定当前分类，可看搜索历史并跨分类搜索</string>
     <string name="settings_display_scale">界面大小</string>
     <string name="settings_display_scale_width">%1$d dp</string>
     <string name="settings_refresh_rate">刷新率</string>
@@ -415,10 +417,10 @@
     <string name="floor_menu">楼层操作</string>
     <string name="floor_delete_confirm">删除这层楼？删掉就找不回来了</string>
     <string name="bbcode_long_image">长图</string>
+    <string name="bbcode_spoiler_image">剧透图片</string>
+    <string name="bbcode_spoiler_image_tap">点击查看</string>
     <string name="image_failed">图片加载失败</string>
     <string name="image_open">查看图片</string>
-    <!-- 遮罩里画不出图片，换成这段文字标记 -->
-    <string name="bbcode_image_marker">[图片]</string>
     <string name="image_actions">保存或分享</string>
     <string name="image_save">保存</string>
     <string name="image_share">分享</string>
@@ -526,6 +528,17 @@
     <string name="profile_site">个人主页</string>
     <string name="profile_friends_count">我关注的</string>
     <string name="empty_shelf">还没有公开的收藏</string>
+    <string name="empty_shelf_filtered">还没有「%1$s」的收藏</string>
+    <string name="profile_shelf_status_all">全部状态</string>
+    <plurals name="profile_shelf_count">
+        <item quantity="other">共 %1$d 部</item>
+    </plurals>
+    <plurals name="profile_shelf_count_book">
+        <item quantity="other">共 %1$d 本</item>
+    </plurals>
+    <plurals name="profile_shelf_count_music">
+        <item quantity="other">共 %1$d 张</item>
+    </plurals>
     <string name="profile_followers_count">关注我的</string>
     <string name="profile_others_following">关注</string>
     <string name="profile_others_followers">粉丝</string>

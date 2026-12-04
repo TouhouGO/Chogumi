@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * 全 App 唯一的导航状态与操作：每个顶级目的地（[TopLevelDestination]）一条返回栈，外加「当前 tab」。
  *
  * - [navigate]：顶级路由只切 tab（各 tab 的栈原样保留），其余路由压进当前 tab 的栈；
+ * - [openTabRoot]：切到目标 tab 并清掉其上压着的子页、露出第一层（其他 tab 的栈原样保留，不发回顶事件）；
  * - [selectTab]：点底栏 / 导航轨的一项。别的 tab 切过去（栈原样）；再点当前 tab，不在第一层就回第一层，
  *   已在第一层就让这一层的列表滚回顶部（[LocalTabReselect]）；
  * - [goBack]：栈里还有页面就弹出；已在 tab 根部则回首页（首页根部的返回交给系统，退出 App）。
@@ -57,6 +58,9 @@ class AppNavigator internal constructor(
     /** 各 tab 第一层的「再点一次」：一次点击一个事件，没人收（页面还没起来）就丢掉，不攒到以后。 */
     private val reselects = stacks.keys.associateWith { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
+    /** [route] 是不是顶级目的地（各自独占一条返回栈）。 */
+    fun isTopLevel(route: Route): Boolean = route in stacks
+
     fun navigate(route: Route) {
         if (route in stacks) {
             currentTab = route
@@ -66,17 +70,29 @@ class AppNavigator internal constructor(
         }
     }
 
+    /**
+     * 切到 [tab] 并露出它的第一层（清掉该 tab 栈上压着的子页），其他 tab 的栈原样保留。
+     * 供「直达某个 tab 第一层子视图或面板」的入口使用；不发 [tabReselects]。
+     */
+    fun openTabRoot(tab: Route) {
+        require(tab in stacks) { "不是顶级目的地：$tab" }
+        popToRoot(stacks.getValue(tab))
+        currentTab = tab
+    }
+
     /** 点了底栏 / 导航轨的 [tab]（手机底栏与平板导航轨共用这一个入口）。 */
     fun selectTab(tab: Route) {
         require(tab in stacks) { "不是顶级目的地：$tab" }
         when {
             tab != currentTab -> navigate(tab)
-            !atTabRoot -> {
-                // 一次清掉压上去的全部页面：只有一次返回转场，从最上面那页直接回第一层
-                currentStack.subList(1, currentStack.size).clear()
-            }
+            !atTabRoot -> popToRoot(currentStack)
             else -> reselects.getValue(tab).tryEmit(Unit)
         }
+    }
+
+    /** 一次清掉压上去的全部子页：只有一次返回转场，从最上面那页直接回第一层。 */
+    private fun popToRoot(stack: NavBackStack<NavKey>) {
+        if (stack.size > 1) stack.subList(1, stack.size).clear()
     }
 
     fun goBack() {

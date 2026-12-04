@@ -1,6 +1,7 @@
 package io.github.touhougo.chogumi.core.data.repository
 
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.network.api.CollectionApi
 import io.ktor.client.HttpClient
@@ -168,5 +169,72 @@ class OtherUserCollectionsTest {
         ).value
         assertEquals(2, stats.totalCount)
         assertTrue(stats.watchTime.estimated, "他人数据没有每集时长，投入时间必须标近似")
+    }
+
+    @Test
+    fun `按收藏状态现拉他人公开收藏_各自缓存且不算作全量已缓存`() = runTest {
+        val requests = ConcurrentRequestRecorder()
+        val engine = MockEngine { request ->
+            requests.record(request)
+            val subjectType = request.url.parameters["subject_type"]!!.toInt()
+            val statusType = request.url.parameters["type"]?.toIntOrNull()
+            val ids = when (statusType) {
+                CollectionType.DROPPED.value -> listOf(51, 52)
+                null -> listOf(1, 2, 51, 52)
+                else -> emptyList()
+            }
+            respond(page(ids, subjectType), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val cache = cache(resources.apiClient(engine))
+
+        val dropped = assertIs<Outcome.Success<List<io.github.touhougo.chogumi.core.model.UserCollectionBo>>>(
+            cache.collectionsFor("fixture_user", SubjectType.ANIME, type = CollectionType.DROPPED),
+        ).value
+        assertEquals(listOf(51, 52), dropped.map { it.subjectId })
+        assertEquals(listOf(CollectionType.DROPPED.value.toString()), requests.map { it.url.parameters["type"] })
+        assertFalse(cache.hasCached("fixture_user", SubjectType.ANIME), "单状态切片不得冒充全量已缓存")
+
+        val cachedDropped = assertIs<Outcome.Success<List<io.github.touhougo.chogumi.core.model.UserCollectionBo>>>(
+            cache.collectionsFor("fixture_user", SubjectType.ANIME, type = CollectionType.DROPPED),
+        ).value
+        assertEquals(listOf(51, 52), cachedDropped.map { it.subjectId })
+        assertEquals(1, requests.count(), "同一状态二次读取应命中缓存")
+
+        val all = assertIs<Outcome.Success<List<io.github.touhougo.chogumi.core.model.UserCollectionBo>>>(
+            cache.collectionsFor("fixture_user", SubjectType.ANIME),
+        ).value
+        assertEquals(listOf(1, 2, 51, 52), all.map { it.subjectId })
+        assertEquals(listOf(CollectionType.DROPPED.value.toString(), null), requests.map { it.url.parameters["type"] })
+        assertTrue(cache.hasCached("fixture_user", SubjectType.ANIME), "全量取回后 hasCached 应为真")
+    }
+
+    @Test
+    fun `刷新全量收藏后清掉该域此前缓存的单状态切片`() = runTest {
+        val requests = ConcurrentRequestRecorder()
+        val droppedIds = AtomicReference(listOf(51))
+        val engine = MockEngine { request ->
+            requests.record(request)
+            val subjectType = request.url.parameters["subject_type"]!!.toInt()
+            val statusType = request.url.parameters["type"]?.toIntOrNull()
+            val ids = if (statusType == CollectionType.DROPPED.value) droppedIds.get() else listOf(1) + droppedIds.get()
+            respond(page(ids, subjectType), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val cache = cache(resources.apiClient(engine))
+
+        assertEquals(
+            listOf(51),
+            assertIs<Outcome.Success<List<io.github.touhougo.chogumi.core.model.UserCollectionBo>>>(
+                cache.collectionsFor("fixture_user", SubjectType.ANIME, type = CollectionType.DROPPED),
+            ).value.map { it.subjectId },
+        )
+
+        droppedIds.set(listOf(51, 52))
+        assertIs<Outcome.Success<*>>(cache.collectionsFor("fixture_user", SubjectType.ANIME, refresh = true))
+
+        val refreshedDropped = assertIs<Outcome.Success<List<io.github.touhougo.chogumi.core.model.UserCollectionBo>>>(
+            cache.collectionsFor("fixture_user", SubjectType.ANIME, type = CollectionType.DROPPED),
+        ).value
+        assertEquals(listOf(51, 52), refreshedDropped.map { it.subjectId }, "全量刷新后同域单状态缓存应失效重拉")
+        assertEquals(3, requests.count())
     }
 }

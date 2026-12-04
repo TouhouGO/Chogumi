@@ -12,7 +12,7 @@ enum class SettingsSection(@StringRes val title: Int, @DrawableRes val icon: Int
     /** 主题、配色、应用图标；界面大小、阅读字号、刷新率、封面画质。 */
     APPEARANCE(R.string.settings_appearance, R.drawable.palette_24),
 
-    /** 首页待看数量、进度页默认分类。 */
+    /** 首页待看数量、进度页默认分类、探索页搜索默认进入「全部」。 */
     HOME_PROGRESS(R.string.settings_home_progress, R.drawable.home_24),
 
     /** 公共评分、封面评分；专注模式、好友标识。 */

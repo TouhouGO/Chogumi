@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -153,10 +152,10 @@ internal fun ExploreContent(
                     if (arranging) {
                         ArrangeBar(onAdd = arrangeActions::openAdding, onDone = arrangeActions::exit)
                     } else {
+                        val searchBarCriteria = exploreSearchBarCriteria(state.selectedType, state.searchAllByDefault)
                         ContainedSearchEntry(
-                            placeholder = stringResource(R.string.search_hint),
-                            // 在哪个分类点进来，搜索页就默认在哪个分类（类型选择与提示语都跟着它）。
-                            onClick = { onOpenSearch(SearchCriteria(subjectType = state.selectedType), null, false) },
+                            placeholder = searchBarCriteria.searchHint().text,
+                            onClick = { onOpenSearch(searchBarCriteria, null, false) },
                             modifier = Modifier
                                 .padding(horizontal = 16.dp)
                                 .padding(top = 8.dp)

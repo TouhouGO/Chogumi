@@ -25,7 +25,7 @@ sealed interface Route : NavKey {
     @Serializable
     data object Progress : Route
 
-    /** 社区（小组、超展开与通知） */
+    /** 社区（小组、超展开、动态与通知） */
     @Serializable
     data object Community : Route
 
@@ -35,10 +35,6 @@ sealed interface Route : NavKey {
 
     @Serializable
     data object Login : Route
-
-    /** 动态（首页「好友在看」入口进入） */
-    @Serializable
-    data object Feed : Route
 
     /** 每日放送 */
     @Serializable

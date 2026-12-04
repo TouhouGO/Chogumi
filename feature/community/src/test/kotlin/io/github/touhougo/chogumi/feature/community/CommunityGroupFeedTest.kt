@@ -26,6 +26,8 @@ import io.github.touhougo.chogumi.core.model.GroupTopicScope
 import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.RakuenFilter
 import io.github.touhougo.chogumi.core.model.groupOf
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -135,7 +137,7 @@ class CommunityGroupFeedTest {
     /** 打开小组页，等加入名单就绪、首轮帖子落定并收敛到 [expected]，之后才允许刷新名单。 */
     private suspend fun assertGroupFeed(expected: List<String>) {
         viewModel = withContext(main.dispatcher) {
-            CommunityViewModel(community, groups, GroupMuteRepository(dao, fixedViewer()), AppClock { 0 }, NoBlockedUsers())
+            CommunityViewModel(community, groups, GroupMuteRepository(dao, fixedViewer()), AppClock { 0 }, NoBlockedUsers(), CommunityEntryRequests())
         }
         // 屏蔽名单的首个值在订阅的同一步里落进 ViewModel（单线程 Main），之后再打开小组页
         awaitUntil("ViewModel 订阅屏蔽名单") { mutedRows.subscriptionCount.value > 0 }
@@ -186,7 +188,7 @@ class CommunityGroupFeedTest {
     fun `游客登录后按新账号加入名单取帖`() = runBlocking {
         allPage.complete(PagedResult(listOf(topic(9, "guest")), total = 1, nextOffset = null))
         signedIn = false
-        viewModel = withContext(main.dispatcher) { CommunityViewModel(community, groups, GroupMuteRepository(dao, fixedViewer()), AppClock { 0 }, NoBlockedUsers()) }
+        viewModel = withContext(main.dispatcher) { CommunityViewModel(community, groups, GroupMuteRepository(dao, fixedViewer()), AppClock { 0 }, NoBlockedUsers(), CommunityEntryRequests()) }
         withContext(main.dispatcher) { viewModel.open(CommunityPage.GROUPS, isLoggedIn = false) }
         awaitUntil("游客帖子已到") { viewModel.uiState.value.groupFeed.items.any { it.key == "group-9" } }
         signedIn = true

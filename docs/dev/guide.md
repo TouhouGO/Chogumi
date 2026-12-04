@@ -29,14 +29,14 @@
 | 刷新率 | core:model `RefreshRate`（档位从这块屏报的模式来，不写死）→ core:ui `requestRefreshRate`（窗口 `preferredDisplayModeId` 的唯一落点，AppActivity 调） |
 | 简单返回动画 | core:data `PreferencesRepository.simpleBack` → `ShellState.simpleBack` → `AppNavDisplay(simpleBack)` → `chogumiPredictivePopTransition`（开着时预测返回走普通返回的转场，唯一的分支处） |
 | 配色与明暗 | 来源（种子色、配色方案、系统取色）只经 core:ui `themeColorSource` → `appColorScheme`，App、小组件、对比度测试同一条路；十套方案的角色色是 `PresetSchemes.kt` 的静态表（对比度由 `PresetColorSchemeTest` 守）；主题模式 → 明暗只经 `ThemeMode.fixedDark` / `darkThemeOf` |
-| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
+| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`homeProgressGroups` 的首页待看数量 / 进度页默认分类 / 探索页搜索默认进入「全部」、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
 | 从外面进来的链接（OAuth 回跳、别的应用里点开的 bgm.tv 网页） | app 的 `LinkActivity`（清单里唯一挂 VIEW 的入口；登记的域名与路径和 `inAppRoute` 由 `LinkManifestContractTest` 守）→ `AppActivity.handleLink`；应用里没有的页交给浏览器（`CustomTabUriHandler` 指名浏览器，不绕回自己） |
 | 桌面小组件 | feature:home 的 `widget/`：内容与首页同一个 `prepareSectionCandidates`（`WidgetWorksSource`）、热力图与生涯同一份统计、今日放送与本周追番与每日放送页同一个 `followedWorksOf` → `calendarWeek`（`WidgetCalendarSource`）；+1 只经 `EpTapCoordinator`（`ProgressOrigin.WIDGET`）；什么时候重画只经 `WidgetUpdates`；配色 `WidgetPalette` 经 `appColorScheme` |
 | 系统通知（设置 › 通知：社区提醒、放送提醒） | 发什么、撤什么、几点发只在 core:model `SystemNotifications.kt`（`noticeRoundOf`、`messageRoundOf`、`airingRemindersOf`、`airingScheduleOf`、`lastDailyMillisOf`、`nextDailyMillisOf`）；记账（社区提醒的基线与短信条数、今天发过的放送提醒）只在 core:data `SystemNoticeLedger`；通知类别、发与撤、点开的意图、系统设置页只在 core:ui `SystemNotices`；社区提醒的后台检查在 feature:community `notice/CommunityNotices`（WorkManager，按用户选的间隔），放送提醒在 feature:home `notice/AiringReminders`（读小组件同一份 `WidgetCalendarSource`，一个不精确闹钟加每小时的刷新），两者都由 `App.kt` 的 `watch` 跟着开关与账号；「看过了」经 `WidgetProgressActions.advanceEpisode`（`ProgressOrigin.NOTIFICATION`）。点开通知进 `AppActivity.handleIntent`：标已读、打开铃铛面板（`InboxRequests`）或那一页。设置页是 feature:settings `NotificationSettings.kt`（§2.8） |
 | 检查更新、应用内下载 | 要不要提示、到没到检查时间、更新说明去标记只在 core:model `updateOfferOf` / `updateCheckDue` / `releaseNotesTextOf`；检查、忽略、下载与 sha256 校验只在 core:data `AppUpdates`（应用作用域，`App.kt` 按回到前台调 `watch`）；提示框与安装在 app 的 `AppUpdateDialog` / `installApk`；设置页是 feature:settings `UpdateSettings.kt`。数据源是最新正式 Release 附带的 `release.json`（开了「接收预发布版」时是 GitHub 接口最近几个 Release 里最新一个的，选哪一个只在 `AppUpdates` 的 `newestPublishedOf`）：`versionName`、`versionCode`、`sha256` 是客户端契约，安装包 = `sha256` 表里唯一的 `.apk`，改 `formal_release.py` 的结构或附件命名前先看 `releaseOf`（§4.5） |
 | 连 bgm.tv 走哪条线路（系统网络 / 直连 / 代理） | core:netroute：线路设置、核心起停与代理 `NetRoute`、给网络层的调整 `DirectRouting` 与 `ProxyRouting`、检查连接 `RouteCheck`、代理输入规则 `ProxyServer.kt`、边缘地址来源 `EdgeAddresses`、设备支不支持 `directRouteSupported`；网络层只认 core:network 的 `OkHttpCustomizer`（三个接口客户端与图片加载都套上）。直连核心的 Go 源码在 `core/netroute/go/`，改了跑 `tools/echcore/build.sh` 重新生成 `core/netroute/libs/echcore.aar`；别处不引用核心（`python3 tools/guards/check_netroute.py`）。设置页「网络」（直连、代理、检查连接三块）与登录页的地球、「试试直连」都读同一份设置（§1.11、§1.12） |
 | 字符串、图标 | core:res（字符串中英两份；图标只经 `tools/icons/material_symbols.py`） |
-| 路由 → 页面、导航状态 | app 的 `AppEntries.kt`；core:ui 的 `AppNavigator` |
+| 路由 → 页面、导航状态 | app 的 `AppEntries.kt`（社区「动态」页签经槽位注入 `feature:timeline` 的 `TimelineFeed`）；core:ui 的 `AppNavigator` 与入口请求（`ProgressEntryRequests`、`CommunityEntryRequests`、`InboxRequests`） |
 | 一个页面 | `feature/<名字>/`：Screen + ViewModel + `di/<名字>Module.kt`，feature 之间不互相依赖 |
 
 ## 1. 服务端与数据
@@ -389,10 +389,11 @@ flowchart LR
 所以 core:reader 的任何组件外层都不用 `IntrinsicSize`：要和内容等高的线（楼中楼左侧的树枝线）在内容列上 `drawBehind` 画。
 门禁 `tools/guards/check_intrinsic_size.py`：`IntrinsicSize` 只许出现在白名单函数里，且这些函数不调用 core:reader 的组件。
 
-### 2.4 行内序号只在一段文字里用
+### 2.4 遮罩序号与未闭合 BBCode 标记
 
-`BBCodeText` 用「行内遮罩序号」记哪些遮罩已揭示（`revealedMasks`，按本段内容记忆）。这个序号只在当前这段文字里有意义，
-**不能拿去当列表 key 或全局 ID**——混入下标的 key 出过重复键崩溃。
+`BBCodeText` 用「行内遮罩序号」记纯文字遮罩的揭示状态（`revealedMasks`，按本段内容记忆）；含有效 `[img]` / `[photo]` 的 `[mask]` 分配栏内共享组号 `maskGroup`（按本栏内容摘要存档），图文联动揭示。这两种序号都只在当前段落或当前栏里有意义，**不能拿去当列表 key 或全局 ID**——混入下标的 key 出过重复键崩溃。含图遮罩经唯一 `BBCodeImages` 管线渲染，未揭开时以不透明 `#555555` 遮罩盖住原图、隐藏长图与失败态并排除在全屏画廊外。
+
+`BBCodeParser` 对未闭合的 `[img]` / `[photo]`，以及后文缺少足够闭合标签的 `[mask]` / `[url]` / `[user]` / `[subject]`，一律按字面文本保留，避免把后续正文整段吞进单个标签或坏图里。
 
 ### 2.5 等值的新对象跳不过重组
 

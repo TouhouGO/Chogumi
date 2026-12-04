@@ -6,6 +6,7 @@ import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.CalendarRepository
 import io.github.touhougo.chogumi.core.data.repository.ExploreLayoutRepository
 import io.github.touhougo.chogumi.core.data.repository.MonoRepository
+import io.github.touhougo.chogumi.core.data.repository.PreferencesRepository
 import io.github.touhougo.chogumi.core.data.repository.SearchRepository
 import io.github.touhougo.chogumi.core.data.repository.TagCatalogRepository
 import io.github.touhougo.chogumi.core.data.util.loadOnce
@@ -121,6 +122,8 @@ data class ExploreUiState(
     val posterMarks: PosterMarkState = PosterMarkState(),
     /** 整理模式，只由 [ExploreViewModel.arranger] 改。 */
     val arrange: ShelfArrangeState = ShelfArrangeState(),
+    /** 点击顶部搜索框时是否默认进入「全部」分类（不限定 [selectedType]）：来自本地偏好。 */
+    val searchAllByDefault: Boolean = false,
 ) {
     /** 当前分类的内容。 */
     val current: ExploreTypeContent get() = contents[selectedType] ?: ExploreTypeContent()
@@ -144,6 +147,8 @@ class ExploreViewModel(
     layoutRepository: ExploreLayoutRepository,
     /** 整理里改作品货架条件时，筛选面板的标签目录建议。 */
     tagCatalogRepository: TagCatalogRepository,
+    /** 顶部搜索框默认范围等本地偏好。 */
+    preferencesRepository: PreferencesRepository,
     /** 「今天」：货架表随它变（几月新番、本月新作、今日放送）。 */
     appTime: AppTime,
     collectionMarker: CollectionMarker,
@@ -213,6 +218,10 @@ class ExploreViewModel(
             stored = layouts
             updateState { it.copy(layouts = ExploreLayout.forDay(it.today, layouts)) }
             loadAdded(currentState.selectedType)
+        }
+        // 顶部搜索框默认是否进入「全部」分类：读不出时提示带重试，页面留着默认值（按当前分类进入）
+        follow(failures, { preferencesRepository.exploreSearchAll.storageAsLoad() }) { searchAll ->
+            updateState { it.copy(searchAllByDefault = searchAll) }
         }
     }
 

@@ -58,4 +58,13 @@ class ExploreNavigationTest {
             assertEquals(true, searches.last().third)
         }
     }
+
+    @Test
+    fun `探索页顶部搜索框条件按默认搜全部开关切换`() {
+        val types = SubjectType.entries.filter { it.concreteOrNull() != null }
+        for (type in types) {
+            assertEquals(SearchCriteria(subjectType = type), exploreSearchBarCriteria(type, searchAllByDefault = false))
+            assertEquals(SearchCriteria(subjectType = null), exploreSearchBarCriteria(type, searchAllByDefault = true))
+        }
+    }
 }

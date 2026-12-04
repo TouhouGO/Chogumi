@@ -9,7 +9,9 @@ import io.github.touhougo.chogumi.core.data.db.subject.SubjectDao
 import io.github.touhougo.chogumi.core.data.mark.StillCollectionEditing
 import io.github.touhougo.chogumi.core.data.mark.StillCollectionMarker
 import io.github.touhougo.chogumi.core.data.repository.ExploreLayoutRepository
+import io.github.touhougo.chogumi.core.data.repository.FaultablePreferencesRepository
 import io.github.touhougo.chogumi.core.data.repository.MonoRepository
+import io.github.touhougo.chogumi.core.data.repository.PreferencesRepository
 import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.IndexBo
@@ -169,6 +171,7 @@ class ExploreViewModelTest {
     private class Harness(
         val vm: ExploreViewModel,
         val layoutRepo: ExploreLayoutRepository,
+        val preferencesRepo: PreferencesRepository,
         /** 每个条目落库时所在协程的祖先链（id → 由内到外的 Job），只用来找它所属的那一轮加载（[roundOf]）。 */
         val writes: Map<Int, List<Job>>,
         /** 动画首轮里放送表条目落库时所在协程的祖先链。 */
@@ -203,6 +206,7 @@ class ExploreViewModelTest {
         searchOverride: suspend (String, SubjectType) -> Int? = { _, _ -> null },
         now: MutableStateFlow<Long> = MutableStateFlow(today.atStartOfDay(BANGUMI_ZONE).toInstant().toEpochMilli()),
         layoutDao: ExploreShelfDao = FakeExploreShelfDao(),
+        preferencesRepository: PreferencesRepository = FaultablePreferencesRepository(resources).repository,
     ): Harness {
         // 在真实仓库的落库边界捕获所属加载 Job；join 等待包含过滤、发射与 VM 写回的整轮工作。
         val writes = ConcurrentHashMap<Int, List<Job>>()
@@ -291,17 +295,36 @@ class ExploreViewModelTest {
             monoRepository = logos,
             layoutRepository = layoutRepo,
             tagCatalogRepository = testTagCatalogRepository(NextApi(client), FakeTagCatalogDao(), testNsfwFilter(resources)),
+            preferencesRepository = preferencesRepository,
             appTime = testAppTime(now),
             collectionMarker = StillCollectionMarker(),
             collectionEditing = StillCollectionEditing(),
         ).also { viewModels += it }
 
-        return Harness(vm, layoutRepo, writes, initialLoad)
+        return Harness(vm, layoutRepo, preferencesRepository, writes, initialLoad)
     }
 
     /** 图钉放上来的那条货架的 id（判等只认组合键，见 [pinnedShelfOf]）。 */
     private suspend fun Harness.pinnedId(criteria: SearchCriteria): String =
         checkNotNull(pinnedShelfOf(SubjectType.ANIME, layoutRepo.observe(SubjectType.ANIME).first(), criteria)) { "$criteria 不在布局里" }.id
+
+    @Test
+    fun `探索页跟随默认搜全部偏好并在读取失败后支持重试`() = runBlocking(main.dispatcher) {
+        val prefs = FaultablePreferencesRepository(resources)
+        prefs.repository.setExploreSearchAll(true)
+        prefs.failReads.set(true)
+        val harness = createViewModel(preferencesRepository = prefs.repository)
+        assertEquals(false, harness.vm.uiState.value.searchAllByDefault)
+        awaitUntil("偏好读不出时提示存储失败") { harness.vm.failures.current.value?.text == NoticeText.Reason(Failure.Storage) }
+        val retry = checkNotNull(harness.vm.failures.current.value?.retry) { "偏好失败提示带重试" }
+
+        prefs.failReads.set(false)
+        retry()
+        awaitUntil("重试后同步为默认进入全部") { harness.vm.uiState.value.searchAllByDefault }
+
+        harness.preferencesRepo.setExploreSearchAll(false)
+        awaitUntil("关闭偏好后同步回到默认关闭") { !harness.vm.uiState.value.searchAllByDefault }
+    }
 
     @Test
     fun `布局表读不出时探索页提示存储失败 默认布局照常加载 重试读到后自建货架上屏`() = runBlocking(main.dispatcher) {

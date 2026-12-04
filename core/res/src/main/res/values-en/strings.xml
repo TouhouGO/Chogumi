@@ -170,7 +170,7 @@
     <string name="detail_track_disc">Disc %1$d</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_appearance">Appearance</string>
-    <string name="settings_home_progress">Home and progress</string>
+    <string name="settings_home_progress">Home, progress &amp; explore</string>
     <string name="settings_public_ratings_group">Public ratings</string>
     <string name="settings_my_ratings_group">My ratings</string>
     <string name="settings_community">Community</string>
@@ -260,6 +260,8 @@
     <string name="settings_grouped_row_label">%1$s, %2$s</string>
     <string name="settings_to_watch_limit">To-watch count on Home</string>
     <string name="settings_progress_default_type">Default category on Progress</string>
+    <string name="settings_explore_search_all">Explore search defaults to All</string>
+    <string name="settings_explore_search_all_details">Tapping the Explore search bar searches across all types and shows search history</string>
     <string name="settings_display_scale">Display size</string>
     <string name="settings_display_scale_width">%1$d dp</string>
     <string name="settings_refresh_rate">Refresh rate</string>
@@ -411,9 +413,10 @@
     <string name="floor_menu">Post actions</string>
     <string name="floor_delete_confirm">Delete this post? It can\'t be undone.</string>
     <string name="bbcode_long_image">Long</string>
+    <string name="bbcode_spoiler_image">Spoiler image</string>
+    <string name="bbcode_spoiler_image_tap">Tap to reveal</string>
     <string name="image_failed">Image failed to load</string>
     <string name="image_open">View image</string>
-    <string name="bbcode_image_marker">[Image]</string>
     <string name="image_actions">Save or share</string>
     <string name="image_save">Save</string>
     <string name="image_share">Share</string>
@@ -521,6 +524,20 @@
     <string name="profile_site">Homepage</string>
     <string name="profile_friends_count">Following</string>
     <string name="empty_shelf">No public collections yet</string>
+    <string name="empty_shelf_filtered">No \"%1$s\" collections yet</string>
+    <string name="profile_shelf_status_all">All statuses</string>
+    <plurals name="profile_shelf_count">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
+    <plurals name="profile_shelf_count_book">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="profile_shelf_count_music">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
     <string name="profile_followers_count">Followers</string>
     <string name="profile_others_following">Following</string>
     <string name="profile_others_followers">Followers</string>

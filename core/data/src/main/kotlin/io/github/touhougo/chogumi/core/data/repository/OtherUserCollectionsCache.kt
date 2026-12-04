@@ -14,6 +14,7 @@ import io.github.touhougo.chogumi.core.model.statistics.calculateCollectionStati
 import io.github.touhougo.chogumi.core.model.statistics.otherWatchedEpisodes
 import io.github.touhougo.chogumi.core.data.util.LruMap
 import io.github.touhougo.chogumi.core.model.CollectionStatistics
+import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
@@ -78,10 +79,16 @@ class OtherUserCollectionsCache(
     private val computationDispatcher: CoroutineDispatcher,
 ) : OtherCareerDataSource {
     private data class CachedCollections(val values: List<UserCollectionBo>, val version: Long)
-    private data class FetchKey(val session: AccountSession, val username: String, val type: SubjectType)
+    private data class BucketKey(val subjectType: SubjectType, val type: CollectionType?)
+    private data class FetchKey(
+        val session: AccountSession,
+        val username: String,
+        val subjectType: SubjectType,
+        val type: CollectionType?,
+    )
     private class WriteOrder(var active: Int = 0, var newestSuccess: Long = Long.MIN_VALUE)
     /** 缓存与在途写入顺序由同一把锁保护，会话变化时整份缓存作废。 */
-    private val buckets = LruMap<String, MutableMap<SubjectType, CachedCollections>>(MAX_USERS)
+    private val buckets = LruMap<String, MutableMap<BucketKey, CachedCollections>>(MAX_USERS)
     private var bucketsSession: AccountSession? = null
     private val permits = Semaphore(SYNC_CONCURRENCY)
     private val fetches = SharedFetch<FetchKey, Outcome<List<UserCollectionBo>>>()
@@ -96,27 +103,31 @@ class OtherUserCollectionsCache(
     }
 
     /**
-     * 取某用户某类型的公开收藏；命中缓存直接返回，否则现拉并写入缓存。
+     * 取某用户某类型（可选按收藏状态）的公开收藏；命中缓存直接返回，否则现拉并写入缓存。
      * 锁内只有 map 读写、不挂起，所以用 `synchronized`，[hasCached] 因此可以是普通函数。
      *
+     * [type] 为 null 时取该类型全量（与生涯统计共用同一份缓存，[hasCached] 只认全量）；
+     * 非 null 时按状态单独拉取与缓存，刷新全量时清掉同类型下已缓存的单状态切片。
      * [refresh] = true 时跳过缓存重拉并覆盖（「收藏」tab 下拉刷新）；
      * [onProgress] 透传 [fetchCollections] 的页进度。
      */
     suspend fun collectionsFor(
         username: String,
         subjectType: SubjectType,
+        type: CollectionType? = null,
         refresh: Boolean = false,
         onProgress: (SyncProgress) -> Unit = {},
     ): Outcome<List<UserCollectionBo>> {
         // 私密收藏随会话变；即使重新登录同一账号也不能复用旧请求。
         val session = tokenStore.session()
-        val key = FetchKey(session, username, subjectType)
+        val bucketKey = BucketKey(subjectType, type)
+        val key = FetchKey(session, username, subjectType, type)
         synchronized(buckets) {
             if (bucketsSession != session) {
                 buckets.clear()
                 bucketsSession = session
             }
-            if (!refresh) buckets[username]?.get(subjectType)?.let { return Outcome.Success(it.values) }
+            if (!refresh) buckets[username]?.get(bucketKey)?.let { return Outcome.Success(it.values) }
         }
 
         suspend fun fetch(onChange: (SyncProgress) -> Unit): Outcome<List<UserCollectionBo>> {
@@ -124,13 +135,16 @@ class OtherUserCollectionsCache(
                 versions.incrementAndGet() to writeOrders.getOrPut(key) { WriteOrder() }.also { it.active++ }
             }
             try {
-                return fetchCollections(session, username, subjectType, onChange).also { result ->
+                return fetchCollections(session, username, subjectType, type, onChange).also { result ->
                     if (result is Outcome.Success) synchronized(buckets) {
                         if (bucketsSession == session && version > order.newestSuccess) {
                             order.newestSuccess = version
                             val bucket = buckets.getOrPut(username) { mutableMapOf() }
-                            if ((bucket[subjectType]?.version ?: Long.MIN_VALUE) < version) {
-                                bucket[subjectType] = CachedCollections(result.value, version)
+                            if ((bucket[bucketKey]?.version ?: Long.MIN_VALUE) < version) {
+                                bucket[bucketKey] = CachedCollections(result.value, version)
+                                if (refresh && type == null) {
+                                    bucket.keys.removeAll { it.subjectType == subjectType && it.type != null }
+                                }
                             }
                         }
                     }
@@ -153,7 +167,7 @@ class OtherUserCollectionsCache(
             synchronized(progressGroups) { group.latest?.let(listener) }
             val result = fetches.fetch(key) {
                 synchronized(buckets) {
-                    if (bucketsSession == session) buckets[username]?.get(subjectType)?.let { return@fetch Outcome.Success(it.values) }
+                    if (bucketsSession == session) buckets[username]?.get(bucketKey)?.let { return@fetch Outcome.Success(it.values) }
                 }
                 synchronized(progressGroups) {
                     val initial = SyncProgress(active = true, completedPages = 0, totalPages = null)
@@ -185,7 +199,7 @@ class OtherUserCollectionsCache(
     }
 
     /**
-     * 现拉**他人**某一类型的公开收藏全量，带进度：
+     * 现拉**他人**某一类型（可选按收藏状态）的公开收藏全量，带进度：
      *
      * - **收藏行绝不落本地收藏表**：那张表按 `accountId` 隔离本账号的收藏，他人的行混进去，
      *   切号后会「复活」成自己的数据；
@@ -198,13 +212,14 @@ class OtherUserCollectionsCache(
         viewer: AccountSession,
         username: String,
         subjectType: SubjectType,
+        type: CollectionType?,
         onProgress: (SyncProgress) -> Unit,
     ): Outcome<List<UserCollectionBo>> = outcomeOf {
         val all = collectionApi.fetchAllUserCollections(
             tokenStore = tokenStore,
             username = username,
             subjectType = subjectType,
-            type = null,
+            type = type,
             session = viewer.takeIf { it.authenticated },
             permits = permits,
             progress = PageCounter { completed, planned ->
@@ -220,7 +235,7 @@ class OtherUserCollectionsCache(
     }
 
     override fun hasCached(username: String, subjectType: SubjectType): Boolean =
-        synchronized(buckets) { buckets[username]?.containsKey(subjectType) == true }
+        synchronized(buckets) { buckets[username]?.containsKey(BucketKey(subjectType, null)) == true }
 
     /**
      * 取某用户某类型的**完整统计**（同一纯函数，他人数据源）。
@@ -257,7 +272,9 @@ class OtherUserCollectionsCache(
 
     override suspend fun coverPicksFor(username: String, subjectType: SubjectType, currentYear: Int): Outcome<List<SubjectBo>> {
         val session = tokenStore.session()
-        val cached = synchronized(buckets) { buckets[username]?.get(subjectType)?.values?.takeIf { bucketsSession == session } }
+        val cached = synchronized(buckets) {
+            buckets[username]?.get(BucketKey(subjectType, null))?.values?.takeIf { bucketsSession == session }
+        }
         val collections = cached ?: when (val page = recentPage(session, username, subjectType)) {
             is Outcome.Success -> page.value
             is Outcome.Failed -> return page

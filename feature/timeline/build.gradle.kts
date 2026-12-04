@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.chogumi.android.feature)
+    alias(libs.plugins.chogumi.android.robolectric)
 }
 
 dependencies {

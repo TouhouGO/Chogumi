@@ -25,7 +25,6 @@ class RouteContractTest {
         assertFalse(Route.Settings in tabs)
         assertFalse(Route.Calendar in tabs)
         assertFalse(Route.Login in tabs)
-        assertFalse(Route.Feed in tabs)
         assertFalse(Route.UserProfile("fixture_user") in tabs)
     }
 
