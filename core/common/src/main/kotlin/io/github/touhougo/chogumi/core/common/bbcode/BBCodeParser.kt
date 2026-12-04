@@ -115,6 +115,18 @@ object BBCodeParser {
 
     private class Tag(val name: String, val value: String?, val raw: String)
 
+    /**
+     * 图片叶子标签校验用的边界索引：单次线性扫描原文建好（仅遇到带闭合标签的 `[img]` / `[photo]` 时惰性构造），
+     * 之后每次检查区间内是否存在 `[/` 或同类开标签均为 O(log N) 二分、零子串拷贝。
+     */
+    private class ImageBoundaries(
+        val closingMarkers: IntArray,
+        val imgOpenStarts: IntArray,
+        val imgOpenDelims: IntArray,
+        val photoOpenStarts: IntArray,
+        val photoOpenDelims: IntArray,
+    )
+
     /** [itemStarts]：`[list]` 这一层里每个 [LIST_ITEM] 落在 [nodes] 的哪个下标（别的层恒为空）。 */
     private class SequenceResult(val nodes: List<BBCodeNode>, val closed: Boolean, val itemStarts: List<Int> = emptyList())
 
@@ -211,17 +223,16 @@ object BBCodeParser {
 
                         // [img] / [photo]：单行叶子地址——未闭合、跨行或内含同名开标签 / 其他闭合标签时退回字面文本，
                         // 避免回复里写字面 `[img]` 时把后续整段正文吃成一张坏图片地址。
+                        // 在原文区间上先经预索引 O(log N) 校验，通过后才截出裁剪后的地址，避免重复未闭合标签平方级拷贝后缀。
                         if (opening.name == "img" || opening.name == "photo") {
                             val afterOpening = cursor
                             val close = findClosingTag(opening.name)
-                            if (close != null) {
-                                val rawBody = source.substring(cursor, close.first)
-                                if (isDirectImageBody(rawBody, opening.name)) {
-                                    flush()
-                                    cursor = close.second
-                                    nodes.add(makeImageNode(opening, rawBody))
-                                    continue
-                                }
+                            val body = close?.let { directImageBody(cursor, it.first, opening.name) }
+                            if (close != null && body != null) {
+                                flush()
+                                cursor = close.second
+                                nodes.add(makeImageNode(opening, body))
+                                continue
                             }
                             cursor = afterOpening
                             text.append(opening.raw)
@@ -387,40 +398,99 @@ object BBCodeParser {
             return tags.size - firstAtOrAfter
         }
 
-        /**
-         * `[img]` / `[photo]` 的内容体是否是合法单行地址：去掉首尾空白后不得跨行，
-         * 也不得包含另一个闭合标签（`[/`）或同类开标签（`[img]` / `[img=...]`）。
-         */
-        private fun isDirectImageBody(rawBody: String, tagName: String): Boolean {
-            val trimmed = rawBody.trim()
-            if (trimmed.indexOf('\n') >= 0 || trimmed.indexOf('\r') >= 0) return false
-            if (rawBody.contains("[/")) return false
-            return !containsOpeningTag(rawBody, tagName)
-        }
-
-        private fun containsOpeningTag(text: String, tagName: String): Boolean {
-            var index = text.indexOf('[')
-            while (index >= 0) {
-                var start = index + 1
-                while (start < text.length && text[start].isWhitespace()) start++
-                if (text.regionMatches(start, tagName, 0, tagName.length, ignoreCase = true)) {
-                    var after = start + tagName.length
-                    while (after < text.length && text[after].isWhitespace()) after++
-                    if (after < text.length && (text[after] == ']' || text[after] == '=')) return true
+        private val imageBoundaries: ImageBoundaries by lazy {
+            val closeMarkers = ArrayList<Int>()
+            val imgStarts = ArrayList<Int>()
+            val imgDelims = ArrayList<Int>()
+            val photoStarts = ArrayList<Int>()
+            val photoDelims = ArrayList<Int>()
+            var i = source.indexOf('[')
+            while (i >= 0) {
+                if (i + 1 < source.length && source[i + 1] == '/') {
+                    closeMarkers.add(i)
+                } else {
+                    var nameStart = i + 1
+                    while (nameStart < source.length && source[nameStart].isWhitespace()) nameStart++
+                    val matched = when {
+                        source.regionMatches(nameStart, "img", 0, 3, ignoreCase = true) -> "img"
+                        source.regionMatches(nameStart, "photo", 0, 5, ignoreCase = true) -> "photo"
+                        else -> null
+                    }
+                    if (matched != null) {
+                        var after = nameStart + matched.length
+                        while (after < source.length && source[after].isWhitespace()) after++
+                        if (after < source.length && (source[after] == ']' || source[after] == '=')) {
+                            if (matched == "img") {
+                                imgStarts.add(i)
+                                imgDelims.add(after)
+                            } else {
+                                photoStarts.add(i)
+                                photoDelims.add(after)
+                            }
+                        }
+                    }
                 }
-                index = text.indexOf('[', index + 1)
+                i = source.indexOf('[', i + 1)
             }
-            return false
+            ImageBoundaries(
+                closingMarkers = closeMarkers.toIntArray(),
+                imgOpenStarts = imgStarts.toIntArray(),
+                imgOpenDelims = imgDelims.toIntArray(),
+                photoOpenStarts = photoStarts.toIntArray(),
+                photoOpenDelims = photoDelims.toIntArray(),
+            )
         }
 
-        private fun makeImageNode(opening: Tag, rawBody: String): BBCodeNode = when (opening.name) {
+        /**
+         * 校验 `[img]` / `[photo]` 的原文区间 `[start, end)` 是否为合法单行地址，并返回裁剪首尾空白后的地址；
+         * 不合法返回 null。区间内含 `[/` 或同类开标签时 O(log N) 直接拒绝且零拷贝；
+         * 通过后每个闭合标签前最多只有一个紧邻的开标签扫过文字区（各区间互不重叠，整体线性）。
+         */
+        private fun directImageBody(start: Int, end: Int, tagName: String): String? {
+            if (hasClosingMarkerIn(start, end)) return null
+            if (hasOpeningTagIn(tagName, start, end)) return null
+            var trimStart = start
+            while (trimStart < end && source[trimStart].isWhitespace()) trimStart++
+            var trimEnd = end
+            while (trimEnd > trimStart && source[trimEnd - 1].isWhitespace()) trimEnd--
+            for (i in trimStart until trimEnd) {
+                val c = source[i]
+                if (c == '\n' || c == '\r') return null
+            }
+            return if (trimStart == trimEnd) "" else source.substring(trimStart, trimEnd)
+        }
+
+        private fun hasClosingMarkerIn(start: Int, end: Int): Boolean {
+            if (end - start < 2) return false
+            val markers = imageBoundaries.closingMarkers
+            val found = markers.binarySearch(start)
+            val index = if (found >= 0) found else -found - 1
+            return index < markers.size && markers[index] <= end - 2
+        }
+
+        private fun hasOpeningTagIn(tagName: String, start: Int, end: Int): Boolean {
+            if (start >= end) return false
+            val starts: IntArray
+            val delims: IntArray
+            if (tagName == "img") {
+                starts = imageBoundaries.imgOpenStarts
+                delims = imageBoundaries.imgOpenDelims
+            } else {
+                starts = imageBoundaries.photoOpenStarts
+                delims = imageBoundaries.photoOpenDelims
+            }
+            val found = starts.binarySearch(start)
+            val index = if (found >= 0) found else -found - 1
+            return index < starts.size && delims[index] < end
+        }
+
+        private fun makeImageNode(opening: Tag, trimmedBody: String): BBCodeNode = when (opening.name) {
             "img" -> {
                 // [img]url[/img] 与 [img=W,H]url[/img]：URL 在内容体里；
                 // 有值时它是尺寸声明（"250,250"，从别的论坛粘过来的）。
                 // 把值当 URL 会让 [img=250,250] 变成对 lain.bgm.tv 的无效请求 → 404
                 // → 媒体视图永远是个灰块（反馈 470703）。
-                var urlStr = rawBody.trim()
-                if (urlStr.isEmpty()) urlStr = opening.value?.trim().orEmpty()
+                val urlStr = trimmedBody.ifEmpty { opening.value?.trim().orEmpty() }
                 SmileyCatalog.codeFromImageUrl(urlStr)?.let { return BBCodeNode.Smiley(it) }
                 val (w, h) = parseDimensions(opening.value)
                 BBCodeNode.Image(BangumiUrls.resolveImageUrl(urlStr), w, h, link = null)
@@ -428,7 +498,7 @@ object BBCodeParser {
             "photo" -> {
                 // p1 上传的图片：[photo=171308]d6/c4/xxx.jpg[/photo]
                 // 值是站点图片 id，内容体是相对存储路径。
-                BBCodeNode.Image(BangumiUrls.resolveImageUrl(rawBody.trim()), null, null, link = null)
+                BBCodeNode.Image(BangumiUrls.resolveImageUrl(trimmedBody), null, null, link = null)
             }
             else -> error("unexpected image tag: ${opening.name}")
         }

@@ -159,6 +159,30 @@ class BBCodeNestingSemanticsTest {
         assertEquals("\n3. 后文", last?.value, "闭合标签之后的正文不得被吞进遮罩：$ast")
     }
 
+    @Test
+    fun `img 首尾换行裁剪后仍成图_正文跨行或夹杂闭合标签与同名开标签退回字面`() {
+        val wrapped = parse("[img]\nhttps://example.invalid/trimmed.png\n[/img]")
+        assertEquals(
+            listOf("https://example.invalid/trimmed.png"),
+            wrapped.nodes.filterIsInstance<BBCodeNode.Image>().map { it.url },
+        )
+
+        val multiline = parse("[img]第一行\n第二行[/img]")
+        assertTrue(multiline.nodes.none { it is BBCodeNode.Image }, "跨行内容不得成图：$multiline")
+        assertTrue(multiline.plainText.contains("[img]第一行\n第二行"))
+
+        val withClose = parse("[img]前[b]粗[/b][/img]")
+        assertTrue(withClose.nodes.none { it is BBCodeNode.Image }, "含其他闭合标签时不得成图：$withClose")
+        assertTrue(withClose.nodes.any { it is BBCodeNode.Bold }, "内层粗体照常解析：$withClose")
+
+        val nestedOpen = parse("[img]说明[IMG=120,80]https://example.invalid/real.png[/img]")
+        val image = nestedOpen.nodes.filterIsInstance<BBCodeNode.Image>().single()
+        assertEquals("https://example.invalid/real.png", image.url)
+        assertEquals(120.0, image.width)
+        assertEquals(80.0, image.height)
+        assertEquals("[img]说明", nestedOpen.nodes.filterIsInstance<BBCodeNode.Text>().joinToString("") { it.value })
+    }
+
     // ---- 链接与图片 ----
 
     @Test

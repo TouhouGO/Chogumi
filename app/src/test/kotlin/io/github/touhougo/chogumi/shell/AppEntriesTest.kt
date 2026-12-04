@@ -9,6 +9,7 @@ import io.github.touhougo.chogumi.core.model.TopicType
 import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import io.github.touhougo.chogumi.core.ui.common.navigation.InboxRequests
+import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequest
 import io.github.touhougo.chogumi.core.ui.common.navigation.ProgressEntryRequests
 import io.github.touhougo.chogumi.core.ui.common.navigation.Route
 import io.github.touhougo.chogumi.core.ui.common.navigation.SettingsSection
@@ -72,6 +73,7 @@ class AppEntriesTest {
     fun `每种路由都有页面`() {
         val signedIn = appEntries(
             navigate = {},
+            openTabRoot = {},
             goBack = {},
             account = SignedInAccount(userId = 1, username = "me"),
             progressEntryRequests = ProgressEntryRequests(),
@@ -83,6 +85,7 @@ class AppEntriesTest {
 
         val guest = appEntries(
             navigate = {},
+            openTabRoot = {},
             goBack = {},
             account = null,
             progressEntryRequests = ProgressEntryRequests(),
@@ -94,19 +97,35 @@ class AppEntriesTest {
     }
 
     @Test
-    fun `首页动态入口先登记社区动态页再切到社区`() {
+    fun `首页动态入口先登记社区动态页再切到社区第一层`() {
         val requests = CommunityEntryRequests()
-        val navigated = mutableListOf<Route>()
+        val openedRoots = mutableListOf<Route>()
         var pendingAtNavigation: CommunityPage? = null
 
         openCommunityFeed(requests) { route ->
             pendingAtNavigation = requests.pending.value
-            navigated += route
+            openedRoots += route
         }
 
         assertEquals(CommunityPage.FEED, pendingAtNavigation)
-        assertEquals(listOf<Route>(Route.Community), navigated)
+        assertEquals(listOf<Route>(Route.Community), openedRoots)
         assertEquals(CommunityPage.FEED, requests.pending.value)
+    }
+
+    @Test
+    fun `首页进度入口先登记目标分类再切到进度第一层`() {
+        val requests = ProgressEntryRequests()
+        val openedRoots = mutableListOf<Route>()
+        var latestAtNavigation: ProgressEntryRequest? = null
+
+        openProgress(requests, SubjectType.ANIME) { route ->
+            latestAtNavigation = requests.latest.value
+            openedRoots += route
+        }
+
+        assertEquals(ProgressEntryRequest(seq = 1, type = SubjectType.ANIME), latestAtNavigation)
+        assertEquals(listOf<Route>(Route.Progress), openedRoots)
+        assertEquals(ProgressEntryRequest(seq = 1, type = SubjectType.ANIME), requests.latest.value)
     }
 
     @Test

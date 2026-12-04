@@ -22,6 +22,7 @@ import io.github.touhougo.chogumi.core.model.IndexTarget
 import io.github.touhougo.chogumi.core.model.MonoType
 import io.github.touhougo.chogumi.core.model.SearchCriteria
 import io.github.touhougo.chogumi.core.model.SignedInAccount
+import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TopicType
 import io.github.touhougo.chogumi.core.model.indexCategoryOf
 import io.github.touhougo.chogumi.core.model.monoTypeSpec
@@ -97,12 +98,13 @@ fun AppEntries(
     val currentBottomPadding = rememberUpdatedState(bottomPadding)
     val entries = remember(navigator, account, progressEntryRequests, communityEntryRequests, inboxRequests) {
         appEntries(
-            navigator::navigate,
-            navigator::goBack,
-            account,
-            progressEntryRequests,
-            communityEntryRequests,
-            inboxRequests,
+            navigate = navigator::navigate,
+            openTabRoot = navigator::openTabRoot,
+            goBack = navigator::goBack,
+            account = account,
+            progressEntryRequests = progressEntryRequests,
+            communityEntryRequests = communityEntryRequests,
+            inboxRequests = inboxRequests,
             bottomPadding = { currentBottomPadding.value },
         )
     }
@@ -129,10 +131,16 @@ internal fun exploreSearchRoute(criteria: SearchCriteria, title: String?, openFi
 /** 探索页的放送表语义只在接线层变成 Route。 */
 internal fun exploreCalendarRoute(): Route = Route.Calendar
 
-/** 首页动态入口只在接线层写请求并切到社区 tab。 */
-internal fun openCommunityFeed(communityEntryRequests: CommunityEntryRequests, navigate: (Route) -> Unit) {
+/** 首页进度入口只在接线层写请求，并切到进度 tab 露出第一层。 */
+internal fun openProgress(progressEntryRequests: ProgressEntryRequests, type: SubjectType?, openTabRoot: (Route) -> Unit) {
+    progressEntryRequests.open(type)
+    openTabRoot(Route.Progress)
+}
+
+/** 首页动态入口只在接线层写请求，并切到社区 tab 露出第一层。 */
+internal fun openCommunityFeed(communityEntryRequests: CommunityEntryRequests, openTabRoot: (Route) -> Unit) {
     communityEntryRequests.open(CommunityPage.FEED)
-    navigate(Route.Community)
+    openTabRoot(Route.Community)
 }
 
 /** 目录目标只在接线层变成页面 Route；类别反查复用 core:model 的唯一映射。 */
@@ -160,6 +168,7 @@ private fun userCareerCardOf(navigate: (Route) -> Unit, account: SignedInAccount
  */
 internal fun appEntries(
     navigate: (Route) -> Unit,
+    openTabRoot: (Route) -> Unit,
     goBack: () -> Unit,
     account: SignedInAccount?,
     progressEntryRequests: ProgressEntryRequests,
@@ -220,12 +229,9 @@ internal fun appEntries(
             if (isLoggedIn) {
                 HomeScreen(
                     onSubjectClick = toSubject,
-                    // 入口请求（类型，null 为全部）与切到进度 tab 在这一处一起做。
-                    onProgress = { type ->
-                        progressEntryRequests.open(type)
-                        navigate(Route.Progress)
-                    },
-                    onFeedClick = { openCommunityFeed(communityEntryRequests, navigate) },
+                    // 入口请求与切到目标 tab 根部在这一处一起做，避免目标 tab 上压着子页挡住结果。
+                    onProgress = { type -> openProgress(progressEntryRequests, type, openTabRoot) },
+                    onFeedClick = { openCommunityFeed(communityEntryRequests, openTabRoot) },
                     modifier = aboveBottomBar,
                 )
             } else {
