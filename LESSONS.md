@@ -18,6 +18,16 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**拍平进同一父容器的递归转换，跨块状态编号由调用方共享分配器，不在子递归里从零重启。** 列表项等嵌套块最后拍平进同一栏正文、共用同一份栏级揭示态：如果在子递归入口各自新起计数器从 `0` 开始分配 `maskGroup`，列表里第一组含图遮罩就会与列表外第一组撞号，点一个时两处不相关的剧透同时被揭开。
+- 出事：`c54fbee` 初版 `BBCodeText` 在 `BBCodeNode.ListBlock` 递归调用 `item.toBlocks` 时各自把 `nextMaskGroup` 从 `0` 重启，导致列表内外及不同列表项里的独立含图遮罩分到同一个 `maskGroup`、点击联动串揭；合并前复审发现。
+- 修好：`c54fbee`（`toBlocks` 改经 `toBlocksWithMaskGroups(..., allocateMaskGroup)` 将共享组号分配器透传进各 `ListBlock` 列表项递归展开，列表内外与各列表项的含图遮罩分获独立 `maskGroup`；先红单测 `BBCodeMaskedImageTest`「列表内外各自独立的含图遮罩分属不同组号_点击互不影响」在旧实现上红 `java.lang.AssertionError: Failed to assert count of nodes. Reason: Expected exactly '1' node but found '3' nodes that satisfy: (可打开的图片)`）。
+- Seen 1×（2026-12-04）。
+
+**同一槽位按状态切换多份分页列表时，按字符串键隔离列表与续取页脚的组合生命周期。** 两份列表共用同一个无键的 `LazyColumn` 与底部 `loadMoreFooter` 槽位时，若两边页脚都停在可续取态，切换状态后 Compose 会复用同一个页脚组合实例，里面的 `LaunchedEffect(Unit)` 不会重新启动，切过去的那一份列表续取就会就此卡死；保留外层各自的 `LazyListState` 与筛选行滚动位置，只用 `key(scope.name)` 隔开列表组合即可让页脚随作用域重起。
+- 出事：`c54fbee` 初版 `TimelineScreen` 在社区「动态」页签里切换「好友 / 全站」时共用无键 `FeedList`，好友页与全站页页脚同为可续取态时切到全站不再触发 `loadMore`；合并前复审发现。
+- 修好：`c54fbee`（将 `friendsListState`、`allListState` 与筛选行 `filterScrollState` 留在外层，用 `key(shownScope.name) { FeedList(...) }` 隔离两份列表与 `loadMoreFooter` 的组合生命周期；先红单测 `TimelineFeedTest`「好友与全站页脚都停在待续取时_切换范围各自触发续取」在旧实现上红 `java.lang.AssertionError: expected:<[FRIENDS, ALL]> but was:<[FRIENDS]>`）。
+- Seen 1×（2026-12-04）。
+
 **面板入口的就绪门禁与面板保存依赖的数据同源，不单看其中一路并发流放行。** 详情页同时发起作品本体与收藏两路读取，面板的展示与保存都要读合起来的 `collectionWork`（作品与收藏都到齐才有）：入口 `fabState` 与 `open` 如果只看收藏这一路就绪就标 `READY`、打开面板，作品本体在高负载下晚到一拍，面板打开后保存就会因 `collectionWork == null` 被静默丢弃。
 - 出事：#59 整仓 CI 上 `SubjectDetailsCollectionTest`「已就绪收藏在遭遇非404失败时门禁保持true且保存可正常发起」偶发红 `TimeoutCancellationException: Timed out waiting for 10000 ms`；收藏缓存首拍先到而作品本体仍在 `computationDispatcher`（`Dispatchers.Default`）途中时 `openEditSheet` 放行打开空面板，紧接着 `onSaveCollection` 因 `collectionWork == null` 直接返回。
 - 修好：#60（`SubjectDetailsUiState.fabState` 要求 `collectionWork != null` 才进入 `READY`，`CollectionSheetController.open` 对页面源 `current() == null` 同样拒开空壳面板，并收紧同文件 11 处并发等待条件、首拍闸门与逐集状态路由桩；确定性先红单测在旧代码上分别红 `作品未到齐时不得打开空壳面板 expected:<CLOSED> but was:<OPEN>` 与 `expected:<LOADING> but was:<READY>`）。
