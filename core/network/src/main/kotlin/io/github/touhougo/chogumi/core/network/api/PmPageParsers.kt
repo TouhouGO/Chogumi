@@ -45,7 +45,8 @@ private fun avatarOf(element: Element?): String {
 }
 
 /** 头像地址里的对方 uid；默认头像为 null。 */
-private fun avatarUserIdOf(avatar: String): Int? = AVATAR_USER_ID.find(avatar)?.groupValues?.get(1)?.toIntOrNull()
+private fun avatarUserIdOf(avatar: String): Int? =
+    AVATAR_USER_ID.find(avatar)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
 
 /** 短信页都在 `#contentPM` 里；没有它说明回的不是短信页（登录页、出错页），按坏响应处理。 */
 private fun Document.requirePmPage(): Element = selectFirst("#contentPM") ?: throw FailureException(Failure.BadResponse)
@@ -80,10 +81,14 @@ fun pmConversationOf(html: String): PmConversationPage? {
     val list = panel.selectFirst(".pm-message-list") ?: return null
     val peerLink = panel.selectFirst(".pm-chat-title strong a[href]")
     val peerKey = peerLink?.attr("href")?.let { USER_PATH.matchEntire(it)?.groupValues?.get(1) }.orEmpty()
+    val peerAvatar = avatarOf(panel.selectFirst(".pm-chat-header .avatarNeue"))
     val form = panel.selectFirst("form#pmReplyForm")
-    val peerId = form?.selectFirst("input[name=msg_receivers]")?.attr("value")?.toIntOrNull()
-        ?: peerKey.toIntOrNull()
-        ?: throw FailureException(Failure.BadResponse)
+    val replyReceiver = form?.selectFirst("input[name=msg_receivers]")?.attr("value")?.trim()?.ifEmpty { null }
+    val peerId = replyReceiver?.toIntOrNull()?.takeIf { it > 0 }
+        ?: peerKey.toIntOrNull()?.takeIf { it > 0 }
+        ?: avatarUserIdOf(peerAvatar)
+    val peerName = peerLink?.text()?.ifBlank { null }
+        ?: panel.selectFirst(".pm-chat-title strong")?.text().orEmpty()
     val threads = panel.select(".pm-thread-filter a[href]").mapNotNull { link ->
         THREAD_PARAM.find(link.attr("href"))?.groupValues?.get(1)?.toIntOrNull()?.let { PmThreadRef(it, link.text()) }
     }
@@ -116,11 +121,12 @@ fun pmConversationOf(html: String): PmConversationPage? {
     return PmConversationPage(
         peerId = peerId,
         peerKey = peerKey,
-        peerName = peerLink?.text().orEmpty(),
-        peerAvatar = avatarOf(panel.selectFirst(".pm-chat-header .avatarNeue")),
+        peerName = peerName,
+        peerAvatar = peerAvatar,
         threads = threads,
         messages = messages,
-        replyThreadId = form?.selectFirst("input[name=related]")?.attr("value")?.toIntOrNull(),
+        replyReceiver = replyReceiver,
+        replyThreadId = if (replyReceiver != null) form.selectFirst("input[name=related]")?.attr("value")?.toIntOrNull() else null,
     )
 }
 

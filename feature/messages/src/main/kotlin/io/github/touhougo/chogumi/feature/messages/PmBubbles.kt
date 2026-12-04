@@ -51,7 +51,7 @@ import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
 internal fun PmBubbleRow(
     row: PmRow.Bubble,
     peer: UserBo,
-    onPeerClick: () -> Unit,
+    onPeerClick: (() -> Unit)?,
     onUserClick: (String) -> Unit,
     onLongPress: () -> Unit,
     menu: @Composable () -> Unit,
@@ -101,11 +101,12 @@ internal fun PmBubbleSkeleton(mine: Boolean, sample: String) {
 }
 
 /**
- * 一条线开头的主题标签：居中、`surfaceContainer` 底的小标签（`labelMedium`，单行省略），点了回复这条线。
- * 可点的 [PressArea] 自带 48dp 的触控区，标签本身只有字高。
+ * 一条线开头的主题标签：居中、`surfaceContainer` 底的小标签（`labelMedium`，单行省略）。
+ * [onReply] 非 null 时可点，点了回复这条线（可点的 [PressArea] 自带 48dp 触控区，标签本身只有字高）；
+ * 为 null（只读或系统会话）时不可点且没有点击语义。
  */
 @Composable
-internal fun PmThreadLabel(thread: PmThread, onReply: () -> Unit) {
+internal fun PmThreadLabel(thread: PmThread, onReply: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().padding(top = RunGap), contentAlignment = Alignment.Center) {
         // 标签按字宽排，最宽同气泡区
         Box(Modifier.fillMaxWidth(BUBBLE_WIDTH_FRACTION), contentAlignment = Alignment.Center) {

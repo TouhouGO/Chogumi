@@ -29,6 +29,10 @@ fun userDisplayNameOf(username: String, nickname: String, uid: Int): String =
 /** 用户键（网页链接、提及、屏蔽名单用）：有用户名用用户名，没有就用数字 id。全仓唯一的推导。 */
 fun userKeyOf(username: String?, uid: Int): String = username.orEmpty().ifBlank { uid.toString() }
 
+/** 用户键；既没有用户名也没有正数 uid（如无主页链接的系统会话对方）时为 null。 */
+fun userKeyOrNull(username: String?, uid: Int): String? =
+    username?.trim()?.ifEmpty { null } ?: uid.takeIf { it > 0 }?.toString()
+
 /** [UserBo] 的显示名，规则同上。 */
 fun displayNameOf(user: UserBo): String = userDisplayNameOf(user.username, user.nickname, user.id)
 

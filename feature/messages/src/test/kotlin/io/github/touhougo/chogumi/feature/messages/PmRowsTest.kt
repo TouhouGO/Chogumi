@@ -15,7 +15,7 @@ class PmRowsTest {
     private fun message(id: Int, thread: Int, mine: Boolean, minute: Long) = PmMessage(id, thread, mine, "正文 $id", minute * 60_000L)
 
     private fun conversation(vararg messages: PmMessage, threads: List<PmThread> = listOf(second, first)) =
-        PmConversation(id = 9, peer = UserBo(id = 2, username = "2", nickname = "对方"), threads = threads, messages = messages.toList(), replyThreadId = 5)
+        PmConversation(id = 9, peer = UserBo(id = 2, username = "2", nickname = "对方"), threads = threads, messages = messages.toList(), replyReceiver = "2", replyThreadId = 5)
 
     /** 行的简写：`#主题id` 是标签，`id[` / `]` 标出一组的头尾。 */
     private fun shape(rows: List<PmRow>) = rows.joinToString(" ") { row ->

@@ -33,7 +33,7 @@ import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.displayNameOf
-import io.github.touhougo.chogumi.core.model.userKeyOf
+import io.github.touhougo.chogumi.core.model.userKeyOrNull
 import io.github.touhougo.chogumi.core.reader.ComposerSheet
 import io.github.touhougo.chogumi.core.reader.ComposerTitle
 import io.github.touhougo.chogumi.core.reader.ReplyFab
@@ -60,8 +60,9 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
- * 短信会话页（[key]：一个会话，或写给一个人）：顶栏是对方（头像 + 名字，点了进对方主页）；下面整段会话从旧到新，
- * 打开时停在最新一封（列表倒排，新信、图片加载都不把底部顶走）。每条线开头一个主题标签，点标签回复那条线；右下「回复」FAB 回复最新那条线。
+ * 短信会话页（[key]：一个会话，或写给一个人）：顶栏是对方（头像 + 名字，有主页身份时可点进对方主页）；下面整段会话从旧到新，
+ * 打开时停在最新一封（列表倒排，新信、图片加载都不把底部顶走）。可回复会话的每条线开头主题标签可点回复那条线、右下「回复」FAB
+ * 回复最新那条线；没有回复表单的只读或系统会话不显示回复 FAB 且主题标签不可点。
  * 回复面板是同一个编辑器（[ComposerSheet]）：主题可填可不填，填了就是在这个会话里开新主题；正文 ≤ 1000 字（网页的上限），
  * 不用人机验证。长按一封：复制、删除（先确认；只从自己的短信里删）。删的是最后一封，会话不在了，回到上一页。
  * 写给一个人而没找到会话时，页面是一句「没有找到之前的短信」，编辑器写的是第一封；发出去后页面就是网页跳去的那段会话。
@@ -136,15 +137,21 @@ internal fun PmConversationPage(
     val chat = state.chat.valueOrNull()
     val conversation = chat?.conversation
     val peer = chat?.peer
+    val peerProfileKey = peer?.let { userKeyOrNull(it.username, it.id) }
+    val canReply = chat?.canReply == true
     FailureNoticeEffect(failures, snackbar)
 
     PageScaffold(
         title = peer?.let(::displayNameOf).orEmpty(),
         onBack = onBack,
-        titleLink = peer?.let { userTitleLink(it.avatarSmall) { onUserClick(userKeyOf(it.username, it.id)) } },
+        titleLink = if (peer != null && peerProfileKey != null) {
+            userTitleLink(peer.avatarSmall) { onUserClick(peerProfileKey) }
+        } else {
+            null
+        },
         titleLoading = state.chat is Load.Pending,
         floatingActionButton = {
-            if (chat != null && (conversation == null || conversation.messages.isNotEmpty())) ReplyFab { gate.run { onReply(null) } }
+            if (canReply) ReplyFab { gate.run { onReply(null) } }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -160,19 +167,23 @@ internal fun PmConversationPage(
             }
             SectionState.CONTENT -> if (conversation != null) {
                 val rows = remember(conversation) { pmRowsOf(conversation).asReversed() }
+                val conversationPeerKey = userKeyOrNull(conversation.peer.username, conversation.peer.id)
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = FabClearance),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = if (canReply) FabClearance else 16.dp),
                     modifier = modifier,
                 ) {
                     items(rows, key = { it.key }) { row ->
                         when (row) {
-                            is PmRow.ThreadLabel -> PmThreadLabel(row.thread, onReply = { gate.run { onReply(row.thread.id) } })
+                            is PmRow.ThreadLabel -> PmThreadLabel(
+                                thread = row.thread,
+                                onReply = if (conversation.canReply) ({ gate.run { onReply(row.thread.id) } }) else null,
+                            )
                             is PmRow.Bubble -> PmBubbleRow(
                                 row = row,
                                 peer = conversation.peer,
-                                onPeerClick = { onUserClick(userKeyOf(conversation.peer.username, conversation.peer.id)) },
+                                onPeerClick = conversationPeerKey?.let { key -> { onUserClick(key) } },
                                 onUserClick = onUserClick,
                                 onLongPress = { menuFor = row.message.id },
                             ) {

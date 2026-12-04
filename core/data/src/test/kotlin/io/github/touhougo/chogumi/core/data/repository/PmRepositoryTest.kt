@@ -529,6 +529,113 @@ class PmRepositoryTest {
     }
 
     @Test
+    fun `自定义用户名的会话打开成功_直接使用页面用户名且不查主页跳转`() = runBlocking {
+        signInOnWeb()
+        site.conversations[300003] = TWO_THREADS
+            .replace("/user/400100", "/user/alice")
+            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
+
+        val outcome = repository.conversation(300003)
+        assertTrue(outcome is Outcome.Success, "自定义用户名会话应正常打开，实际：$outcome")
+        val conversation = outcome.value!!
+
+        assertEquals(400100, conversation.peer.id)
+        assertEquals("alice", conversation.peer.username)
+        assertEquals("anonymous", conversation.peer.nickname)
+        assertEquals("alice", conversation.replyReceiver)
+        assertEquals(0, paths().count { it.startsWith("/user/") }, "页面已有自定义用户名，不再请求主页跳转")
+        assertEquals(300003, repository.conversationWith(400100))
+
+        val sent = repository.send(
+            PmDraft(receiver = "alice", receiverId = 400100, body = "回复", replyTo = 500003),
+            conversationId = 300003,
+        )
+        assertEquals(Outcome.Success(300003), sent)
+        val form = (site.requests.last().body as FormDataContent).formData
+        assertEquals("alice", form["msg_receivers"])
+    }
+
+    @Test
+    fun `自定义用户名与默认头像的会话可打开且按人找会话能匹配并不误认同名他人`() = runBlocking {
+        signInOnWeb()
+        val alicePeer = UserBo(id = 400100, username = "alice", nickname = "Alice")
+        val impostor = UserBo(id = 999, username = "alice_other", nickname = "Alice")
+        site.inbox[1] = """
+            <div id="contentPM"><div class="pm-conversation-list">
+              <a href="/pm/conversation/300001.chii?page=1" class="pm-conversation-item">
+                <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
+                <span class="pm-conversation-name">Alice</span>
+                <span class="pm-conversation-date">2026-10-25</span>
+                <span class="pm-conversation-desc">你好</span>
+              </a>
+              <a href="/pm/conversation/300003.chii?page=1" class="pm-conversation-item">
+                <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
+                <span class="pm-conversation-name">Alice</span>
+                <span class="pm-conversation-date">2026-10-26</span>
+                <span class="pm-conversation-desc">正主</span>
+              </a>
+            </div></div>
+        """.trimIndent()
+        site.conversations[300001] = customDefaultAvatarConversation(username = "alice_other", nickname = "Alice", msgId = 600001)
+        site.conversations[300003] = customDefaultAvatarConversation(username = "alice", nickname = "Alice", msgId = 600003)
+
+        val found = repository.findConversation(alicePeer)
+        assertTrue(found is Outcome.Success, "应能按用户名匹配默认头像会话，实际：$found")
+        assertEquals(300003, found.value?.id)
+        assertEquals("alice", found.value?.peer?.username)
+        assertEquals("alice", found.value?.replyReceiver)
+        assertEquals(0, found.value?.peer?.id)
+
+        site.requests.clear()
+        val cached = repository.findConversation(alicePeer.copy(id = 0, username = "ALICE"))
+        assertEquals(300003, (cached as Outcome.Success).value?.id, "后续按用户名直接命中缓存，不重读收件箱")
+        assertEquals(listOf("/pm/conversation/300003.chii"), pagePaths())
+
+        val wrong = repository.findConversation(impostor.copy(username = "nobody"))
+        assertEquals(Outcome.Success(null), wrong)
+        assertNull(repository.conversationWith(0), "未知 uid 不得写入 0 键缓存")
+
+        site.onErase = { site.conversations.remove(300003) }
+        site.inbox[1] = PmSamples.read("inbox-empty.html")
+        assertEquals(Outcome.Success(null), repository.prepareErase(300003, 600003).invoke())
+        site.requests.clear()
+        assertEquals(Outcome.Success(null), repository.findConversation(alicePeer.copy(id = 0)))
+        assertEquals(listOf("/pm/inbox.chii"), pagePaths(), "删空会话后清除用户名缓存，重新查收件箱")
+    }
+
+    @Test
+    fun `只读系统会话无主页链接与回复表单时正常读出且不查用户主页`() = runBlocking {
+        signInOnWeb()
+        site.conversations[900] = """
+            <div id="contentPM"><div class="pm-chat-panel">
+              <div class="pm-chat-header">
+                <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
+                <div class="pm-chat-title">
+                  <strong>系统通知</strong>
+                  <div class="pm-thread-filter"><a href="/pm/conversation/900.chii?thread=9001">条目收录提醒</a></div>
+                </div>
+              </div>
+              <div class="pm-message-list">
+                <div class="pm-thread-label">条目收录提醒</div>
+                <div id="msg_9001" class="pm-message pm-message-peer">
+                  <div class="pm-message-body">条目已通过审核</div>
+                  <div class="pm-message-info"><small>2026-10-26 12:09</small></div>
+                </div>
+              </div>
+            </div></div>
+        """.trimIndent()
+
+        val conversation = (repository.conversation(900) as Outcome.Success).value!!
+
+        assertEquals(0, conversation.peer.id)
+        assertEquals("", conversation.peer.username)
+        assertEquals("系统通知", conversation.peer.nickname)
+        assertNull(conversation.replyReceiver)
+        assertFalse(conversation.canReply)
+        assertEquals(0, paths().count { it.startsWith("/user/") })
+    }
+
+    @Test
     fun `正文从网页的HTML还原成BBCode`() = runBlocking {
         signInOnWeb()
         site.conversations[300003] = PmSamples.read("conversation-all-tags.html")
@@ -561,7 +668,7 @@ class PmRepositoryTest {
     fun `回复照网页的表单发出_跳到会话就回会话id并记下对方`() = runBlocking {
         signInOnWeb()
 
-        val sent = repository.send(PmDraft(receiverId = 400100, body = "回复", replyTo = 500003), conversationId = 300003)
+        val sent = repository.send(PmDraft(receiver = "400100", body = "回复", replyTo = 500003), conversationId = 300003)
 
         assertEquals(Outcome.Success(300003), sent)
         assertEquals(listOf("/settings/privacy", "/pm/create.chii"), paths())
@@ -629,10 +736,25 @@ class PmRepositoryTest {
         signInOnWeb()
         site.sendAnswer = { respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/pm/conversation/400000.chii")) }
 
-        assertEquals(Outcome.Success(400000), repository.send(PmDraft(receiverId = 300002, body = "你好", title = "Chogumi")))
+        assertEquals(Outcome.Success(400000), repository.send(PmDraft(receiver = "300002", body = "你好", title = "Chogumi")))
 
         assertEquals("https://bgm.tv/pm/compose/300002.chii", site.requests.last().headers[HttpHeaders.Referrer])
         assertEquals(400000, repository.conversationWith(300002))
+    }
+
+    @Test
+    fun `新信未知对方uid时表单Referer退回通用写信页并按用户名记下会话`() = runBlocking {
+        signInOnWeb()
+        site.sendAnswer = { respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/pm/conversation/400001.chii")) }
+        site.conversations[400001] = customDefaultAvatarConversation(username = "alice", nickname = "Alice", msgId = 600001)
+
+        assertEquals(Outcome.Success(400001), repository.send(PmDraft(receiver = "alice", body = "你好")))
+        assertEquals("https://bgm.tv/pm/compose.chii", site.requests.last().headers[HttpHeaders.Referrer])
+
+        site.requests.clear()
+        val found = (repository.findConversation(UserBo(id = 400100, username = "alice", nickname = "Alice")) as Outcome.Success).value
+        assertEquals(400001, found?.id)
+        assertEquals(listOf("/pm/conversation/400001.chii"), pagePaths(), "直接命中按用户名记下的会话")
     }
 
     @Test
@@ -640,7 +762,7 @@ class PmRepositoryTest {
         signInOnWeb()
         site.sendAnswer = { respond(PmSamples.read("create-error-no-receiver.html"), HttpStatusCode.OK) }
 
-        assertEquals(Outcome.Failed(Failure.Rejected(RejectReason.PM_RECEIVER_NOT_FOUND)), repository.send(PmDraft(receiverId = 1, body = "x")))
+        assertEquals(Outcome.Failed(Failure.Rejected(RejectReason.PM_RECEIVER_NOT_FOUND)), repository.send(PmDraft(receiver = "1", body = "x")))
         assertNull(repository.conversationWith(1))
     }
 
@@ -764,6 +886,30 @@ private val TWO_THREADS = PmSamples.read("conversation-two-threads.html")
 
 /** 测试号：会话样本里的对方。 */
 private val ANONYMOUS = UserBo(id = 400100, username = "anonymous_test", nickname = "anonymous")
+
+private fun customDefaultAvatarConversation(username: String, nickname: String, msgId: Int) = """
+    <div id="contentPM"><div class="pm-chat-panel">
+      <div class="pm-chat-header">
+        <a href="/user/$username" class="avatar"><span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span></a>
+        <div class="pm-chat-title">
+          <strong><a href="/user/$username" class="l">$nickname</a></strong>
+          <div class="pm-thread-filter"><a href="/pm/conversation/300003.chii?thread=$msgId">主题</a></div>
+        </div>
+      </div>
+      <div class="pm-message-list">
+        <div class="pm-thread-label">主题</div>
+        <div id="msg_$msgId" class="pm-message pm-message-peer">
+          <div class="pm-message-body">你好 $username</div>
+          <div class="pm-message-info"><small>2026-10-26 12:09</small></div>
+        </div>
+      </div>
+      <form id="pmReplyForm" method="post" action="/pm/create.chii">
+        <input type="hidden" name="formhash" value="FORMHASH">
+        <input type="hidden" name="msg_receivers" value="$username">
+        <input type="hidden" name="related" value="$msgId">
+      </form>
+    </div></div>
+""".trimIndent()
 
 /** 全合成的收件箱页；字段公式由测试直接构造 expected，不经过生产 parser。 */
 private fun syntheticInbox(size: Int) = buildString {

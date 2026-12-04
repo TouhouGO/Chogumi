@@ -178,7 +178,7 @@ flowchart LR
     session --> reply["回帖的容灾（接口 5xx 之后）<br/>打开话题、单集、日志、角色人物页或目录留言页（BgmWeb.topic / commentsPage），<br/>照页面上的 ReplyForm 填 content 提交到 …/new_reply；楼中楼加 related、sub_reply_uid、post_uid"]
     session --> group["加入 / 退出小组<br/>performOnPage：打开 BgmWeb.group，点页面上的<br/>/group/{name}/join|bye 链接，再提交它回的确认表单"]
     store --> pmRead["短信列表 / 会话（PmRepository）<br/>WebSessionRepository.page：页面自己的 CHOBITS_UID 是当前账号才算<br/>BgmWeb.pmInbox / pmConversation：/pm/inbox.chii?page=、/pm/conversation/{id}.chii"]
-    session --> pmSend["发信 / 回复 / 新主题<br/>POST BgmWeb.PM_CREATE（msg_receivers = 对方 uid，related，new_topic）<br/>302 到会话即做成，会话 id 取自跳转"]
+    session --> pmSend["发信 / 回复 / 新主题<br/>POST BgmWeb.PM_CREATE（msg_receivers = 对方用户名或数字 uid，related，new_topic）<br/>302 到会话即做成，会话 id 取自跳转"]
     session --> pmDelete["删除一封短信<br/>BgmWeb.pmErase：/pm/erase/{信 id}.chii?gh=<br/>302 到 /pm 后重读会话，那封不在了才算做成"]
     store --> pmUnread["未读短信（NotificationRepository.unreadMessages）<br/>BgmWeb.WEB_NOTIFY：/json/notify 的 pm_count，不先开账号页"]
     session --> pmReadAll["短信全部已读<br/>/json/notify 给的 pm_ignore_url 加 ajax=1，回 status=ok"]
@@ -225,7 +225,9 @@ flowchart LR
 - 短信（开放接口没有）全部走网页，以网页为准。读页面（列表、会话）不先开账号页：每个网页都写着登录的是谁（`CHOBITS_UID`），
   是当前账号就用；不是、或页面回跳转，再开账号页确认（失效照常丢掉会话、要账号密码登录）。打开会话网页就算读过，读完重读未读短信。
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`
-  的那一句（`pmRejectionOf`：收件人不存在，其余是没发出去）。收件人一律传数字 uid。删信不是撤回，只删自己这边。
+  的那一句（`pmRejectionOf`：收件人不存在，其余是没发出去）。`msg_receivers` 可是自定义用户名或数字 uid：已有会话的回复照网页表单的
+  `msg_receivers` 原样提交，写第一封信按对方的用户名（空白时退回正数 uid）提交；对方使用自定义用户名且默认头像时会话页不含数字 uid，
+  按用户名匹配并缓存会话。没有回复表单的只读或系统会话不提供回复入口，无对方主页链接的会话不提供主页跳转。删信不是撤回，只删自己这边。
   未读短信读 `/json/notify`（网页顶栏读的同一个），常读，不先确认账号；没有网页会话时为 0、不发请求。
 - 读网页只用 jsoup，按元素与样式类取，不用正则匹配标签：整页走 core:network 的 `webDocumentOf`；短信正文取
   `.pm-message-body` 的 HTML 原样（输出不重排），数据层用 core:common 的 `bbcodeOfHtml` 还原成 BBCode，和帖子走同一个渲染器。

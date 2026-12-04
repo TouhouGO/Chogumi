@@ -63,6 +63,7 @@ class PmPageParsersTest {
         assertEquals(listOf(true, true, true), page.messages.map { it.mine })
         assertEquals(listOf("2026-10-26 12:09", "2026-10-26 12:10", "2026-10-26 12:10"), page.messages.map { it.sentAt })
         assertEquals("Chogumi 测试回复：普通回复一次。", page.messages[1].bodyHtml)
+        assertEquals("400100", page.replyReceiver)
         assertEquals(500003, page.replyThreadId)
     }
 
@@ -71,8 +72,71 @@ class PmPageParsersTest {
         val page = assertNotNullPage("peer-conversation.html")
 
         assertEquals(400200, page.peerId)
+        assertEquals("400200", page.replyReceiver)
         assertEquals("示例好友", page.peerName)
         assertEquals(listOf(false, false), page.messages.map { it.mine })
+    }
+
+    @Test
+    fun `非纯数字用户名与自定义头像的会话页正常解析_从头像读出uid`() {
+        val html = PmSamples.read("conversation-two-threads.html")
+            .replace("/user/400100", "/user/alice")
+            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
+
+        val page = requireNotNull(pmConversationOf(html))
+
+        assertEquals(400100, page.peerId)
+        assertEquals("alice", page.peerKey)
+        assertEquals("anonymous", page.peerName)
+        assertEquals("alice", page.replyReceiver)
+        assertEquals(500003, page.replyThreadId)
+    }
+
+    @Test
+    fun `非纯数字用户名与默认头像的会话页不报坏响应_保留用户名与名称`() {
+        val html = PmSamples.read("conversation-two-threads.html")
+            .replace("/user/400100", "/user/alice")
+            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
+            .replace("/pic/user/l/000/40/01/400100_a1B2c.jpg?r=1700000000&amp;hd=1", "/pic/user/l/icon.jpg")
+
+        val page = requireNotNull(pmConversationOf(html))
+
+        assertNull(page.peerId)
+        assertEquals("alice", page.peerKey)
+        assertEquals("anonymous", page.peerName)
+        assertEquals("alice", page.replyReceiver)
+        assertEquals(listOf(500001, 500002, 500003), page.messages.map { it.id })
+    }
+
+    @Test
+    fun `没有回复表单且无对方主页链接的系统会话正常解析_保留标题`() {
+        val html = """
+            <div id="contentPM"><div class="pm-chat-panel">
+            <div class="pm-chat-header">
+              <span class="avatarNeue avatarSize32" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
+              <div class="pm-chat-title">
+                <strong>系统通知</strong>
+                <div class="pm-thread-filter"><a href="/pm/conversation/900.chii?thread=9001">条目收录提醒</a></div>
+              </div>
+            </div>
+            <div class="pm-message-list">
+              <div class="pm-thread-label">条目收录提醒</div>
+              <div id="msg_9001" class="pm-message pm-message-peer">
+                <div class="pm-message-body">条目已通过审核</div>
+                <div class="pm-message-info"><small>2026-10-26 12:09</small></div>
+              </div>
+            </div>
+            </div></div>
+        """.trimIndent()
+
+        val page = requireNotNull(pmConversationOf(html))
+
+        assertNull(page.peerId)
+        assertEquals("", page.peerKey)
+        assertEquals("系统通知", page.peerName)
+        assertNull(page.replyReceiver)
+        assertNull(page.replyThreadId)
+        assertEquals(listOf(9001), page.messages.map { it.id })
     }
 
     @Test

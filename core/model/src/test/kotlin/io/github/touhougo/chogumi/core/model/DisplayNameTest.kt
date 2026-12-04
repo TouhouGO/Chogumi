@@ -1,6 +1,7 @@
 package io.github.touhougo.chogumi.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DisplayNameTest {
@@ -47,5 +48,13 @@ class DisplayNameTest {
         assertEquals("fixture_user", userKeyOf(username = "fixture_user", uid = 9))
         assertEquals("9", userKeyOf(username = " ", uid = 9))
         assertEquals("9", userKeyOf(username = null, uid = 9))
+    }
+
+    @Test
+    fun `可选用户键在既无用户名也无正数uid时返回null`() {
+        assertEquals("alice", userKeyOrNull(username = " alice ", uid = 0))
+        assertEquals("9", userKeyOrNull(username = " ", uid = 9))
+        assertNull(userKeyOrNull(username = "", uid = 0))
+        assertNull(userKeyOrNull(username = " ", uid = -1))
     }
 }

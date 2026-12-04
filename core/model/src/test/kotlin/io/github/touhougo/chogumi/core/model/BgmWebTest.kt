@@ -17,6 +17,7 @@ class BgmWebTest {
         assertEquals("https://bgm.tv/person/9", BgmWeb.mono(MonoType.PERSON, 9))
         assertEquals("https://bgm.tv/blog/5", BgmWeb.blog(5))
         assertEquals("https://bgm.tv/pm/compose/42.chii", BgmWeb.privateMessage(42))
+        assertEquals("https://bgm.tv/pm/compose.chii", BgmWeb.PM_COMPOSE)
     }
 
     @Test

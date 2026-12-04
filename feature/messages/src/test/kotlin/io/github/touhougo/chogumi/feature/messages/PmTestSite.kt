@@ -16,14 +16,21 @@ import kotlinx.coroutines.CompletableDeferred
 
 /** 本机缓存里已有的对方资料（他人主页看过）：按用户名查到，不发请求。 */
 internal object CachedUsers : UserDao {
-    private val peer = UserEntity(
-        id = 400100, username = "anonymous_test", nickname = "anonymous",
-        avatarLarge = "", avatarMedium = "", avatarSmall = "", sign = "",
-        updatedAt = System.currentTimeMillis(),
+    private val peers = listOf(
+        UserEntity(
+            id = 400100, username = "anonymous_test", nickname = "anonymous",
+            avatarLarge = "", avatarMedium = "", avatarSmall = "", sign = "",
+            updatedAt = System.currentTimeMillis(),
+        ),
+        UserEntity(
+            id = 400101, username = "400101", nickname = "数字用户",
+            avatarLarge = "", avatarMedium = "", avatarSmall = "", sign = "",
+            updatedAt = System.currentTimeMillis(),
+        ),
     )
 
-    override suspend fun get(id: Int) = peer.takeIf { it.id == id }
-    override suspend fun getByUsername(username: String) = peer.takeIf { it.username == username }
+    override suspend fun get(id: Int) = peers.firstOrNull { it.id == id }
+    override suspend fun getByUsername(username: String) = peers.firstOrNull { it.username == username }
     override suspend fun upsert(user: UserEntity) = Unit
 }
 
