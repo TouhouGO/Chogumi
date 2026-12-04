@@ -21,6 +21,7 @@ import io.github.touhougo.chogumi.core.model.PmDraft
 import io.github.touhougo.chogumi.core.model.PmMessage
 import io.github.touhougo.chogumi.core.model.PmThread
 import io.github.touhougo.chogumi.core.model.UserBo
+import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.network.api.pmConversationOf
 import io.github.touhougo.chogumi.core.network.api.pmConversationRowsOf
 import io.github.touhougo.chogumi.core.network.model.web.PmConversationPage
@@ -31,6 +32,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,8 +52,8 @@ import kotlinx.coroutines.withContext
  * 面板据此去掉这一行的未读数），并让通知重读未读短信数（[NotificationRepository.messagesChanged]，不等它）；读不到就什么都不发，
  * 这一行仍是未读。看会话、按人找会话、删信后的回读都经过它。
  *
- * 本机记着「对方 uid → 会话 id」（按账号，最多 [PEER_MEMO_SIZE] 个）：读到的会话、列表里读得出 uid 的行、发信后网页跳去的会话都记下，
- * 给「和这个人已经有会话就直接进去」用（[conversationWith]、[findConversation]）。
+ * 本机记着「对方 uid / 用户名 → 会话 id」（按账号，各最多 [PEER_MEMO_SIZE] 个）：读到的会话、列表里读得出 uid 的行、
+ * 发信后网页跳去的会话都记下，给「和这个人已经有会话就直接进去」用（[conversationWith]、[findConversation]）。
  */
 class PmRepository(
     private val tokenStore: TokenStore,
@@ -63,6 +65,9 @@ class PmRepository(
 ) {
     /** （账号 uid, 对方 uid）→ 会话 id。 */
     private val conversationsByPeer = LruMap<Pair<Int, Int>, Int>(PEER_MEMO_SIZE)
+
+    /** （账号 uid, 规范化后的对方用户名）→ 会话 id。 */
+    private val conversationsByUsername = LruMap<Pair<Int, String>, Int>(PEER_MEMO_SIZE)
 
     /** 对方 uid → 用户名（[usernameOf]）。用户名是公开的、不分账号。 */
     private val usernames = LruMap<Int, String>(PEER_MEMO_SIZE)
@@ -80,7 +85,7 @@ class PmRepository(
         outcomeOf {
             val html = webSessions.page(session, BgmWeb.pmInbox(position + 1)) ?: throw FailureException(Failure.BadResponse)
             val inbox = parseInbox(html)
-            inbox.rows.forEach { row -> row.peerId?.let { remember(session, it, row.id) } }
+            inbox.rows.forEach { row -> row.peerId?.let { remember(session, it, peerUsername = null, row.id) } }
             PagedResult(inbox.summaries, total = 0, nextOffset = if (inbox.rows.isEmpty()) null else position + 1)
         }
     }
@@ -93,13 +98,17 @@ class PmRepository(
     /**
      * 发一封短信（新信、回复、新主题），回网页跳去的会话 id：跳到会话就是发出去了，停在写信页抛网页给的原因
      * （[RejectReason.PM_RECEIVER_NOT_FOUND]、[RejectReason.PM_NOT_SENT]）。[conversationId] 是从哪个会话回复的
-     * （网页上这张表单所在的页）；新信为 null，表单所在的页是写给对方的写信页。
+     * （网页上这张表单所在的页）；新信为 null，已知对方 uid 时表单所在的页是写给对方的写信页，否则是通用写信页。
      */
     suspend fun send(draft: PmDraft, conversationId: Int? = null): Outcome<Int> = tokenStore.authenticatedOutcome { session, _ ->
         outcomeOf {
-            val message = PmOutgoing(draft.receiverId, draft.title, draft.body, draft.replyTo, draft.newTopic)
-            val referer = conversationId?.let(BgmWeb::pmConversation) ?: BgmWeb.privateMessage(draft.receiverId)
-            webSessions.sendMessage(session, message, referer).also { remember(session, draft.receiverId, it) }
+            val receiver = draft.receiver.trim()
+            val peerId = draft.receiverId?.takeIf { it > 0 } ?: receiver.toIntOrNull()?.takeIf { it > 0 }
+            val message = PmOutgoing(receiver, draft.title, draft.body, draft.replyTo, draft.newTopic)
+            val referer = conversationId?.let(BgmWeb::pmConversation) ?: peerId?.let(BgmWeb::privateMessage) ?: BgmWeb.PM_COMPOSE
+            webSessions.sendMessage(session, message, referer).also { id ->
+                remember(session, peerId, receiver.takeIf { it.isNotEmpty() }, id)
+            }
         }
     }
 
@@ -124,43 +133,62 @@ class PmRepository(
         }
 
     /**
-     * 当前账号和 [peer] 的会话；找不到为 null（要写的是第一封）。网页不能按人查会话，所以先看本机记得的，
+     * 当前账号和 [peer] 的会话；找不到为 null（要写的是第一封）。网页不能按人查会话，所以先看本机记得的（uid 或用户名），
      * 没记过就读会话列表第一页（读得出 uid 的行顺手记下）再看，最后按名字试读不出 uid 的行（默认头像的人）：
-     * 读出会话后对方 uid 对得上才算，同名的人不会被当成对方。读到的每个会话都算读过（见类注释）。
+     * 读出会话后对方 uid 或用户名对得上才算，同名的人不会被当成对方。读到的每个会话都算读过（见类注释）。
      */
     suspend fun findConversation(peer: UserBo): Outcome<PmConversation?> = tokenStore.authenticatedOutcome { session, _ ->
         outcomeOf {
-            readWith(session, peer.id, conversationWith(peer.id)) ?: run {
+            readWith(session, peer, cachedConversationWith(session.userId, peer)) ?: run {
                 val html = webSessions.page(session, BgmWeb.pmInbox(1)) ?: throw FailureException(Failure.BadResponse)
                 val rows = parseInbox(html).rows
-                rows.forEach { row -> row.peerId?.let { remember(session, it, row.id) } }
-                val byName = rows.filter { it.peerId == null && it.peerName.trim() == peer.nickname.trim() }.map { it.id }
-                (listOfNotNull(conversationWith(peer.id)) + byName).distinct().firstNotNullOfOrNull { readWith(session, peer.id, it) }
+                rows.forEach { row -> row.peerId?.let { remember(session, it, peerUsername = null, row.id) } }
+                val targetName = displayNameOf(peer).trim()
+                val byName = rows.filter { it.peerId == null && it.peerName.trim() == targetName }.map { it.id }
+                (listOfNotNull(cachedConversationWith(session.userId, peer)) + byName)
+                    .distinct()
+                    .firstNotNullOfOrNull { readWith(session, peer, it) }
             }
         }
     }
 
-    /** 本机记得的、当前账号与 [peerId] 的会话 id；没记过为 null（不代表没有会话）。 */
+    /** 本机记得的、当前账号与 [peerId] 的会话 id；没记过或 [peerId] 非正数为 null（不代表没有会话）。 */
     suspend fun conversationWith(peerId: Int): Int? {
+        if (peerId <= 0) return null
         val userId = tokenStore.session().userId ?: return null
         return synchronized(conversationsByPeer) { conversationsByPeer[userId to peerId] }
     }
 
-    /** 读会话 [id]（null 不读），对方是 [peerId] 才算；会话不在了从本机记的里去掉。 */
-    private suspend fun readWith(session: AccountSession, peerId: Int, id: Int?): PmConversation? {
+    private fun cachedConversationWith(userId: Int?, peer: UserBo): Int? {
+        if (userId == null) return null
+        val id = peer.id.takeIf { it > 0 }
+        val username = normalizePeerUsername(peer.username)
+        return synchronized(conversationsByPeer) {
+            id?.let { conversationsByPeer[userId to it] }
+                ?: username?.let { conversationsByUsername[userId to it] }
+        }
+    }
+
+    /** 读会话 [id]（null 不读），对方与 [peer] 对得上才算；会话不在了从本机记的里去掉。 */
+    private suspend fun readWith(session: AccountSession, peer: UserBo, id: Int?): PmConversation? {
         if (id == null) return null
         val conversation = read(session, id)
-        if (conversation == null) forget(session, id)
-        return conversation?.takeIf { it.peer.id == peerId }
+        if (conversation == null) {
+            forget(session, id)
+            return null
+        }
+        if (!conversation.isWith(peer)) return null
+        remember(session, peer.id, peer.username, conversation.id)
+        return conversation
     }
 
     private suspend fun read(session: AccountSession, id: Int): PmConversation? {
         val html = webSessions.page(session, BgmWeb.pmConversation(id)) ?: return null
         val page = withContext(computationDispatcher) { pmConversationOf(html) } ?: return null
-        remember(session, page.peerId, id)
         val username = usernameOf(page)
         val zone = accountMe.webZone(session)
         val conversation = withContext(computationDispatcher) { page.toConversation(id, username, zone) }
+        remember(session, page.peerId, username, id)
         reads.tryEmit(id)
         scope.launch { notifications.messagesChanged() }
         return conversation
@@ -172,27 +200,35 @@ class PmRepository(
     }
 
     /**
-     * 对方的用户名：会话页上对方主页的链接写的是数字 uid（`/user/{uid}`），设了用户名的人按 uid 查资料是 404，点头像打不开主页。
-     * 链接里不是 uid 时就用它；是 uid（或没有链接）时经公开主页的跳转换成用户名（[WebSessionRepository.usernameOfId]，
-     * 没设用户名的人换到的就是 uid 本身），换到的记下，同一个人不再问。换不到时退回 uid：主页照样能开没设用户名的人。
+     * 对方的用户名：对方主页链接里是非纯数字自定义用户名时直接使用；是纯数字 uid 时经公开主页的跳转换成用户名
+     * （[WebSessionRepository.usernameOfId]，没设用户名的人换到的就是 uid 本身），换到的记下，同一个人不再问；
+     * 换不到时退回 uid。既无自定义用户名也无数字 uid（无主页链接的系统会话）时为空串。
      */
     private suspend fun usernameOf(page: PmConversationPage): String {
         if (page.peerKey.isNotEmpty() && page.peerKey.toIntOrNull() == null) return page.peerKey
-        synchronized(usernames) { usernames[page.peerId] }?.let { return it }
-        val name = outcomeOf { webSessions.usernameOfId(page.peerId) }.valueOrNull() ?: return page.peerId.toString()
-        synchronized(usernames) { usernames[page.peerId] = name }
+        val peerId = page.peerId?.takeIf { it > 0 } ?: return ""
+        synchronized(usernames) { usernames[peerId] }?.let { return it }
+        val name = outcomeOf { webSessions.usernameOfId(peerId) }.valueOrNull() ?: return peerId.toString()
+        synchronized(usernames) { usernames[peerId] = name }
         return name
     }
 
-    private fun remember(session: AccountSession, peerId: Int, conversationId: Int) {
+    private fun remember(session: AccountSession, peerId: Int?, peerUsername: String?, conversationId: Int) {
         val userId = session.userId ?: return
-        synchronized(conversationsByPeer) { conversationsByPeer[userId to peerId] = conversationId }
+        val validId = peerId?.takeIf { it > 0 }
+        val normalized = normalizePeerUsername(peerUsername)
+        if (validId == null && normalized == null) return
+        synchronized(conversationsByPeer) {
+            if (validId != null) conversationsByPeer[userId to validId] = conversationId
+            if (normalized != null) conversationsByUsername[userId to normalized] = conversationId
+        }
     }
 
     private fun forget(session: AccountSession, conversationId: Int) {
         val userId = session.userId ?: return
         synchronized(conversationsByPeer) {
             conversationsByPeer.entries.removeAll { (key, value) -> key.first == userId && value == conversationId }
+            conversationsByUsername.entries.removeAll { (key, value) -> key.first == userId && value == conversationId }
         }
     }
 
@@ -236,11 +272,20 @@ private fun webInstantOf(text: String, format: DateTimeFormatter, zone: ZoneId):
 
 private fun PmConversationPage.toConversation(id: Int, peerUsername: String, zone: ZoneId) = PmConversation(
     id = id,
-    peer = peerOf(peerId, username = peerUsername, nickname = peerName, avatar = peerAvatar),
+    peer = peerOf(peerId ?: 0, username = peerUsername, nickname = peerName, avatar = peerAvatar),
     threads = threads.map { PmThread(it.id, it.title) },
     messages = messages.map { PmMessage(it.id, it.threadId, it.mine, bbcodeOfHtml(it.bodyHtml), webInstantOf(it.sentAt, PM_TIME, zone)) },
+    replyReceiver = replyReceiver,
     replyThreadId = replyThreadId,
 )
+
+private fun PmConversation.isWith(peer: UserBo): Boolean = when {
+    this.peer.id > 0 && peer.id > 0 -> this.peer.id == peer.id
+    else -> peer.username.isNotBlank() && this.peer.username.equals(peer.username, ignoreCase = true)
+}
+
+private fun normalizePeerUsername(username: String?): String? =
+    username?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
 
 /** 网页上只有一个尺寸的头像，三个尺寸都用它。 */
 private fun peerOf(id: Int, username: String, nickname: String, avatar: String) =

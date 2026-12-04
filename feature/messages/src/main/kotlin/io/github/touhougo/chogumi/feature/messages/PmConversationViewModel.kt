@@ -22,6 +22,7 @@ import io.github.touhougo.chogumi.core.model.PmDraft
 import io.github.touhougo.chogumi.core.model.PmMessage
 import io.github.touhougo.chogumi.core.model.PostDraftKind
 import io.github.touhougo.chogumi.core.model.UserBo
+import io.github.touhougo.chogumi.core.model.userKeyOrNull
 import io.github.touhougo.chogumi.core.reader.ComposerActions
 import io.github.touhougo.chogumi.core.reader.ComposerState
 import kotlinx.coroutines.launch
@@ -40,24 +41,38 @@ sealed interface PmChatKey {
 /**
  * 会话页显示的：对方，与和该用户的会话（null = 没找到会话，要写的是第一封）。
  */
-data class PmChat(val peer: UserBo, val conversation: PmConversation?)
+data class PmChat(val peer: UserBo, val conversation: PmConversation?) {
+    /** 当前会话页是否提供回复入口：写第一封时要求对方有用户名或正数 uid；已有会话时要求有消息且网页含回复表单。 */
+    val canReply: Boolean
+        get() = if (conversation == null) {
+            userKeyOrNull(peer.username, peer.id) != null
+        } else {
+            conversation.messages.isNotEmpty() && conversation.canReply
+        }
+}
 
 /**
- * 写给谁：收件人（对方 uid）、回复哪条线（[threadId]，null = 一封新信：第一封，或会话里还没有线），
- * 编辑器顶上的引用条（主题名 + 这条线最近一封的开头）。
+ * 写给谁：收件人（`msg_receivers`：自定义用户名或数字 uid）、已知的对方数字 uid（[receiverId]，用于写信页 Referer 与缓存）、
+ * 回复哪条线（[threadId]，null = 一封新信：第一封，或会话里还没有线）、编辑器顶上的引用条（主题名 + 这条线最近一封的开头）。
  */
-data class PmReplyTarget(val receiverId: Int, val threadId: Int?, val quote: QuoteHeader?) {
+data class PmReplyTarget(
+    val receiver: String,
+    val receiverId: Int?,
+    val threadId: Int?,
+    val quote: QuoteHeader?,
+) {
     /** 写好的内容 → 要发的信：填了主题、又有线可回时是在这个会话里开一个新主题，否则回复这条线。 */
     fun draftOf(draft: ComposerDraft) = PmDraft(
-        receiverId = receiverId,
+        receiver = receiver,
         body = draft.text,
         title = draft.title,
         replyTo = threadId,
         newTopic = threadId != null && draft.title.isNotBlank(),
+        receiverId = receiverId,
     )
 
     /** 草稿的键：收件人与线（新信是 0），同一个人的同一条线一份草稿。 */
-    val draftKey: String get() = "$receiverId/${threadId ?: 0}"
+    val draftKey: String get() = "$receiver/${threadId ?: 0}"
 }
 
 /**
@@ -130,15 +145,24 @@ class PmConversationViewModel(
 
     /**
      * 打开编辑器面板：有会话时回复 [threadId] 那条线（null 回复网页默认的那条，即最新那条线），没有会话时写第一封。
-     * 还没读到、会话不在了时什么都不做。
+     * 还没读到、会话不在了或只读/系统会话不可回复时什么都不做。
      */
     fun reply(threadId: Int? = null) {
         val chat = currentState.chat.valueOrNull() ?: return
+        if (!chat.canReply) return
         val conversation = chat.conversation
-        composer.open(
-            if (conversation == null) PmReplyTarget(chat.peer.id, threadId = null, quote = null)
-            else replyTargetOf(conversation, threadId ?: conversation.replyThreadId),
-        )
+        val target = if (conversation == null) {
+            val receiver = userKeyOrNull(chat.peer.username, chat.peer.id) ?: return
+            PmReplyTarget(
+                receiver = receiver,
+                receiverId = chat.peer.id.takeIf { it > 0 },
+                threadId = null,
+                quote = null,
+            )
+        } else {
+            replyTargetOf(conversation, threadId ?: conversation.replyThreadId, fallbackPeerId = chat.peer.id) ?: return
+        }
+        composer.open(target)
     }
 
     /**
@@ -170,7 +194,7 @@ class PmConversationViewModel(
 
     /**
      * 读这一页：知道会话 id 就读那段会话（不在了为 null）；写给一个人时先查到对方，再找和该用户的会话。
-     * 对方取查到的那份资料（带用户名，点了进主页），会话里只有 uid。
+     * 对方优先取查到的那份资料（带完整资料与用户名）。
      */
     private suspend fun read(): PmChat? {
         val known = currentState.chat.valueOrNull()?.peer ?: (key as? PmChatKey.Peer)?.let { users.getUser(it.username).settled().orThrow() }
@@ -197,10 +221,15 @@ private fun <T> Outcome<T>.orThrow(): T = when (this) {
     is Outcome.Failed -> throw FailureException(failure)
 }
 
-/** 回复 [threadId] 那条线的对象：引用条是主题名与这条线最近一封的开头；没有线时没有引用条。 */
-internal fun replyTargetOf(conversation: PmConversation, threadId: Int?): PmReplyTarget {
+/**
+ * 回复 [threadId] 那条线的对象：收件人取网页回复表单给的 [PmConversation.replyReceiver]（只读或系统会话为 null）；
+ * 引用条是主题名与这条线最近一封的开头，没有线时没有引用条。
+ */
+internal fun replyTargetOf(conversation: PmConversation, threadId: Int?, fallbackPeerId: Int): PmReplyTarget? {
+    val receiver = conversation.replyReceiver?.trim()?.ifEmpty { null } ?: return null
     val thread = conversation.threads.firstOrNull { it.id == threadId }
     val latest = conversation.messages.lastOrNull { it.threadId == threadId }
     val quote = thread?.let { QuoteHeader(author = it.title, excerpt = latest?.let { message -> excerptOf(message.body) }.orEmpty()) }
-    return PmReplyTarget(conversation.peer.id, threadId, quote)
+    val peerId = conversation.peer.id.takeIf { it > 0 } ?: fallbackPeerId.takeIf { it > 0 }
+    return PmReplyTarget(receiver = receiver, receiverId = peerId, threadId = threadId, quote = quote)
 }

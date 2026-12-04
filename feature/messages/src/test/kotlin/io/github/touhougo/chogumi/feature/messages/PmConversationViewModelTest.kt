@@ -76,7 +76,7 @@ class PmConversationViewModelTest {
     private val repository = PmRepository(tokenStore, webSessions, notifications, resources.scope, testAccountMe(resources, tokenStore), Dispatchers.Unconfined)
     private val users = testUserRepository(resources, UserApi(resources.apiClient { respond("", HttpStatusCode.NotFound) }), tokenStore, CachedUsers)
     private val drafts = testDraftRepository(resources.scope, tokens = tokenStore)
-    private var vm: PmConversationViewModel? = null
+    private val vms = mutableListOf<PmConversationViewModel>()
 
     @BeforeTest
     fun setUp() {
@@ -86,13 +86,15 @@ class PmConversationViewModelTest {
 
     @AfterTest
     fun tearDown() {
-        main.uninstall(listOfNotNull(vm?.viewModelScope))
+        main.uninstall(vms.map { it.viewModelScope })
         resources.close()
     }
 
+    private suspend fun createVm(key: PmChatKey): PmConversationViewModel =
+        withContext(main.dispatcher) { PmConversationViewModel(key, repository, users, drafts, AppClock.SYSTEM) }.also { vms += it }
+
     private suspend fun open(key: PmChatKey = PmChatKey.Conversation(CONVERSATION)): PmConversationViewModel {
-        val created = withContext(main.dispatcher) { PmConversationViewModel(key, repository, users, drafts, AppClock.SYSTEM) }
-        vm = created
+        val created = createVm(key)
         awaitUntil("会话已读到") { created.uiState.value.chat is Load.Ready }
         return created
     }
@@ -121,6 +123,7 @@ class PmConversationViewModelTest {
         awaitUntil("回复面板已打开") { vm.uiState.value.composer.target != null }
         val target = assertNotNull(vm.uiState.value.composer.target)
         assertEquals(500003, target.threadId)
+        assertEquals("400100", target.receiver)
         assertEquals(400100, target.receiverId)
         assertEquals("Chogumi 测试新主题", target.quote?.author)
         assertEquals("Chogumi 新主题选项测试。", target.quote?.excerpt)
@@ -457,10 +460,30 @@ class PmConversationViewModelTest {
 
         val send = site.requests.single { it.method == HttpMethod.Post }
         val form = (send.body as FormDataContent).formData
-        assertEquals("$PEER_ID", form["msg_receivers"])
+        assertEquals(PEER_USERNAME, form["msg_receivers"])
         assertNull(form["related"])
         assertEquals("https://bgm.tv/pm/compose/$PEER_ID.chii", send.headers[HttpHeaders.Referrer])
         assertEquals(CONVERSATION, vm.conversation()?.id, "发出后读的是网页跳去的那段会话")
+    }
+
+    @Test
+    fun `写给数字用户名用户第一封信提交数字用户名并按同键取回草稿`() = runBlocking {
+        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$NUMERIC_PEER_ID/0", title = "问候", text = "数字草稿", now = 1L)
+        site.onSend = {
+            site.conversations[CONVERSATION] = TWO_THREADS.replace("400100", "$NUMERIC_PEER_ID")
+        }
+        val vm = open(PmChatKey.Peer("$NUMERIC_PEER_ID"))
+        awaitUntil("编辑器已弹出") { vm.uiState.value.composer.target != null }
+        assertEquals("数字草稿", vm.uiState.value.composer.text)
+        assertEquals("问候", vm.uiState.value.composer.title)
+
+        withContext(main.dispatcher) { vm.composer.send(ComposerDraft(title = "问候", text = "数字草稿"), token = "") }
+        awaitUntil("面板收起") { vm.uiState.value.composer.sent }
+
+        val send = site.requests.single { it.method == HttpMethod.Post }
+        val form = (send.body as FormDataContent).formData
+        assertEquals("$NUMERIC_PEER_ID", form["msg_receivers"])
+        assertEquals("https://bgm.tv/pm/compose/$NUMERIC_PEER_ID.chii", send.headers[HttpHeaders.Referrer])
     }
 
     @Test
@@ -475,7 +498,7 @@ class PmConversationViewModelTest {
 
     @Test
     fun `草稿按收件人与线存_再写给同一个人时没写完的还在`() = runBlocking {
-        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_ID/0", title = "主题", text = "没写完", now = 1L)
+        drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_USERNAME/0", title = "主题", text = "没写完", now = 1L)
 
         val vm = open(PmChatKey.Peer(PEER_USERNAME))
 
@@ -484,10 +507,93 @@ class PmConversationViewModelTest {
         assertEquals("主题", vm.uiState.value.composer.title)
     }
 
+    @Test
+    fun `自定义用户名与默认头像的会话可打开并回复_草稿键按收件人区分不碰撞`() = runBlocking {
+        val alicePage = TWO_THREADS
+            .replace("/user/400100", "/user/alice")
+            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
+            .replace("/pic/user/l/000/40/01/400100_a1B2c.jpg?r=1700000000&amp;hd=1", "/pic/user/l/icon.jpg")
+        val bobPage = alicePage.replace("/user/alice", "/user/bob").replace("""value="alice"""", """value="bob"""")
+        site.conversations[CONVERSATION] = alicePage
+        site.conversations[CONVERSATION + 1] = bobPage
+
+        val bobVm = createVm(PmChatKey.Conversation(CONVERSATION + 1))
+        awaitUntil("bob 会话加载结束") { bobVm.uiState.value.chat !is Load.Pending }
+        val bobLoaded = bobVm.uiState.value.chat
+        assertTrue(bobLoaded is Load.Ready, "bob 会话应加载成功，实际：$bobLoaded")
+        assertEquals(0, bobLoaded.value?.peer?.id)
+        withContext(main.dispatcher) { bobVm.reply() }
+        awaitUntil("bob 回复面板已打开") { bobVm.uiState.value.composer.target != null }
+        val bobTarget = assertNotNull(bobVm.uiState.value.composer.target)
+        withContext(main.dispatcher) {
+            bobVm.composer.edit(ComposerDraft(title = "", text = "给 bob 的草稿"))
+            bobVm.composer.close()
+            bobVm.reply()
+        }
+        awaitUntil("bob 草稿已经生产路径落盘并读回") { bobVm.uiState.value.composer.target != null }
+        assertEquals("给 bob 的草稿", bobVm.uiState.value.composer.text)
+        withContext(main.dispatcher) { bobVm.composer.close() }
+
+        val aliceVm = createVm(PmChatKey.Conversation(CONVERSATION))
+        awaitUntil("alice 会话加载结束") { aliceVm.uiState.value.chat !is Load.Pending }
+        val loaded = aliceVm.uiState.value.chat
+        assertTrue(loaded is Load.Ready, "自定义用户名与默认头像会话应加载成功，实际：$loaded")
+        assertEquals(0, loaded.value?.peer?.id)
+
+        withContext(main.dispatcher) { aliceVm.reply() }
+        awaitUntil("回复面板已打开") { aliceVm.uiState.value.composer.target != null }
+        val target = assertNotNull(aliceVm.uiState.value.composer.target)
+        assertEquals("", aliceVm.uiState.value.composer.text, "同为默认头像的另一人草稿不得串到 alice")
+        assertEquals("alice", target.receiver)
+        assertNull(target.receiverId)
+        assertEquals("alice/500003", target.draftKey)
+        assertEquals("bob/500003", bobTarget.draftKey)
+
+        withContext(main.dispatcher) { bobVm.reply() }
+        awaitUntil("bob 草稿仍保留") { bobVm.uiState.value.composer.target != null }
+        assertEquals("给 bob 的草稿", bobVm.uiState.value.composer.text)
+
+        withContext(main.dispatcher) { aliceVm.composer.send(ComposerDraft(title = "", text = "你好"), token = "") }
+        awaitUntil("面板收起") { aliceVm.uiState.value.composer.sent }
+
+        val form = (site.requests.single { it.method == HttpMethod.Post }.body as FormDataContent).formData
+        assertEquals("alice", form["msg_receivers"])
+    }
+
+    @Test
+    fun `无回复表单的系统会话打开成功且不弹出回复面板`() = runBlocking {
+        site.conversations[CONVERSATION] = """
+            <div id="contentPM"><div class="pm-chat-panel">
+              <div class="pm-chat-header">
+                <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
+                <div class="pm-chat-title">
+                  <strong>系统通知</strong>
+                  <div class="pm-thread-filter"><a href="/pm/conversation/$CONVERSATION.chii?thread=9001">条目收录提醒</a></div>
+                </div>
+              </div>
+              <div class="pm-message-list">
+                <div class="pm-thread-label">条目收录提醒</div>
+                <div id="msg_9001" class="pm-message pm-message-peer">
+                  <div class="pm-message-body">条目已通过审核</div>
+                  <div class="pm-message-info"><small>2026-10-26 12:09</small></div>
+                </div>
+              </div>
+            </div></div>
+        """.trimIndent()
+        val created = createVm(PmChatKey.Conversation(CONVERSATION, compose = true))
+        awaitUntil("加载结束") { created.uiState.value.chat !is Load.Pending }
+        val loaded = created.uiState.value.chat
+        assertTrue(loaded is Load.Ready, "系统会话应加载成功，实际：$loaded")
+        assertEquals("系统通知", loaded.value?.peer?.nickname)
+        withContext(main.dispatcher) { created.reply() }
+        assertNull(created.uiState.value.composer.target, "只读系统会话不能打开回复面板")
+    }
+
     private companion object {
         const val ME = 400200
         const val CONVERSATION = 300003
         const val PEER_ID = 400100
+        const val NUMERIC_PEER_ID = 400101
         const val PEER_USERNAME = "anonymous_test"
         val TWO_THREADS = PmSamples.read("conversation-two-threads.html")
     }

@@ -93,6 +93,9 @@ object BgmWeb {
     /** 给某个用户写短信。 */
     fun privateMessage(userId: Int) = "$BGM_SITE/pm/compose/$userId.chii"
 
+    /** 写短信页（无预设收件人时的写信页）。 */
+    const val PM_COMPOSE = "$BGM_SITE/$PM/compose$PAGE_SUFFIX"
+
     /** 短信会话列表（网页分页，[page] 从 1 起；没有更多会话的页是空的）。 */
     fun pmInbox(page: Int) = "$BGM_SITE/$PM/inbox.chii?page=$page"
 

@@ -25,8 +25,9 @@ data class PmConversationSummary(
 /**
  * 一个短信会话：整段从旧到新。
  *
- * @property peer 对方：uid、主页地址里的那一段（[UserBo.username]）、昵称、头像。
+ * @property peer 对方：uid（自定义用户名且默认头像，或无主页链接的系统会话为 0）、主页地址里的那一段（[UserBo.username]）、昵称、头像。
  * @property threads 会话里的主题（一条线），新主题在前。
+ * @property replyReceiver 回复表单上的收件人（`msg_receivers`：自定义用户名或数字 uid）；网页没有回复表单（只读或系统会话）时为 null。
  * @property replyThreadId 默认回复的那条线（最新那条线）的主题 id；没有为 null。
  */
 data class PmConversation(
@@ -34,8 +35,12 @@ data class PmConversation(
     val peer: UserBo,
     val threads: List<PmThread>,
     val messages: List<PmMessage>,
+    val replyReceiver: String?,
     val replyThreadId: Int?,
-)
+) {
+    /** 网页给出了有效回复收件人时可回复；没有回复表单（只读或系统会话）时为 false。 */
+    val canReply: Boolean get() = !replyReceiver.isNullOrBlank()
+}
 
 /** 会话里的一个主题：[id] 是这条线第一封信的 id，回复这条线时作为 `related` 交给网页。 */
 data class PmThread(val id: Int, val title: String)
@@ -53,14 +58,16 @@ data class PmMessage(val id: Int, val threadId: Int, val mine: Boolean, val body
 /**
  * 要发的一封短信。
  *
- * @property receiverId 收件人的数字 uid。
+ * @property receiver 收件人（`msg_receivers`：自定义用户名或数字 uid）。
+ * @property receiverId 收件人的数字 uid（已知时用于拼写信页 Referer 与本机会话缓存）；未知时为 null。
  * @property replyTo 回复哪条线（[PmThread.id]）；null 是一封新信（和已有会话的人发，就是那个会话里的一个新主题）。
  * @property newTopic 在 [replyTo] 所在的会话里开一个新主题，名字是 [title]。
  */
 data class PmDraft(
-    val receiverId: Int,
+    val receiver: String,
     val body: String,
     val title: String = "",
     val replyTo: Int? = null,
     val newTopic: Boolean = false,
+    val receiverId: Int? = null,
 )

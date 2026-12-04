@@ -72,7 +72,7 @@ class WebSessionApi(private val client: HttpClient) {
     ): Int {
         val fields = buildList {
             add("formhash" to formhash)
-            add("msg_receivers" to message.receiverId.toString())
+            add("msg_receivers" to message.receiver)
             message.related?.let { add("related" to it.toString()) }
             if (message.newTopic) add("new_topic" to "1")
             add("msg_title" to message.title)

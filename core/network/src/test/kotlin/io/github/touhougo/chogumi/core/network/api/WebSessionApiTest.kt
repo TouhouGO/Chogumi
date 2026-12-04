@@ -326,7 +326,7 @@ class WebSessionApiTest {
         ),
     )
 
-    private val reply = PmOutgoing(receiverId = 400100, title = "", body = "回复 & 换行\n第二行", related = 500001, newTopic = false)
+    private val reply = PmOutgoing(receiver = "400100", title = "", body = "回复 & 换行\n第二行", related = 500001, newTopic = false)
 
     @Test
     fun `发信照网页的表单提交_跳到会话就是发出去了_回会话id`() = runTest {
@@ -348,6 +348,23 @@ class WebSessionApiTest {
             ),
             (request.body as FormDataContent).formData.entries().flatMap { (name, values) -> values.map { name to it } },
         )
+    }
+
+    @Test
+    fun `发信支持非纯数字用户名收件人`() = runTest {
+        val api = answeringApi { Triple(HttpStatusCode.Found, "/pm/conversation/300003.chii", "") }
+
+        val id = api.sendMessage(
+            session,
+            "https://bgm.tv/pm/create.chii",
+            "f0",
+            reply.copy(receiver = "alice", related = 500003, newTopic = false),
+            "https://bgm.tv/pm/conversation/300003.chii",
+        ) {}
+
+        assertEquals(300003, id)
+        val fields = requests.single().formFields()
+        assertEquals("alice", fields.single { it.first == "msg_receivers" }.second)
     }
 
     /** 回复表单照 2026-11-08 实测的话题页裁剪（六类页面同一张表单）。 */
