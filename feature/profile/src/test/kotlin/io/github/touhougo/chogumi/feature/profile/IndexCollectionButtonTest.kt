@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -69,6 +70,7 @@ class IndexCollectionButtonTest {
     @Volatile private var collectedAt: Long? = null
     @Volatile private var collects = 0
     private lateinit var site: TestWebSite
+    private lateinit var viewModel: IndexDetailsViewModel
 
     private fun indexJson(): String {
         val collectedField = collectedAt?.let { ""","collectedAt":$it""" }.orEmpty()
@@ -117,7 +119,7 @@ class IndexCollectionButtonTest {
                     single<UserModeration> { StillUserModeration() }
                     single<BlockedUsersFeed> { NoBlockedUsers() }
                     single<CommentSortStore> { StillCommentSortStore() }
-                    viewModel { params -> IndexDetailsViewModel(params.get(), get(), get(), get(), get(), get()) }
+                    viewModel { params -> IndexDetailsViewModel(params.get(), get(), get(), get(), get(), get()).also { viewModel = it } }
                 },
             )
         }
@@ -188,10 +190,19 @@ class IndexCollectionButtonTest {
         val application = openScreen()
         try {
             compose.onNodeWithContentDescription(collectDesc(collected = false, count = 3)).assertIsDisplayed().performClick()
-            awaitUi { requests.toList().any { it.method == HttpMethod.Put && it.url.encodedPath == "/p1/collections/indexes/1" } }
-            compose.onNodeWithContentDescription(collectDesc(collected = true, count = 4)).assertIsDisplayed().performClick()
-            awaitUi { site.opened.isNotEmpty() }
-            compose.onNodeWithContentDescription(collectDesc(collected = false, count = 3)).assertIsDisplayed()
+            awaitUi {
+                requests.toList().any { it.method == HttpMethod.Put && it.url.encodedPath == "/p1/collections/indexes/1" } &&
+                    !viewModel.uiState.value.isCollectionLoading
+            }
+            compose.onNodeWithContentDescription(collectDesc(collected = true, count = 4))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performClick()
+            awaitUi { site.opened.isNotEmpty() && !viewModel.uiState.value.isCollectionLoading }
+            compose.onNodeWithContentDescription(collectDesc(collected = false, count = 3))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            assertEquals(null, viewModel.failures.current.value)
             assertEquals(
                 listOf<Pair<String, String?>>("https://bgm.tv/index/1/erase_collect?gh=0a1b2c3d" to "chii_auth=c00k1e"),
                 site.opened,
