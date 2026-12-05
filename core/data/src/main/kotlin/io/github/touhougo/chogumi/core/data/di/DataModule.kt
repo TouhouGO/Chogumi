@@ -254,7 +254,7 @@ val dataModule = module {
     single<GroupRepository> { GroupRepositoryImpl(get(), get(), get(named("preferencesDataStore")), get()) }
     single { DraftRepository(get(), get(), get<TokenStore>(), get(named("appScope"))) }
     single { GroupMuteRepository(get(), get<TokenStore>()) }
-    single { IndexRepository(get(), get(), get()) }
+    single { IndexRepository(get(), get(), get(), get()) }
     single { NotificationRepository(get(), get(), get(), get(), get(named("appScope"))) }
     single { PmRepository(get(), get(), get(), get(named("appScope")), get(), get(named("computationDispatcher"))) }
 }

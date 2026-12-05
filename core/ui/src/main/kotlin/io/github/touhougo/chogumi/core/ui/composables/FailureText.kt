@@ -26,6 +26,7 @@ fun Failure.notice(): NoticeText.Resource = when (this) {
         RejectReason.PRIVACY_SETTING_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_privacy_setting_unavailable)
         RejectReason.SUBJECT_UNCOLLECT_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_subject_uncollect_unavailable)
         RejectReason.MONO_UNCOLLECT_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_mono_uncollect_unavailable)
+        RejectReason.INDEX_UNCOLLECT_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_index_uncollect_unavailable)
         RejectReason.UNFRIEND_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_unfriend_unavailable)
         RejectReason.TIMELINE_DELETE_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_timeline_delete_unavailable)
         RejectReason.BLOCK_UNAVAILABLE -> NoticeText.Resource(R.string.failure_rule_block_unavailable)

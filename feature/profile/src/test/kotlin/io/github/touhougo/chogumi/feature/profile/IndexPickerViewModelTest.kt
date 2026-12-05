@@ -6,7 +6,9 @@ import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
+import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.IndexCategory
@@ -80,7 +82,8 @@ class IndexPickerViewModelTest {
             }
         }
         val client = resources.apiClient(engine)
-        IndexRepository(IndexApi(client), UserApi(client), testTokenStore(resources, userId = 1))
+        val tokenStore = testTokenStore(resources, userId = 1)
+        IndexRepository(IndexApi(client), UserApi(client), tokenStore, testWebSessionRepository(tokenStore, resources.own(noWebClient())))
     }
 
     @BeforeTest

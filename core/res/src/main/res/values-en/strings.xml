@@ -313,6 +313,7 @@
     <string name="failure_unknown">Something went wrong</string>
     <string name="failure_rule_privacy_setting_unavailable">bgm.tv can\'t change this setting from the app right now. Change it in your settings on the website.</string>
     <string name="failure_rule_mono_uncollect_unavailable">bgm.tv can\'t remove character or person favorites from the app right now. Remove it on the website instead.</string>
+    <string name="failure_rule_index_uncollect_unavailable">bgm.tv can\'t uncollect indexes from the app right now. Uncollect it on the website instead.</string>
     <string name="failure_rule_timeline_delete_unavailable">bgm.tv can\'t delete timeline posts from the app right now. Delete it from your timeline on the website instead.</string>
     <string name="failure_rule_unfriend_unavailable">bgm.tv can\'t remove friends from the app right now. Remove the friend from the friend\'s page on the website instead.</string>
     <string name="failure_rule_block_unavailable">bgm.tv can\'t block or unblock users from the app right now. Do it in the privacy settings on the website instead.</string>

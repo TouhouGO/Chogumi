@@ -322,6 +322,7 @@
     <string name="failure_unknown">未知错误</string>
     <string name="failure_rule_privacy_setting_unavailable">bgm.tv 暂时无法在 App 里修改这一项，可在网页端的个人设置里修改</string>
     <string name="failure_rule_mono_uncollect_unavailable">bgm.tv 暂时无法在 App 里取消收藏角色和人物，可在网页端的对应页面取消</string>
+    <string name="failure_rule_index_uncollect_unavailable">bgm.tv 暂时无法在 App 里取消收藏目录，可在网页端的目录页取消</string>
     <string name="failure_rule_timeline_delete_unavailable">bgm.tv 暂时无法在 App 里删除动态，可在网页端自己的时间线删除</string>
     <string name="failure_rule_unfriend_unavailable">bgm.tv 暂时无法在 App 里解除好友，可在网页端对方的主页解除</string>
     <string name="failure_rule_block_unavailable">bgm.tv 暂时无法在 App 里绝交或取消绝交，可在网页端的隐私设置里操作</string>

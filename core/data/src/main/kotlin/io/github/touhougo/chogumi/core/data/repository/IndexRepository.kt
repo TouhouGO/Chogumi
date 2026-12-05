@@ -7,8 +7,14 @@ import io.github.touhougo.chogumi.core.data.db.mapper.toEntryBo
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.token.authenticatedOutcome
 import io.github.touhougo.chogumi.core.data.token.withSessionToken
+import io.github.touhougo.chogumi.core.data.util.onWebIfServerError
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
+import io.github.touhougo.chogumi.core.data.web.WebSessionRepository
+import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.RejectReason
+import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.CommentThreadBo
 import io.github.touhougo.chogumi.core.model.IndexCategory
 import io.github.touhougo.chogumi.core.model.IndexDetailsBo
@@ -53,6 +59,7 @@ class IndexRepository(
     private val indexApi: IndexApi,
     private val userApi: UserApi,
     private val tokenStore: TokenStore,
+    private val webSessions: WebSessionRepository,
 ) {
 
     private val writeCount = MutableStateFlow(0)
@@ -83,10 +90,20 @@ class IndexRepository(
             indexApi.getIndexComments(indexId, token).toCommentThreadBoList(session.userId)
         }
 
-    /** 收藏 / 取消收藏（需要登录；未登录是 [io.github.touhougo.chogumi.core.foundation.Failure.NotLoggedIn]）。 */
-    suspend fun setCollected(indexId: Int, collected: Boolean) = tokenStore.authenticatedOutcome { _, token ->
-        outcomeOf<Unit> { if (collected) indexApi.collectIndex(indexId, token) else indexApi.uncollectIndex(indexId, token) }
-    }.counted()
+    /**
+     * 收藏 / 取消收藏（需要登录；未登录是 [Failure.NotLoggedIn]）。
+     * 取消收藏的接口在服务端恒 5xx（p1 与 v0 均 500），改用网页会话取消（[onWebIfServerError]）并回读确认。
+     */
+    suspend fun setCollected(indexId: Int, collected: Boolean): Outcome<Unit> =
+        tokenStore.authenticatedOutcome { session, token ->
+            val result = outcomeOf { if (collected) indexApi.collectIndex(indexId, token) else indexApi.uncollectIndex(indexId, token) }
+            if (collected) result else result.onWebIfServerError(RejectReason.INDEX_UNCOLLECT_UNAVAILABLE) {
+                webSessions.perform(session, referer = BgmWeb.index(indexId)) { formhash -> BgmWeb.indexUncollect(indexId, formhash) }
+                if (indexApi.getIndex(indexId, token).toDetailsBo(session.userId).isCollected) {
+                    throw FailureException(Failure.Rejected(RejectReason.INDEX_UNCOLLECT_UNAVAILABLE))
+                }
+            }
+        }.counted()
 
     /** 新建目录，回新目录的 id。 */
     suspend fun createIndex(title: String, description: String, isPrivate: Boolean): Outcome<Int> =

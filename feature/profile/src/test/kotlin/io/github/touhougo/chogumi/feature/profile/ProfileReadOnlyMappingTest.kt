@@ -115,6 +115,7 @@ class ProfileReadOnlyMappingTest {
         assertEquals(1_746_800_408_000L, bo.updatedAt)
         assertEquals(true, bo.isCollected)
         assertEquals(false, dto.copy(collectedAt = null).toDetailsBo(currentUserId = null).isCollected)
+        assertEquals(false, dto.copy(collectedAt = 0L).toDetailsBo(currentUserId = null).isCollected)
     }
 
     @Test

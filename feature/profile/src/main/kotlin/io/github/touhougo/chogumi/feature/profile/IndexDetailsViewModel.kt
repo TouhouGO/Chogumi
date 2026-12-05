@@ -11,10 +11,13 @@ import io.github.touhougo.chogumi.core.data.repository.IndexRepository
 import io.github.touhougo.chogumi.core.data.util.loadOnce
 import io.github.touhougo.chogumi.core.data.util.loadOutcome
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
+import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.CommentSurface
 import io.github.touhougo.chogumi.core.model.IndexCategory
@@ -257,6 +260,7 @@ class IndexDetailsViewModel(
     fun toggleCollection() {
         if (currentState.isCollectionLoading) return
         val details = currentState.details.valueOrNull() ?: return
+        if (!details.canToggleCollection) return
         val target = !details.isCollected
         updateState {
             it.copy(
@@ -277,7 +281,11 @@ class IndexDetailsViewModel(
                             isCollectionLoading = false,
                         )
                     }
-                    failures.post(result.failure)
+                    if (result.failure == Failure.Rejected(RejectReason.INDEX_UNCOLLECT_UNAVAILABLE)) {
+                        failures.postWebOnly(result.failure, BgmWeb.index(indexId))
+                    } else {
+                        failures.post(result.failure)
+                    }
                 }
             }
         }

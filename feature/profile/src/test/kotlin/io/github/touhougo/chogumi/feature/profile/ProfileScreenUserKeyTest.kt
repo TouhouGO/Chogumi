@@ -109,7 +109,7 @@ class ProfileScreenUserKeyTest {
             tokenStore,
             FakeEpisodeWatchStateDao(),
         )
-        val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore)
+        val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore, webSessions)
         val otherStats = CollectionStatistics(
             totalCount = 1,
             statusCounts = mapOf(CollectionType.DONE to 1),

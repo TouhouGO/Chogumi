@@ -120,7 +120,7 @@ fun IndexDto.toDetailsBo(currentUserId: Int?) = IndexDetailsBo(
     createdAt = createdAt.epochSecondsToMillis(),
     updatedAt = updatedAt.epochSecondsToMillis(),
     creator = user?.toUserBo(),
-    isCollected = collectedAt != null,
+    isCollected = (collectedAt ?: 0L) > 0L,
     isPrivate = `private`,
     isOwn = currentUserId != null && uid == currentUserId,
 )

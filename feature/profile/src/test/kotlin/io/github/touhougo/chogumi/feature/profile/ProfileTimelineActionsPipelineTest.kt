@@ -199,7 +199,7 @@ class ProfileTimelineActionsPipelineTest {
             drafts = testDraftRepository(scope, tokens = store),
             clock = AppClock { 0L },
             blockedUsers = NoBlockedUsers(),
-            indexRepository = IndexRepository(IndexApi(client), UserApi(client), store),
+            indexRepository = IndexRepository(IndexApi(client), UserApi(client), store, testWebSessionRepository(store, resources.own(noWebClient()))),
             commentSort = StillCommentSortStore(),
         ).also { viewModels += it }
     }

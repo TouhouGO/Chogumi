@@ -99,6 +99,12 @@ enum class RejectReason {
      */
     MONO_UNCOLLECT_UNAVAILABLE,
 
+    /**
+     * 取消收藏目录没做成，只能去网页端取消：已收藏时 `DELETE /p1/collections/indexes/{id}` 与
+     * `DELETE /v0/indices/{id}/collect` 在服务端均恒 500，改用网页会话也没做成。
+     */
+    INDEX_UNCOLLECT_UNAVAILABLE,
+
     /** 网页移除作品收藏后，回读仍有收藏记录。 */
     SUBJECT_UNCOLLECT_UNAVAILABLE,
 
