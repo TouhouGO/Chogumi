@@ -227,7 +227,7 @@ fun IndexDetailsScreen(
         onBack = onBack,
         actions = {
             CollectCountButton(
-                visible = details != null,
+                visible = details?.canToggleCollection == true,
                 collected = details?.isCollected == true,
                 count = details?.collects ?: 0,
                 icon = R.drawable.bookmark_24,

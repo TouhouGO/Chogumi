@@ -18,6 +18,7 @@ class BgmWebTest {
         assertEquals("https://bgm.tv/blog/5", BgmWeb.blog(5))
         assertEquals("https://bgm.tv/pm/compose/42.chii", BgmWeb.privateMessage(42))
         assertEquals("https://bgm.tv/pm/compose.chii", BgmWeb.PM_COMPOSE)
+        assertEquals("https://bgm.tv/index/80526/erase_collect?gh=abc123", BgmWeb.indexUncollect(80526, "abc123"))
     }
 
     @Test

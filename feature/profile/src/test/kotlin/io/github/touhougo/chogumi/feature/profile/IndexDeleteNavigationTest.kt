@@ -27,7 +27,9 @@ import io.github.touhougo.chogumi.core.data.repository.StillCommentSortStore
 import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.WAIT_BUDGET_MS
+import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
 import io.github.touhougo.chogumi.core.model.CommentSortStore
 import io.github.touhougo.chogumi.core.model.UserModeration
 import io.github.touhougo.chogumi.core.network.api.IndexApi
@@ -99,7 +101,8 @@ class IndexDeleteNavigationTest {
             }
         }
         val client = resources.apiClient(engine)
-        IndexRepository(IndexApi(client), UserApi(client), testTokenStore(resources, userId = 1))
+        val tokenStore = testTokenStore(resources, userId = 1)
+        IndexRepository(IndexApi(client), UserApi(client), tokenStore, testWebSessionRepository(tokenStore, resources.own(noWebClient())))
     }
 
     private fun setContent(): org.koin.core.KoinApplication {

@@ -65,7 +65,10 @@ class IndexApi(
         client.put("$NEXT_API_HOST/p1/collections/indexes/$indexId") { pinSessionToken(accessToken) }
     }
 
-    /** 取消收藏目录（需要登录）。 */
+    /**
+     * 取消收藏目录（需要登录）。p1 `DELETE /p1/collections/indexes/{id}` 与 v0 `DELETE /v0/indices/{id}/collect`
+     * 在服务端均实测 500（2026-12-05）；数据层对 5xx 改用网页会话取消并回读确认。
+     */
     suspend fun uncollectIndex(indexId: Int, accessToken: String) {
         client.delete("$NEXT_API_HOST/p1/collections/indexes/$indexId") { pinSessionToken(accessToken) }
     }

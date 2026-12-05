@@ -267,7 +267,7 @@ class ProfileRelationsTest {
                 username, users, collections.store, testOtherUserCollectionsCache(CollectionApi(client), FakeSubjectDao(), store),
                 TimelineRepository(TimelineApi(client), NextApi(client), UserApi(client), store, webSessions, scope, Dispatchers.Default),
                 StillCollectionMarker(), StillCollectionEditing(), testAppTime(1_000L),
-                testDraftRepository(scope, tokens = store), clock, NoBlockedUsers(), IndexRepository(IndexApi(client), UserApi(client), store),
+                testDraftRepository(scope, tokens = store), clock, NoBlockedUsers(), IndexRepository(IndexApi(client), UserApi(client), store, webSessions),
                 StillCommentSortStore(),
             ).also { viewModels += it }
         }

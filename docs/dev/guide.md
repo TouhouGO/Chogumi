@@ -60,6 +60,10 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 
 - 取消收藏角色 / 人物：已收藏时 `DELETE /p1/collections/characters|persons/{id}` 恒 500（带不带请求体都一样），
   v0 的 `DELETE /v0/characters|persons/{id}/collect` 没有实现（404）；
+- 收藏与取消收藏目录：2026-12-05 实测 `DELETE /p1/collections/indexes/{id}`（OAuth 与网页 Cookie 均 500）与 v0 `DELETE /v0/indices/{index_id}/collect`
+  在服务端均恒 500；他人目录改用网页会话取消（`BgmWeb.indexUncollect` → `/index/{id}/erase_collect?gh=`，已在真实目录 `80526` 上验证生效并回读确认）。
+  另 `PUT /p1/collections/indexes/{id}` 服务端不拦截作者本人，但旧站网页对自建目录（实测 `105285` 私密与公开态）不显示收藏入口且 `erase_collect` 会静默忽略，
+  因此客户端由 `IndexDetailsBo.canToggleCollection`（`!isOwn`）对所有自己创建的目录隐藏并拦截收藏入口；
 - 解除好友：`DELETE /p1/friends/{username}` 恒 500；
 - 绝交、取消绝交：`PUT|DELETE /p1/blocklist/{username}` 恒 500（与 `PATCH /p1/privacy` 写同一张用户字段表）；
 - `PATCH /p1/privacy` 恒 500（NSFW 显示开关）；
@@ -168,6 +172,7 @@ flowchart LR
     store --> session["WebSessionRepository.perform<br/>先开 /settings/privacy：确认是当前账号、取 formhash"]
     session --> subject["移除作品收藏<br/>BgmWeb.subjectUncollect<br/>/subject/{id}/remove?gh=<br/>回读收藏接口确认 404 后删除本账号缓存"]
     session --> mono["取消收藏角色 / 人物<br/>BgmWeb.monoUncollect<br/>/character|person/{id}/erase_collect?gh="]
+    session --> index["取消收藏目录<br/>BgmWeb.indexUncollect<br/>/index/{id}/erase_collect?gh="]
     session --> friend["解除好友<br/>BgmWeb.unfriend<br/>/disconnect/{uid}?gh="]
     session --> block["绝交<br/>提交隐私设置页的绝交表单<br/>POST /settings/privacy（ignore_user = 对方 id）"]
     session --> unblock["取消绝交<br/>点隐私设置页绝交名单上对方那一行的取消链接"]

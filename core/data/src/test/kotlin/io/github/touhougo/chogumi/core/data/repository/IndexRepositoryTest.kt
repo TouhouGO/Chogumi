@@ -1,13 +1,16 @@
 package io.github.touhougo.chogumi.core.data.repository
 
 import io.github.touhougo.chogumi.core.data.token.TokenStore
+import io.github.touhougo.chogumi.core.data.web.TestWebSite
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.model.IndexCategory
 import io.github.touhougo.chogumi.core.model.IndexMembership
 import io.github.touhougo.chogumi.core.model.IndexTarget
 import io.github.touhougo.chogumi.core.network.api.IndexApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
+import io.github.touhougo.chogumi.core.network.model.web.WebSession
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
@@ -44,22 +47,31 @@ class IndexRepositoryTest {
     private suspend fun TestScope.setup(
         loggedIn: Boolean = true,
         responses: Map<String, String> = emptyMap(),
+        statuses: Map<String, HttpStatusCode> = emptyMap(),
         status: HttpStatusCode = HttpStatusCode.OK,
+        site: TestWebSite? = null,
+        onRequest: (suspend (HttpRequestData) -> Unit)? = null,
     ): Setup {
         val engine = MockEngine { request ->
             requests.record(request)
+            onRequest?.invoke(request)
             val key = "${request.method.value} ${request.url.encodedPath}" +
                 request.url.encodedQuery.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
+            val methodPath = "${request.method.value} ${request.url.encodedPath}"
             respond(
-                responses[key] ?: responses["${request.method.value} ${request.url.encodedPath}"] ?: """{"data":[],"total":0}""",
-                status,
+                responses[key] ?: responses[methodPath] ?: """{"data":[],"total":0}""",
+                statuses[key] ?: statuses[methodPath] ?: status,
                 headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
             )
         }
         val client = resources.apiClient(engine)
         val tokenStore = testTokenStore(scope = backgroundScope)
-        if (loggedIn) tokenStore.completeSession(tokenStore.beginSession("token"), userId = 7, username = "fixture_user")
-        return Setup(IndexRepository(IndexApi(client), UserApi(client), tokenStore), tokenStore)
+        val webSessions = testWebSessionRepository(tokenStore, resources.own(site?.client ?: noWebClient()))
+        if (loggedIn) {
+            val session = tokenStore.completeSession(tokenStore.beginSession("token"), userId = 7, username = "fixture_user")
+            if (site != null) webSessions.save(session, WebSession("chii_auth=c00k1e"))
+        }
+        return Setup(IndexRepository(IndexApi(client), UserApi(client), tokenStore, webSessions), tokenStore)
     }
 
     private fun HttpRequestData.json(): JsonObject =
@@ -194,6 +206,77 @@ class IndexRepositoryTest {
     }
 
     @Test
+    fun `取消收藏遇服务端5xx时用网页会话取消并回读确认`() = runTest {
+        val site = TestWebSite(userId = 7)
+        val setup = setup(
+            responses = mapOf("GET /p1/indexes/91" to indexJson(id = 91, uid = 8, private = false)),
+            statuses = mapOf("DELETE /p1/collections/indexes/91" to HttpStatusCode.InternalServerError),
+            site = site,
+        )
+        val before = setup.repository.writes.value
+
+        assertEquals(Outcome.Success(Unit), setup.repository.setCollected(91, collected = false))
+        assertEquals(before + 1, setup.repository.writes.value, "网页取消成功后同样记一次目录写")
+        assertEquals(
+            listOf<Pair<String, String?>>("https://bgm.tv/index/91/erase_collect?gh=0a1b2c3d" to "chii_auth=c00k1e"),
+            site.opened,
+        )
+    }
+
+    @Test
+    fun `网页取消目录收藏后回读仍为已收藏_报去网页端操作且不计写`() = runTest {
+        val site = TestWebSite(userId = 7)
+        val setup = setup(
+            responses = mapOf("GET /p1/indexes/91" to indexJson(id = 91, uid = 8, private = false, collectedAt = 1_700_000_000L)),
+            statuses = mapOf("DELETE /p1/collections/indexes/91" to HttpStatusCode.InternalServerError),
+            site = site,
+        )
+
+        val result = setup.repository.setCollected(91, collected = false)
+
+        assertEquals(Outcome.Failed(Failure.Rejected(RejectReason.INDEX_UNCOLLECT_UNAVAILABLE)), result)
+        assertEquals(0, setup.repository.writes.value)
+    }
+
+    @Test
+    fun `没有网页会话时取消目录收藏5xx提示要账号密码登录_其余失败原样`() = runTest {
+        val setup = setup(
+            statuses = mapOf(
+                "DELETE /p1/collections/indexes/91" to HttpStatusCode.InternalServerError,
+                "PUT /p1/collections/indexes/91" to HttpStatusCode.InternalServerError,
+                "DELETE /p1/collections/indexes/92" to HttpStatusCode.NotFound,
+            ),
+        )
+
+        assertEquals(Outcome.Failed(Failure.Rejected(RejectReason.WEB_LOGIN_REQUIRED)), setup.repository.setCollected(91, collected = false))
+        assertEquals(Outcome.Failed(Failure.Http(500)), setup.repository.setCollected(91, collected = true))
+        assertEquals(Outcome.Failed(Failure.Http(404)), setup.repository.setCollected(92, collected = false))
+    }
+
+    @Test
+    fun `取消目录收藏5xx期间换号不使用新账号网页会话`() = runTest {
+        val site = TestWebSite(userId = 7)
+        var storeRef: TokenStore? = null
+        val setup = setup(
+            responses = mapOf("GET /p1/indexes/91" to indexJson(id = 91, uid = 8, private = false)),
+            statuses = mapOf("DELETE /p1/collections/indexes/91" to HttpStatusCode.InternalServerError),
+            site = site,
+            onRequest = { request ->
+                if (request.method == HttpMethod.Delete && request.url.encodedPath == "/p1/collections/indexes/91") {
+                    val store = requireNotNull(storeRef)
+                    val next = store.completeSession(store.beginSession("other"), userId = 8, username = "bob")
+                    site.userId = 8
+                    testWebSessionRepository(store, resources.own(site.client)).save(next, WebSession("chii_auth=other"))
+                }
+            },
+        )
+        storeRef = setup.tokenStore
+
+        assertEquals(Outcome.Failed(Failure.SessionChanged), setup.repository.setCollected(91, collected = false))
+        assertTrue(site.opened.isEmpty())
+    }
+
+    @Test
     fun `目录头部按取数时的账号判定是不是自己的_私密标记带上`() = runTest {
         val setup = setup(
             responses = mapOf(
@@ -211,9 +294,11 @@ class IndexRepositoryTest {
         assertEquals(false, others.isPrivate)
     }
 
-    private fun indexJson(id: Int, uid: Int, private: Boolean) =
-        """{"id":$id,"uid":$uid,"type":0,"title":"t","desc":"","private":$private,"total":0,"replies":0,"collects":0,""" +
-            """"stats":{"subject":{}},"award":0,"createdAt":1,"updatedAt":1}"""
+    private fun indexJson(id: Int, uid: Int, private: Boolean, collectedAt: Long? = null): String {
+        val collectedField = collectedAt?.let { ""","collectedAt":$it""" }.orEmpty()
+        return """{"id":$id,"uid":$uid,"type":0,"title":"t","desc":"","private":$private,"total":0,"replies":0,"collects":0,""" +
+            """"stats":{"subject":{}},"award":0,"createdAt":1,"updatedAt":1$collectedField}"""
+    }
 
     private fun slimIndex(id: Int, title: String, private: Boolean = false) =
         """{"id":$id,"uid":7,"type":0,"title":"$title","private":$private,"total":0,"stats":{"subject":{}},"createdAt":1,"updatedAt":1}"""

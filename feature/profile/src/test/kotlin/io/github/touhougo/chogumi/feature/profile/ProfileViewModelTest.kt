@@ -339,7 +339,7 @@ class ProfileViewModelTest {
             resources,
             CollectionApi(client), FakeSubjectDao(), collectionDao, store, FakeEpisodeWatchStateDao(),
         )
-        indexRepository = IndexRepository(IndexApi(client), UserApi(client), store)
+        indexRepository = IndexRepository(IndexApi(client), UserApi(client), store, testWebSessionRepository(store, resources.own(noWebClient())))
         return ProfileViewModel(
             username = username,
             userRepository = userRepository,

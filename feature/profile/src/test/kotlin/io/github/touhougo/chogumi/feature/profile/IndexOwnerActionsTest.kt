@@ -12,8 +12,10 @@ import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
+import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
 import io.github.touhougo.chogumi.core.data.repository.testUserRepository
+import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.IndexCategory
@@ -27,7 +29,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -62,11 +63,11 @@ class IndexOwnerActionsTest {
     @Volatile
     private var writesFail = false
 
-    @Volatile private var collectionGate: CompletableDeferred<Unit>? = null
-    @Volatile private var collectionFails = false
     @Volatile private var indexTitle = "私密 test"
     @Volatile private var indexDescription = ""
     @Volatile private var indexPrivate = true
+    @Volatile private var indexCollectedAt: Long? = null
+    @Volatile private var indexCollects = 0
 
     /** 作品收录里还有哪几行（related id）：移出后服务端回的列表跟着少一行。 */
     @Volatile
@@ -75,12 +76,6 @@ class IndexOwnerActionsTest {
     /** 收录过角色后，角色这一类有一行。 */
     @Volatile
     private var characterAdded = false
-
-    /** 目录头部的请求次数；[headGate] 不为 null 时第二次起停在它上面。 */
-    private val headRequests = AtomicInteger()
-
-    @Volatile
-    private var headGate: CompletableDeferred<Unit>? = null
 
     private val engine = MockEngine { request ->
         requests.record(request)
@@ -100,10 +95,7 @@ class IndexOwnerActionsTest {
                 subjectRows = subjectRows - row
                 respond("{}", HttpStatusCode.OK, json)
             }
-            path == "/p1/collections/indexes/1" -> {
-                collectionGate?.await()
-                respond("{}", if (collectionFails) HttpStatusCode.InternalServerError else HttpStatusCode.OK, json)
-            }
+            path == "/p1/collections/indexes/1" -> respond("{}", HttpStatusCode.OK, json)
             path == "/p1/indexes/1" && method == HttpMethod.Patch -> {
                 val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                 indexTitle = body.getValue("title").jsonPrimitive.content
@@ -111,10 +103,7 @@ class IndexOwnerActionsTest {
                 indexPrivate = body.getValue("private").jsonPrimitive.content.toBooleanStrict()
                 respond("{}", HttpStatusCode.OK, json)
             }
-            path == "/p1/indexes/1" -> {
-                if (headRequests.incrementAndGet() > 1) headGate?.await()
-                respond(indexJson(), HttpStatusCode.OK, json)
-            }
+            path == "/p1/indexes/1" -> respond(indexJson(), HttpStatusCode.OK, json)
             path == "/p1/indexes/1/related" -> respond(
                 if (request.url.parameters["cat"] == "1") characterPage() else subjectPage(),
                 HttpStatusCode.OK,
@@ -137,12 +126,14 @@ class IndexOwnerActionsTest {
 
     private val client = resources.apiClient(engine)
     private val tokenStore = testTokenStore(resources, userId = 1)
-    private val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore)
+    private val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore, testWebSessionRepository(tokenStore, resources.own(noWebClient())))
 
-    private fun indexJson() =
-        """{"id":1,"uid":1,"type":0,"title":"$indexTitle","desc":"$indexDescription","private":$indexPrivate,"total":${subjectRows.size},"replies":0,"collects":0,""" +
+    private fun indexJson(): String {
+        val collectedField = indexCollectedAt?.let { ""","collectedAt":$it""" }.orEmpty()
+        return """{"id":1,"uid":1,"type":0,"title":"$indexTitle","desc":"$indexDescription","private":$indexPrivate,"total":${subjectRows.size},"replies":0,"collects":$indexCollects,""" +
             """"stats":{"subject":{"anime":${subjectRows.size}}${if (characterAdded) ""","character":1""" else ""}},"award":0,""" +
-            """"createdAt":1700000000,"updatedAt":1700000000}"""
+            """"createdAt":1700000000,"updatedAt":1700000000$collectedField}"""
+    }
 
     private fun subjectPage() = subjectRows.joinToString(",", prefix = """{"data":[""", postfix = """],"total":${subjectRows.size}}""") { row ->
         """{"id":$row,"cat":0,"rid":0,"type":2,"sid":${row + 100},"order":0,"comment":"","award":"","createdAt":1,
@@ -311,65 +302,34 @@ class IndexOwnerActionsTest {
         assertEquals(listOf(11, 12), vm.uiState.value.entries.items.map { it.id })
     }
 
-    /** 写过之后重取头部还在路上时点了收藏：旧的回包（未收藏）不能把屏上的收藏改回去。 */
     @Test
-    fun `重取头部在途时点了收藏_回包不覆盖收藏状态`() = runBlocking {
+    fun `自己创建的未收藏目录不能收藏_不发请求也不改状态`() = runBlocking {
         val vm = withContext(main.dispatcher) { detailsViewModel() }
-        awaitUntil("作品收录到了") { vm.uiState.value.entries.items.size == 2 }
-        val gate = CompletableDeferred<Unit>().also { headGate = it }
+        awaitUntil("目录资料到了") { vm.uiState.value.details.valueOrNull() != null }
 
-        withContext(main.dispatcher) { vm.removeEntry(vm.uiState.value.entries.items.first()) }
-        awaitUntil("头部重取发出了") { headRequests.get() >= 2 }
         withContext(main.dispatcher) { vm.toggleCollection() }
-        awaitUntil("收藏写完") { !vm.uiState.value.isCollectionLoading }
-        gate.complete(Unit)
-        awaitUntil("头部重取落定，数量跟着少了一个") { vm.uiState.value.details.valueOrNull()?.total == 1 }
 
-        val details = vm.uiState.value.details.valueOrNull()!!
-        assertTrue(details.isCollected, "收藏状态只归收藏按钮管")
+        val details = requireNotNull(vm.uiState.value.details.valueOrNull())
+        assertFalse(details.isCollected, "自己的目录不能收藏")
+        assertEquals(0, details.collects)
+        assertFalse(vm.uiState.value.isCollectionLoading)
+        assertEquals(0, requestsTo(HttpMethod.Put, "/p1/collections/indexes/1"))
+    }
+
+    @Test
+    fun `自己创建的已误收藏目录同样不触发收藏切换`() = runBlocking {
+        indexCollectedAt = 1_700_000_000L
+        indexCollects = 1
+        val vm = withContext(main.dispatcher) { detailsViewModel() }
+        awaitUntil("目录资料到了") { vm.uiState.value.details.valueOrNull()?.isCollected == true }
+
+        withContext(main.dispatcher) { vm.toggleCollection() }
+
+        val details = requireNotNull(vm.uiState.value.details.valueOrNull())
+        assertTrue(details.isCollected)
         assertEquals(1, details.collects)
-    }
-
-    @Test
-    fun `收藏失败只回滚收藏字段 不覆盖期间编辑成功的目录资料`() = runBlocking {
-        val vm = withContext(main.dispatcher) { detailsViewModel() }
-        awaitUntil("目录资料到了") { vm.uiState.value.details.valueOrNull() != null }
-        val gate = CompletableDeferred<Unit>().also { collectionGate = it }
-        collectionFails = true
-        withContext(main.dispatcher) { vm.toggleCollection() }
-        awaitUntil("收藏请求已发出") { requestsTo(HttpMethod.Put, "/p1/collections/indexes/1") == 1 }
-        withContext(main.dispatcher) {
-            vm.editor.openEdit(requireNotNull(vm.uiState.value.details.valueOrNull()))
-            vm.editor.change(IndexDraft(title = "更新后的目录", description = "更新后的简介", isPrivate = false))
-            vm.editor.save()
-        }
-        awaitUntil("新资料已显示") {
-            val details = vm.uiState.value.details.valueOrNull()
-            details?.title == "更新后的目录" && details.description == "更新后的简介" && !details.isPrivate
-        }
-        gate.complete(Unit)
-        awaitUntil("收藏失败已处理") { !vm.uiState.value.isCollectionLoading && vm.failures.current.value != null }
-
-        val details = requireNotNull(vm.uiState.value.details.valueOrNull())
-        assertEquals("更新后的目录", details.title)
-        assertEquals("更新后的简介", details.description)
-        assertFalse(details.isPrivate)
-        assertFalse(details.isCollected)
-        assertEquals(0, details.collects)
-        assertEquals(1, requestsTo(HttpMethod.Patch, "/p1/indexes/1"))
-    }
-
-    @Test
-    fun `没有并发编辑时收藏失败恢复原收藏状态与数量`() = runBlocking {
-        val vm = withContext(main.dispatcher) { detailsViewModel() }
-        awaitUntil("目录资料到了") { vm.uiState.value.details.valueOrNull() != null }
-        collectionFails = true
-        withContext(main.dispatcher) { vm.toggleCollection() }
-        awaitUntil("收藏失败已处理") { !vm.uiState.value.isCollectionLoading && vm.failures.current.value != null }
-        val details = requireNotNull(vm.uiState.value.details.valueOrNull())
-        assertEquals("私密 test", details.title)
-        assertFalse(details.isCollected)
-        assertEquals(0, details.collects)
+        assertFalse(vm.uiState.value.isCollectionLoading)
+        assertEquals(0, requestsTo(HttpMethod.Delete, "/p1/collections/indexes/1"))
     }
 
     @Test

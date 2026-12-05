@@ -55,4 +55,12 @@ class IndexDetailsTest {
         assertEquals(IndexCategory.GROUP_TOPIC, indexCategoryOf(TopicType.GROUP))
         assertEquals(IndexCategory.SUBJECT_TOPIC, indexCategoryOf(TopicType.SUBJECT))
     }
+
+    @Test
+    fun `自己创建的目录不可点收藏_别人的目录可切换`() {
+        assertEquals(false, IndexDetailsBo(id = 1, title = "t", isOwn = true, isCollected = false).canToggleCollection)
+        assertEquals(false, IndexDetailsBo(id = 1, title = "t", isOwn = true, isCollected = true).canToggleCollection)
+        assertEquals(true, IndexDetailsBo(id = 1, title = "t", isOwn = false, isCollected = false).canToggleCollection)
+        assertEquals(true, IndexDetailsBo(id = 1, title = "t", isOwn = false, isCollected = true).canToggleCollection)
+    }
 }

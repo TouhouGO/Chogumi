@@ -6,7 +6,7 @@ package io.github.touhougo.chogumi.core.model
  * @property typeCounts 各条目类型收录了多少（只含非零项，按 [SubjectType] 声明顺序）：头部的类型 chip。
  * @property categoryCounts 各收录类别有多少（只含非零项，按 [IndexCategory] 声明顺序；作品 = [typeCounts] 之和）：
  *   收录区的类别切换与「收录 N」。
- * @property isCollected 当前登录用户是否收藏了这个目录（服务端 `collectedAt` 非空）；未登录恒为 false。
+ * @property isCollected 当前登录用户是否收藏了这个目录（服务端 `collectedAt > 0`）；未登录恒为 false。
  * @property isPrivate 私密目录：只有创建者看得到。
  * @property isOwn 是当前登录账号创建的（取数时按当前会话判定，界面不再比对 id）：只有自己的目录能编辑、删除、收录、移出。
  */
@@ -26,7 +26,13 @@ data class IndexDetailsBo(
     val isCollected: Boolean = false,
     val isPrivate: Boolean = false,
     val isOwn: Boolean = false,
-)
+) {
+    /**
+     * 能不能点收藏 / 取消收藏（唯一判定，顶栏按钮显隐与 ViewModel 写保护共用）：
+     * 与 bgm.tv 网页端一致，自己创建的目录不允许收藏也不显示取消入口（服务端 p1 / v0 删除均 500 且网页 `erase_collect` 对自有目录静默忽略）。
+     */
+    val canToggleCollection: Boolean get() = !isOwn
+}
 
 /**
  * 目录收录的类别（p1 `IndexRelatedCategory` 的取值，[code] 是线上的数）：旧站「添加关联」的 7 个页签，

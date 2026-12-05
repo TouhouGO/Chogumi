@@ -116,6 +116,9 @@ object BgmWeb {
     /** 取消收藏角色 / 人物。 */
     fun monoUncollect(type: MonoType, id: Int, formhash: String) = "${mono(type, id)}/erase_collect?gh=$formhash"
 
+    /** 取消收藏目录。 */
+    fun indexUncollect(id: Int, formhash: String) = "${index(id)}/erase_collect?gh=$formhash"
+
     /** 从自己的短信里删掉一封（不是撤回：对方那边看不看得到，网页没有说法）。 */
     fun pmErase(messageId: Int, formhash: String) = "$BGM_SITE/$PM/erase/$messageId.chii?gh=$formhash"
 

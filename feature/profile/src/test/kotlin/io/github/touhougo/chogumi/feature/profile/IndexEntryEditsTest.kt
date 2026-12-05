@@ -10,7 +10,9 @@ import io.github.touhougo.chogumi.core.data.repository.StillUserModeration
 import io.github.touhougo.chogumi.core.data.repository.TestMain
 import io.github.touhougo.chogumi.core.data.repository.TestResources
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
+import io.github.touhougo.chogumi.core.data.repository.noWebClient
 import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.data.repository.testWebSessionRepository
 import io.github.touhougo.chogumi.core.model.IndexEntrySort
 import io.github.touhougo.chogumi.core.network.api.IndexApi
 import io.github.touhougo.chogumi.core.network.api.UserApi
@@ -100,7 +102,7 @@ class IndexEntryEditsTest {
 
     private val client = resources.apiClient(engine)
     private val tokenStore = testTokenStore(resources, userId = 1)
-    private val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore)
+    private val indexRepository = IndexRepository(IndexApi(client), UserApi(client), tokenStore, testWebSessionRepository(tokenStore, resources.own(noWebClient())))
 
     private fun indexJson() =
         """{"id":1,"uid":$ownerUid,"type":0,"title":"目录","desc":"","private":false,"total":${rows.size},"replies":0,"collects":0,""" +
