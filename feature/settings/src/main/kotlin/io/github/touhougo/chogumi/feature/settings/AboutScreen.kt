@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.feature.settings
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -128,6 +129,14 @@ private fun LazyListScope.thirdPartyNotices(@StringRes titleRes: Int, notices: L
 /** 安装包里的版本名（关于页、「更新」页）；读不到时（不会发生）显示空串，不抛。 */
 internal fun versionNameOf(context: Context): String =
     context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+
+/** 安装包里的版本名与版本号（如 `0.3.4 (304)`），给连接诊断的脱敏报告用。 */
+internal fun versionSummaryOf(context: Context): String {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val name = info.versionName.orEmpty()
+    val code = PackageInfoCompat.getLongVersionCode(info)
+    return if (name.isBlank()) code.toString() else "$name ($code)"
+}
 
 /** assets/licenses/ 下的许可原文，按段落重排（见 [unwrapParagraphs]）。 */
 internal fun licenseText(context: Context, kind: LicenseKind): String =

@@ -12,15 +12,16 @@ import kotlinx.coroutines.CoroutineScope
 fun testNetRoute(
     store: DataStore<Preferences>,
     scope: CoroutineScope,
+    supported: Boolean = false,
     reach: suspend (ProxyServer) -> Outcome<Unit>,
 ): NetRoute = NetRoute(
     store,
     scope,
     BuiltinEdgeAddresses,
-    supported = false,
+    supported = supported,
     core = object : DirectCore {
         override fun start(addresses: List<String>, config: ByteArray, edgeBudgetMillis: Long, onConfig: (ByteArray) -> Unit, log: ((String) -> Unit)?) =
-            error("测试里的 NetRoute 不起直连核心")
+            if (supported) CoreEndpoint(4242, "test-token") else error("测试里的 NetRoute 不起直连核心")
 
         override fun resetNetwork() = Unit
 
@@ -32,5 +33,21 @@ fun testNetRoute(
     webView = { },
 )
 
-/** 测试里的「检查连接」：不套线路调整（feature 测试不发它的请求）。 */
-fun testRouteCheck(): RouteCheck = RouteCheck(emptyList())
+/**
+ * feature 模块测试用的 [RouteCheck]：不发真实网络请求，默认所有站点返回正常 200、登录态为游客；
+ * 可按需注入 [onStartRound]、[onProbe]、[onLocalAuth] 与 [onCheckAuth] 驱动任意诊断状态与取消时序。
+ */
+fun testRouteCheck(
+    onStartRound: suspend () -> Unit = {},
+    onProbe: suspend (CheckSite) -> SiteProbeResult = { SiteProbeResult.Ok(200, 42L) },
+    onLocalAuth: suspend () -> AuthCheckResult = { AuthCheckResult.Guest },
+    onCheckAuth: suspend (SiteProbeResult) -> AuthCheckResult = { onLocalAuth() },
+): RouteCheck = object : RouteCheck {
+    override suspend fun startRound() = onStartRound()
+
+    override suspend fun probe(site: CheckSite): SiteProbeResult = onProbe(site)
+
+    override suspend fun localAuthStatus(): AuthCheckResult = onLocalAuth()
+
+    override suspend fun checkAuth(apiResult: SiteProbeResult): AuthCheckResult = onCheckAuth(apiResult)
+}

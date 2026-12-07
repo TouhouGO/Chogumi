@@ -28,6 +28,7 @@ dependencies {
     implementation(files("libs/echcore.aar"))
 
     testImplementation(testFixtures(projects.core.data))
+    testFixturesApi(projects.core.model)
     testFixturesImplementation(projects.core.foundation)
     testFixturesImplementation(projects.core.network)
     testFixturesImplementation(libs.androidx.datastore.preferences)

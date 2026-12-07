@@ -183,6 +183,8 @@ class StringsLocaleContractTest {
             "network_proxy_type_socks5",
             // 检查连接的读数「312 ms」：ms 是国际单位符号
             "network_check_millis",
+            // 连接诊断的 HTTP 状态码徽标「HTTP 502」：HTTP 是协议名，不译
+            "network_check_http_code",
         ) + thirdPartyNames.keys
         val strings = defaultStrings()
         assertEquals("放行清单里有已经不存在的键（删了字符串就把它从清单删掉）", emptySet<String>(), allowed - strings.keys)

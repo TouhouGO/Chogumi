@@ -49,6 +49,7 @@ ICONS: dict[str, tuple[str, bool]] = {
     "auto_awesome": ("auto_awesome", False),
     "bar_chart": ("bar_chart", False),
     "block": ("block", False),
+    "bolt": ("bolt", False),
     "book_2": ("book_2", False),
     "book_2_filled": ("book_2", True),
     "bookmark": ("bookmark", False),
@@ -64,12 +65,14 @@ ICONS: dict[str, tuple[str, bool]] = {
     "check_circle_filled": ("check_circle", True),
     "chevron_right": ("chevron_right", False),
     "close": ("close", False),
+    "cloud_off": ("cloud_off", False),
     "code": ("code", False),
     "content_copy": ("content_copy", False),
     "delete": ("delete", False),
     "download": ("download", False),
     "drag_indicator": ("drag_indicator", False),
     "edit": ("edit", False),
+    "error": ("error", False),
     "expand_less": ("expand_less", False),
     "expand_more": ("expand_more", False),
     "explore": ("explore", False),
@@ -157,6 +160,8 @@ ICONS: dict[str, tuple[str, bool]] = {
     "update": ("update", False),
     "visibility": ("visibility", False),
     "visibility_off": ("visibility_off", False),
+    "warning": ("warning", False),
+    "wifi_off": ("wifi_off", False),
 }
 
 

@@ -8,6 +8,7 @@ import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.model.BgmWeb
+import io.github.touhougo.chogumi.core.model.WebSessionStatus
 import io.github.touhougo.chogumi.core.network.api.WebAccount
 import io.github.touhougo.chogumi.core.network.api.WebSessionApi
 import io.github.touhougo.chogumi.core.network.api.webUserIdOf
@@ -137,6 +138,14 @@ class WebSessionRepository(
      * 存着的会话在网页那边失效了，要等下一次操作才发现，那时它被丢掉，这里随之变成 false。
      */
     suspend fun available(knownSession: AccountSession): Boolean = tokenStore.webSessionFor(knownSession) != null
+
+    /**
+     * 只读检查 [knownSession] 的本机网页会话就绪状态：不发网络请求，解不开时也不清理存着的密文。
+     */
+    suspend fun localStatus(knownSession: AccountSession): WebSessionStatus {
+        val stored = tokenStore.webSessionFor(knownSession) ?: return WebSessionStatus.ABSENT
+        return if (cipher.open(stored.sealedCookie) != null) WebSessionStatus.READY else WebSessionStatus.UNREADABLE
+    }
 
     /**
      * 带网页会话读 [url] 这一页（只读：短信列表、会话）。页面自己写着登录的是谁（`CHOBITS_UID`），是当前账号就回页面内容，
