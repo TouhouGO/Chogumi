@@ -156,10 +156,8 @@ internal sealed interface LocalCredentialSnapshot {
 }
 
 /** 为 [OkHttpRouteCheck] 提供只读本机凭据检查。 */
-internal interface DiagnosticCredentials {
+internal fun interface DiagnosticCredentials {
     suspend fun readLocal(): LocalCredentialSnapshot
-
-    suspend fun isStillCurrent(session: AccountSession): Boolean
 }
 
 /** 基于 [TokenStore] 与只读网页会话检查的凭据来源：绝不刷新、绝不清理任何本机凭据。 */
@@ -185,12 +183,6 @@ internal class TokenStoreDiagnosticCredentials(
         return LocalCredentialSnapshot.StorageError
     }
 
-    override suspend fun isStillCurrent(session: AccountSession): Boolean = try {
-        tokenStore.isCurrent(session)
-    } catch (_: IOException) {
-        false
-    }
-
     private companion object {
         const val MAX_READ_ATTEMPTS = 2
     }
@@ -199,8 +191,6 @@ internal class TokenStoreDiagnosticCredentials(
 /** 固定返回游客态的凭据来源（仅用于不关心登录态的纯网络探测测试）。 */
 internal object GuestDiagnosticCredentials : DiagnosticCredentials {
     override suspend fun readLocal(): LocalCredentialSnapshot = LocalCredentialSnapshot.Guest
-
-    override suspend fun isStillCurrent(session: AccountSession): Boolean = false
 }
 
 /**
@@ -241,7 +231,7 @@ internal class OkHttpRouteCheck(
     }
 
     override suspend fun checkAuth(apiResult: SiteProbeResult): AuthCheckResult {
-        val local = when (val snap = credentials.readLocal()) {
+        var local = when (val snap = credentials.readLocal()) {
             LocalCredentialSnapshot.Guest -> return AuthCheckResult.Guest
             LocalCredentialSnapshot.StorageError -> return AuthCheckResult.StorageError
             is LocalCredentialSnapshot.LoggedIn -> snap
@@ -252,20 +242,41 @@ internal class OkHttpRouteCheck(
                 webSession = local.webSession,
             )
         }
-        val started = System.nanoTime()
-        val request = Request.Builder()
-            .url("$API_V0_HOST/v0/me")
-            .get()
-            .header("Authorization", "Bearer ${local.token}")
-            .build()
-        val tokenStatus = client.newCall(request).executeAuthProbe(started, tracker)
-        if (!credentials.isStillCurrent(local.session)) {
-            return localAuthStatus()
+        // 请求后重读本机凭据快照核对 `(session, token)`：`TokenStore.refreshSession` 只替换访问令牌不改 `AccountSession`，
+        // 仅比对会话会误把并发刷新前旧令牌的 401 判成已失效；同一会话换了新令牌时只读复核一次，换号或再次轮换则回落本机未核对态。
+        repeat(MAX_AUTH_PROBE_ATTEMPTS) { attempt ->
+            val started = System.nanoTime()
+            val request = Request.Builder()
+                .url("$API_V0_HOST/v0/me")
+                .get()
+                .header("Authorization", "Bearer ${local.token}")
+                .build()
+            val tokenStatus = client.newCall(request).executeAuthProbe(started, tracker)
+            when (val latest = credentials.readLocal()) {
+                LocalCredentialSnapshot.Guest -> return AuthCheckResult.Guest
+                LocalCredentialSnapshot.StorageError -> return AuthCheckResult.StorageError
+                is LocalCredentialSnapshot.LoggedIn -> {
+                    if (latest.session == local.session && latest.token == local.token) {
+                        return AuthCheckResult.LoggedIn(
+                            token = tokenStatus,
+                            webSession = latest.webSession,
+                        )
+                    }
+                    if (latest.session != local.session || attempt + 1 >= MAX_AUTH_PROBE_ATTEMPTS) {
+                        return AuthCheckResult.LoggedIn(
+                            token = TokenCheckStatus.LocalPresent,
+                            webSession = latest.webSession,
+                        )
+                    }
+                    local = latest
+                }
+            }
         }
-        return AuthCheckResult.LoggedIn(
-            token = tokenStatus,
-            webSession = local.webSession,
-        )
+        return localAuthStatus()
+    }
+
+    private companion object {
+        const val MAX_AUTH_PROBE_ATTEMPTS = 2
     }
 }
 

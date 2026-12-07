@@ -424,12 +424,107 @@ class RouteCheckTest {
             },
         )
         val brokenCheck = OkHttpRouteCheck(
-            customizers = emptyList(),
+            customizers = listOf(noNetwork()),
             userAgent = testUa,
             credentials = TokenStoreDiagnosticCredentials(brokenStore) { WebSessionStatus.ABSENT },
         )
         assertEquals(AuthCheckResult.StorageError, brokenCheck.localAuthStatus())
         assertEquals(AuthCheckResult.StorageError, brokenCheck.checkAuth(SiteProbeResult.Ok(200, 15L)))
+    }
+
+    @Test
+    fun `v0_me 在途发生同会话令牌刷新时丢弃旧 401 并用新令牌复核一次`() = runBlocking {
+        val server = MockWebServer()
+        server.start(InetAddress.getLoopbackAddress(), 0)
+        try {
+            val store = newTokenStore()
+            val session = store.completeSession(
+                store.beginSession("stale_token", "refresh_1"),
+                userId = 42,
+                username = "alice",
+            )
+            val seenAuth = Collections.synchronizedList(mutableListOf<String?>())
+            server.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse {
+                    val auth = request.headers["Authorization"]
+                    seenAuth += auth
+                    return when (auth) {
+                        "Bearer stale_token" -> {
+                            // 模拟另一路 API 并发触发了同一 AccountSession 的令牌刷新
+                            assertTrue(runBlocking { store.refreshSession(session, "fresh_token", "refresh_2") })
+                            MockResponse(code = 401, body = """{"title":"Unauthorized"}""")
+                        }
+                        "Bearer fresh_token" -> MockResponse(code = 200, body = """{"id":42,"username":"alice"}""")
+                        else -> MockResponse(code = 500)
+                    }
+                }
+            }
+            val check = OkHttpRouteCheck(
+                customizers = listOf(redirectToServer(server)),
+                userAgent = testUa,
+                credentials = TokenStoreDiagnosticCredentials(store) { WebSessionStatus.READY },
+            )
+
+            val result = check.checkAuth(SiteProbeResult.Ok(200, 30L))
+
+            assertTrue("同会话令牌刷新后应丢弃旧 401 并以新令牌复核为 Valid：$result", result is AuthCheckResult.LoggedIn && result.token is TokenCheckStatus.Valid)
+            assertEquals(WebSessionStatus.READY, (result as AuthCheckResult.LoggedIn).webSession)
+            assertEquals(listOf("Bearer stale_token", "Bearer fresh_token"), seenAuth.toList())
+            assertEquals("只读复核不得改动刷新后的会话与新令牌", session, store.session())
+            assertEquals("fresh_token", store.tokenFor(session))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `v0_me 在途连续刷新或换号时有限回落_不发出新账号请求也不误报旧 401`() = runBlocking {
+        // 1) 同会话在途连续刷新两次：最多复核两轮，不无限重试，回落 LocalPresent 而非误报旧 401
+        val refreshStore = newTokenStore()
+        val session = refreshStore.completeSession(
+            refreshStore.beginSession("tok_1", "ref_1"),
+            userId = 42,
+            username = "alice",
+        )
+        val refreshEnd = RecordingEnd { req ->
+            when (req.header("Authorization")) {
+                "Bearer tok_1" -> runBlocking { refreshStore.refreshSession(session, "tok_2", "ref_2") }
+                "Bearer tok_2" -> runBlocking { refreshStore.refreshSession(session, "tok_3", "ref_3") }
+            }
+            Response.Builder().code(401).message("Unauthorized")
+        }
+        val refreshCheck = OkHttpRouteCheck(
+            customizers = listOf(noNetwork(), refreshEnd),
+            userAgent = testUa,
+            credentials = TokenStoreDiagnosticCredentials(refreshStore) { WebSessionStatus.READY },
+        )
+        assertEquals(
+            AuthCheckResult.LoggedIn(TokenCheckStatus.LocalPresent, WebSessionStatus.READY),
+            refreshCheck.checkAuth(SiteProbeResult.Ok(200, 25L)),
+        )
+        assertEquals(listOf("Bearer tok_1", "Bearer tok_2"), refreshEnd.requests.map { it.header("Authorization") })
+
+        // 2) 在途切换为另一个账号：直接回落新账号本机未核对态，绝不在旧账号检查中带着新账号令牌发请求
+        val switchStore = newTokenStore()
+        switchStore.completeSession(switchStore.beginSession("tok_alice"), userId = 42, username = "alice")
+        val switchEnd = RecordingEnd {
+            runBlocking {
+                switchStore.completeSession(switchStore.beginSession("tok_bob"), userId = 99, username = "bob")
+            }
+            Response.Builder().code(401).message("Unauthorized")
+        }
+        val switchCheck = OkHttpRouteCheck(
+            customizers = listOf(noNetwork(), switchEnd),
+            userAgent = testUa,
+            credentials = TokenStoreDiagnosticCredentials(switchStore) { s ->
+                if (s.userId == 99) WebSessionStatus.READY else WebSessionStatus.ABSENT
+            },
+        )
+        assertEquals(
+            AuthCheckResult.LoggedIn(TokenCheckStatus.LocalPresent, WebSessionStatus.READY),
+            switchCheck.checkAuth(SiteProbeResult.Ok(200, 25L)),
+        )
+        assertEquals("换号后不得继续发新账号的 /v0/me", listOf("Bearer tok_alice"), switchEnd.requests.map { it.header("Authorization") })
     }
 
     @Test
