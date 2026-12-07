@@ -9,6 +9,7 @@ import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.RejectReason
+import io.github.touhougo.chogumi.core.model.WebSessionStatus
 import io.github.touhougo.chogumi.core.network.model.web.WebSession
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
@@ -152,6 +153,25 @@ class WebSessionRepositoryTest {
             }
         }
         assertSame(cancellation, thrown)
+        assertTrue(site.opened.isEmpty())
+    }
+
+    @Test
+    fun `只读本机状态区分未保存_就绪与密钥失效且不清理存着的密文`() = runTest {
+        val session = tokenStore.session()
+        assertEquals(WebSessionStatus.ABSENT, repository.localStatus(session))
+
+        saveCookie()
+        assertEquals(WebSessionStatus.READY, repository.localStatus(session))
+
+        // Keystore 无法解密时返回 UNREADABLE，且不得删除已保存的密文、也不发网络请求
+        val unreadableCipher = object : CookieCipher {
+            override fun seal(plain: String): String = "sealed:$plain"
+            override fun open(sealed: String): String? = null
+        }
+        val unreadableRepo = WebSessionRepository(tokenStore, unreadableCipher, io.github.touhougo.chogumi.core.network.api.WebSessionApi(site.client))
+        assertEquals(WebSessionStatus.UNREADABLE, unreadableRepo.localStatus(session))
+        assertNotNull(tokenStore.webSessionFor(session), "只读诊断不得清理本机网页会话密文")
         assertTrue(site.opened.isEmpty())
     }
 

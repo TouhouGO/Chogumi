@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
+import io.github.touhougo.chogumi.core.data.web.WebSessionRepository
 import io.github.touhougo.chogumi.core.netroute.AndroidLocalNetworkAccess
 import io.github.touhougo.chogumi.core.netroute.AndroidNetworkChanges
 import io.github.touhougo.chogumi.core.netroute.AndroidWebViewProxy
@@ -13,13 +14,16 @@ import io.github.touhougo.chogumi.core.netroute.CoreRoutes
 import io.github.touhougo.chogumi.core.netroute.DirectRouteHint
 import io.github.touhougo.chogumi.core.netroute.DirectRouting
 import io.github.touhougo.chogumi.core.netroute.EdgeAddresses
-import io.github.touhougo.chogumi.core.netroute.LocalNetworkAccess
 import io.github.touhougo.chogumi.core.netroute.GoDirectCore
+import io.github.touhougo.chogumi.core.netroute.LocalNetworkAccess
 import io.github.touhougo.chogumi.core.netroute.NetRoute
 import io.github.touhougo.chogumi.core.netroute.OkHttpProxyProbe
+import io.github.touhougo.chogumi.core.netroute.OkHttpRouteCheck
 import io.github.touhougo.chogumi.core.netroute.ProxyRouting
 import io.github.touhougo.chogumi.core.netroute.RouteCheck
+import io.github.touhougo.chogumi.core.netroute.TokenStoreDiagnosticCredentials
 import io.github.touhougo.chogumi.core.netroute.directRouteSupported
+import io.github.touhougo.chogumi.core.network.ApiUserAgent
 import io.github.touhougo.chogumi.core.network.OkHttpCustomizer
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.qualifier.named
@@ -60,7 +64,14 @@ val netRouteModule = module {
             proxy.customize(builder)
         }
     }
-    single { RouteCheck(getAll()) }
+    single<RouteCheck> {
+        val webSessions = get<WebSessionRepository>()
+        OkHttpRouteCheck(
+            customizers = getAll(),
+            userAgent = get<ApiUserAgent>().value,
+            credentials = TokenStoreDiagnosticCredentials(get(), webSessions::localStatus),
+        )
+    }
     single<LocalNetworkAccess> { AndroidLocalNetworkAccess(androidContext()) }
     single<DirectRouteHint> {
         val route = get<NetRoute>()

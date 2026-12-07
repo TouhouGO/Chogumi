@@ -4,21 +4,29 @@ import androidx.lifecycle.viewModelScope
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.util.storageAsLoad
-import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
+import io.github.touhougo.chogumi.core.netroute.AuthCheckResult
 import io.github.touhougo.chogumi.core.netroute.CheckSite
 import io.github.touhougo.chogumi.core.netroute.LocalNetworkAccess
 import io.github.touhougo.chogumi.core.netroute.NetRoute
+import io.github.touhougo.chogumi.core.netroute.NetworkDiagnosis
 import io.github.touhougo.chogumi.core.netroute.ProxyConnect
 import io.github.touhougo.chogumi.core.netroute.ProxyServer
 import io.github.touhougo.chogumi.core.netroute.ProxyType
 import io.github.touhougo.chogumi.core.netroute.RouteCheck
 import io.github.touhougo.chogumi.core.netroute.RouteMode
+import io.github.touhougo.chogumi.core.netroute.SiteProbeResult
+import io.github.touhougo.chogumi.core.netroute.TokenCheckStatus
+import io.github.touhougo.chogumi.core.netroute.diagnoseNetwork
 import io.github.touhougo.chogumi.core.netroute.proxyHostInput
 import io.github.touhougo.chogumi.core.netroute.proxyPortInput
 import io.github.touhougo.chogumi.core.netroute.proxyServerOf
 import io.github.touhougo.chogumi.core.res.R
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -36,13 +44,30 @@ data class ProxyDraft(val type: ProxyType = ProxyType.SOCKS5, val host: String =
 /** 「连接」这一下的进度：在连、连不上、缺局域网权限（这两种输入改了就回到空闲），其余是空闲。 */
 enum class ProxyConnecting { IDLE, BUSY, FAILED, NO_LOCAL_NETWORK }
 
-/** 「检查连接」一格：还在测、连上了（毫秒）、连不上。 */
-sealed interface CheckResult {
-    data object Pending : CheckResult
+/** 连接诊断单格的状态：还在测，或已拿到结构化探测结果。 */
+sealed interface DiagnosticSiteState {
+    data object Pending : DiagnosticSiteState
 
-    data class Millis(val value: Long) : CheckResult
+    data class Done(val result: SiteProbeResult) : DiagnosticSiteState
+}
 
-    data object Unreachable : CheckResult
+/** 连接诊断一轮的状态：未测（或切换线路后清空）、探测中、本轮已完成（含纯函数结论与完成时刻）。 */
+sealed interface DiagnosticState {
+    data object Idle : DiagnosticState
+
+    data class Running(
+        val roundId: Long,
+        val sites: Map<CheckSite, DiagnosticSiteState>,
+        val auth: AuthCheckResult? = null,
+    ) : DiagnosticState
+
+    data class Completed(
+        val roundId: Long,
+        val sites: Map<CheckSite, SiteProbeResult>,
+        val auth: AuthCheckResult,
+        val diagnosis: NetworkDiagnosis,
+        val checkedAtMillis: Long,
+    ) : DiagnosticState
 }
 
 /** 「网络」分类页的状态。 */
@@ -55,8 +80,10 @@ data class NetworkSettingsUiState(
     /** 正在用的代理（已连上）。 */
     val active: ProxyServer? = null,
     val connecting: ProxyConnecting = ProxyConnecting.IDLE,
-    /** 这一轮「检查连接」的结果，按站点；还没测过、或线路换了之后为 null。 */
-    val check: Map<CheckSite, CheckResult>? = null,
+    /** 未开始诊断前的本机登录态只读快照；初次读取完成前为 null。 */
+    val localAuth: AuthCheckResult? = null,
+    /** 这一轮连接诊断的状态；线路换了之后回到 [DiagnosticState.Idle]。 */
+    val diagnostic: DiagnosticState = DiagnosticState.Idle,
 ) {
     /** 「连接」能不能点：不在连、填好了、而且和正在用的那一组不一样（连不上、缺权限之后可以再点）。 */
     val canConnect: Boolean
@@ -74,8 +101,8 @@ data class NetworkSettingsUiState(
             else -> ProxyStatus.FILL_IN
         }
 
-    /** 「检查连接」正在测。 */
-    val checking: Boolean get() = check?.values?.any { it == CheckResult.Pending } == true
+    /** 连接诊断正在测。 */
+    val checking: Boolean get() = diagnostic is DiagnosticState.Running
 }
 
 /** 代理那一块状态行说的事。 */
@@ -104,7 +131,7 @@ interface NetworkSettingsActions {
     /** 用户没给局域网权限。 */
     fun onLocalNetworkDenied()
 
-    /** 按现在的线路测一轮几个站点。 */
+    /** 按现在的线路对四个站点与登录态跑一轮连接诊断。 */
     fun onCheck()
 }
 
@@ -112,6 +139,7 @@ class NetworkSettingsViewModel(
     private val netRoute: NetRoute,
     private val routeCheck: RouteCheck,
     private val localNetwork: LocalNetworkAccess,
+    private val clock: AppClock,
 ) : StateViewModel<NetworkSettingsUiState>(NetworkSettingsUiState(directSupported = netRoute.directSupported)),
     NetworkSettingsActions {
 
@@ -120,6 +148,8 @@ class NetworkSettingsViewModel(
 
     private var connectJob: Job? = null
     private var checkJob: Job? = null
+    private var localAuthJob: Job? = null
+    private var nextRoundId = 0L
 
     /** 存下的那一组（连上过的）；草稿还空着时第一次读到就带进输入框。 */
     private var saved: ProxyServer? = null
@@ -170,18 +200,66 @@ class NetworkSettingsViewModel(
     override fun onCheck() {
         if (currentState.checking) return
         checkJob?.cancel()
-        updateState { it.copy(check = CheckSite.entries.associateWith { CheckResult.Pending }) }
+        val roundId = ++nextRoundId
+        val initialSites = CheckSite.entries.associateWith<CheckSite, DiagnosticSiteState> { DiagnosticSiteState.Pending }
+        updateState { it.copy(diagnostic = DiagnosticState.Running(roundId = roundId, sites = initialSites)) }
         checkJob = viewModelScope.launch {
             routeCheck.startRound()
-            CheckSite.entries.forEach { site ->
-                launch {
-                    val result = when (val measured = routeCheck.measure(site)) {
-                        is Outcome.Success -> CheckResult.Millis(measured.value)
-                        is Outcome.Failed -> CheckResult.Unreachable
+            val apiProbe = CompletableDeferred<SiteProbeResult>()
+            val siteDeferreds = CheckSite.entries.map { site ->
+                async {
+                    val result = routeCheck.probe(site)
+                    if (site == CheckSite.API) apiProbe.complete(result)
+                    updateState { state ->
+                        val running = state.diagnostic as? DiagnosticState.Running
+                        if (running == null || running.roundId != roundId) return@updateState state
+                        state.copy(diagnostic = running.copy(sites = running.sites + (site to DiagnosticSiteState.Done(result))))
                     }
-                    updateState { state -> state.copy(check = state.check?.plus(site to result)) }
+                    site to result
                 }
             }
+            val authDeferred = async {
+                val apiResult = apiProbe.await()
+                val authResult = routeCheck.checkAuth(apiResult)
+                updateState { state ->
+                    val running = state.diagnostic as? DiagnosticState.Running
+                    if (running == null || running.roundId != roundId) return@updateState state
+                    state.copy(diagnostic = running.copy(auth = authResult))
+                }
+                authResult
+            }
+            val finalSites = siteDeferreds.awaitAll().toMap()
+            val authResult = authDeferred.await()
+            val checkedAtMillis = clock.nowMillis()
+            val refreshedLocal = localSnapshotFrom(authResult)
+            updateState { state ->
+                val running = state.diagnostic as? DiagnosticState.Running
+                if (running == null || running.roundId != roundId) return@updateState state
+                val diagnosis = diagnoseNetwork(
+                    results = finalSites,
+                    route = state.mode,
+                    directSupported = state.directSupported,
+                    auth = authResult,
+                )
+                state.copy(
+                    localAuth = refreshedLocal,
+                    diagnostic = DiagnosticState.Completed(
+                        roundId = roundId,
+                        sites = finalSites,
+                        auth = authResult,
+                        diagnosis = diagnosis,
+                        checkedAtMillis = checkedAtMillis,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun refreshLocalAuth() {
+        localAuthJob?.cancel()
+        localAuthJob = viewModelScope.launch {
+            val snapshot = routeCheck.localAuthStatus()
+            updateState { it.copy(localAuth = snapshot) }
         }
     }
 
@@ -200,6 +278,7 @@ class NetworkSettingsViewModel(
     }
 
     init {
+        refreshLocalAuth()
         follow(failures, { netRoute.mode.storageAsLoad() }) { mode -> updateState { it.copy(mode = mode) } }
         follow(failures, { netRoute.proxy.storageAsLoad() }) { server ->
             saved = server
@@ -218,7 +297,8 @@ class NetworkSettingsViewModel(
             .drop(1)
             .onEach {
                 checkJob?.cancel()
-                updateState { state -> state.copy(check = null) }
+                updateState { state -> state.copy(diagnostic = DiagnosticState.Idle) }
+                refreshLocalAuth()
             }
             .launchIn(viewModelScope)
         netRoute.directUnavailable
@@ -226,6 +306,15 @@ class NetworkSettingsViewModel(
             .onEach { failures.post(R.string.network_direct_failed, retry = { onDirectChange(true) }) }
             .launchIn(viewModelScope)
     }
+}
+
+private fun localSnapshotFrom(result: AuthCheckResult): AuthCheckResult = when (result) {
+    AuthCheckResult.Guest -> AuthCheckResult.Guest
+    AuthCheckResult.StorageError -> AuthCheckResult.StorageError
+    is AuthCheckResult.LoggedIn -> AuthCheckResult.LoggedIn(
+        token = TokenCheckStatus.LocalPresent,
+        webSession = result.webSession,
+    )
 }
 
 private fun draftOf(server: ProxyServer) = ProxyDraft(server.type, server.host, server.port.toString())

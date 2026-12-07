@@ -11,6 +11,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.internal.connection.RealConnection
 
+/** 选了代理开关但尚未连上可用代理节点。 */
+internal class ProxyNotConnectedException : IOException("proxy selected but not connected")
+
 /**
  * 一次请求只用进入线路链时的 [RequestRoute]。核心回环固定 NO_PROXY，绝不交给应用或系统代理。
  * OkHttp 的 ProxySelector 没有 Request 参数；其路由规划在同步 intercept/proceed 的同一调用线程上执行，
@@ -35,8 +38,8 @@ internal class ProxyRouting(private val routes: CoreRoutes) : OkHttpCustomizer {
             val request = chain.request().withRoute(routes)
             val decision = requireNotNull(request.tag(RequestRoute::class.java))
             when (decision.route) {
-                CoreRoute.ProxyUnavailable -> throw IOException("proxy selected but not connected")
-                CoreRoute.Undecided -> throw IOException("route not decided yet")
+                CoreRoute.ProxyUnavailable -> throw ProxyNotConnectedException()
+                CoreRoute.Undecided -> throw RouteUndecidedException()
                 else -> Unit
             }
             val previous = current.get()

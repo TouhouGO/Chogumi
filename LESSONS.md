@@ -18,6 +18,11 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**校验在途鉴权探测是否过期时，同步核对会话身份与具体令牌值，不只比会话身份。** `TokenStore.refreshSession` 在同一 `AccountSession` 内轮换访问令牌与刷新令牌：只读诊断发出的 `/v0/me` 在途期间若被其他请求顺带刷新，仅靠 `isCurrent(session)` 仍会判成当前会话，旧令牌的 401 就会把已成功续期的账号误报为登录失效。收到结果后重读当前 `(session, token)` 快照比对——同会话令牌已轮换时只读复核一次（上限两次，绝不触发刷新或清会话），换号或连续轮换时回落本机快照，不以新账号发额外请求也不误报旧 401。
+- 出事：#72 初版（`e31a195`）`OkHttpRouteCheck.checkAuth` 仅以 `isStillCurrent(local.session)` 校验会话身份，未核对 `local.token`；Codex 审查发现。
+- 修好：#72（`bdfb2e1`，`checkAuth` 在响应后重读 `credentials.readLocal()` 同时比对 `session` 与 `token`，同会话轮换时只读复核一次、换号或连续轮换时回落 `LocalPresent`，并删去不再使用的 `isStillCurrent`；先红单测 `RouteCheckTest` 在 `e31a195` 上分别红 `java.lang.AssertionError: 同会话令牌刷新后应丢弃旧 401 并以新令牌复核为 Valid：LoggedIn(token=Expired(statusCode=401, millis=3), webSession=READY)` 与 `java.lang.AssertionError: expected:<LoggedIn(token=LocalPresent, webSession=READY)> but was:<LoggedIn(token=Expired(statusCode=401, millis=1), webSession=READY)>`）。
+- Seen 1×（2026-12-07）。
+
 **扩展本地持久化键以兼容新场景时，保留既有稳定主键、只在缺失时回退新键，且不顺手改掉旧键回归用例。** 本地草稿表按精确键查询，没有自动迁移时把已知正数 UID 的短信草稿键整体换成用户名，用户升级后写给自定义用户名对象的未发出草稿就会读不出来；同时在单测里把预置的旧 UID 键改成新键，等于亲手抹掉了升级兼容回归。已知正数 UID 时沿用 UID 键，仅在 UID 未知（默认头像且自定义用户名）时回退用户名键，既兼容既有草稿又避免 `0/...` 撞键。
 - 出事：#67 初版（`875052a`）把 `PmReplyTarget.draftKey` 一律改为 `"$receiver/${threadId ?: 0}"`，并将 `PmConversationViewModelTest` 既有的 `"$PEER_ID/0"` 预置草稿改写成 `"$PEER_USERNAME/0"`，导致升级后既有按 UID 保存的未发出草稿无法读取；Codex 审查发现。
 - 修好：#67（`036549f`，`PmReplyTarget.draftKey` 改为 `"${receiverId?.takeIf { it > 0 } ?: receiver}/${threadId ?: 0}"`，恢复 `"$PEER_ID/0"` 回归用例并补齐 `"$PEER_ID/500003"` 线草稿续写与默认头像 `alice` / `bob` 隔离测试；先红单测 `PmConversationViewModelTest` 在旧实现上分别红 `org.junit.ComparisonFailure: expected:<[没写完]> but was:<[]>` 与 `org.junit.ComparisonFailure: expected:<[旧线草稿]> but was:<[]>`）。

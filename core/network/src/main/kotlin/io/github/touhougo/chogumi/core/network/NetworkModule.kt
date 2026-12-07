@@ -110,9 +110,12 @@ internal class BackgroundDecoding(
 
 /**
  * bangumi API 要求自定义 User-Agent；版本号取自 app 的版本（唯一来源 gradle.properties 的 chogumi.version）。
- * 接口客户端与图片加载器（`api.bgm.tv` 的头像入口）都用它。
+ * 接口客户端、连接诊断探测与图片加载器（`api.bgm.tv` 的头像入口）都用它。
  */
 fun userAgent(appVersion: String) = "Chogumi/$appVersion (Android; https://github.com/TouhouGO/Chogumi)"
+
+/** 应用开放接口使用的 User-Agent，由 [networkModule] 提供给网络层与连接诊断共用。 */
+data class ApiUserAgent(val value: String)
 
 /**
  * 网页请求（网页登录与网页会话）的 User-Agent：bgm.tv 的登录 Cookie 和 UA 绑在一起（服务端解 Cookie 的密钥是站点密钥加请求的 UA），
@@ -325,6 +328,7 @@ fun networkModule(
     enableLogging: Boolean,
     authConfig: AuthConfig,
 ) = module {
+    single { ApiUserAgent(userAgent(appVersion)) }
     single { createHttpClient(get(), get(), appVersion, enableLogging, customizers = getAll()) }
     single {
         // AuthApi 使用独立客户端：token 端点是凭据型请求，不需要 Bearer 注入与 401 刷新；

@@ -43,13 +43,30 @@ fun createImageOkHttpClient(customizers: List<OkHttpCustomizer>): OkHttpClient =
     .build()
 
 /**
- * 只看第一个响应的客户端（网络线路的试连与「检查连接」）：超时同接口客户端（[requestTimeouts]），不跟随跳转、不重发，套上 [customizers]。
- * 站点回什么都算连上，跳转也是：跟着跳转走会把跳转目标的好坏算到这个站点头上。
+ * 只看第一个响应的客户端（网络线路的试连与连接诊断）：超时同接口客户端（[requestTimeouts]），不跟随跳转、不重发，套上 [customizers]。
+ * 站点回什么都只看第一个响应，不跟着跳转走：跟着跳转会把跳转目标的好坏算到这个站点头上。
+ * 传入非空 [userAgent] 时，在进入线路调整之前为未显式设置该头的请求补上 `User-Agent`（v0 接口缺少自定义 UA 会直接返回 403）。
  */
-fun createProbeOkHttpClient(customizers: List<OkHttpCustomizer>): OkHttpClient = OkHttpClient.Builder()
+fun createProbeOkHttpClient(
+    customizers: List<OkHttpCustomizer>,
+    userAgent: String? = null,
+): OkHttpClient = OkHttpClient.Builder()
     .requestTimeouts()
     .followRedirects(false)
     .followSslRedirects(false)
+    .apply {
+        if (!userAgent.isNullOrBlank()) {
+            addInterceptor { chain ->
+                val request = chain.request()
+                val target = if (request.header("User-Agent") == null) {
+                    request.newBuilder().header("User-Agent", userAgent).build()
+                } else {
+                    request
+                }
+                chain.proceed(target)
+            }
+        }
+    }
     .customizedBy(customizers)
     .build()
 

@@ -15,6 +15,12 @@ private const val TOKEN_HEADER = "X-Chogumi-Proxy-Token"
 private const val ORIGINAL_LOCATION_HEADER = "X-Chogumi-Original-Location"
 private const val PROXY_ERROR_HEADER = "X-Chogumi-Proxy-Error"
 
+/** 选了直连但本机核心尚未运行。 */
+internal class DirectCoreUnavailableException : IOException("direct route selected but its core is not running")
+
+/** 本机直连核心连接 Cloudflare 上游失败，[upstreamReason] 来自核心回传的 `X-Chogumi-Proxy-Error` 头。 */
+internal class DirectUpstreamException(val upstreamReason: String) : IOException("direct route upstream failed: $upstreamReason")
+
 internal fun isBgmHost(host: String) = host == "bgm.tv" || host.endsWith(".bgm.tv")
 
 /**
@@ -43,8 +49,8 @@ internal class DirectRouting(private val routes: CoreRoutes) : OkHttpCustomizer 
             val core = when (val route = requireNotNull(request.tag(RequestRoute::class.java)).route) {
                 // 代理线路由 ProxyRouting 管（所有主机，含没连上时的失败）
                 CoreRoute.System, is CoreRoute.Proxied, CoreRoute.ProxyUnavailable -> return chain.proceed(request)
-                CoreRoute.Undecided -> throw IOException("route not decided yet")
-                CoreRoute.Unavailable -> throw IOException("direct route selected but its core is not running")
+                CoreRoute.Undecided -> throw RouteUndecidedException()
+                CoreRoute.Unavailable -> throw DirectCoreUnavailableException()
                 is CoreRoute.Core -> route.endpoint
             }
             val response = chain.proceed(
@@ -52,7 +58,7 @@ internal class DirectRouting(private val routes: CoreRoutes) : OkHttpCustomizer 
             )
             response.header(PROXY_ERROR_HEADER)?.let { reason ->
                 response.close()
-                throw IOException("direct route upstream failed: $reason")
+                throw DirectUpstreamException(reason)
             }
             val original = response.header(ORIGINAL_LOCATION_HEADER) ?: return response
             return response.newBuilder().header("Location", original).removeHeader(ORIGINAL_LOCATION_HEADER).build()
