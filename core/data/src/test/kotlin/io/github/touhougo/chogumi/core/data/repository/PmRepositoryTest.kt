@@ -566,7 +566,7 @@ class PmRepositoryTest {
                 <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
                 <span class="pm-conversation-name">Alice</span>
                 <span class="pm-conversation-date">2026-10-25</span>
-                <span class="pm-conversation-desc">你好</span>
+                <span class="pm-conversation-unread">1</span><span class="pm-conversation-desc">你好</span>
               </a>
               <a href="/pm/conversation/300003.chii?page=1" class="pm-conversation-item">
                 <span class="avatarNeue" style="background-image:url('//lain.bgm.tv/pic/user/l/icon.jpg')"></span>
@@ -579,6 +579,18 @@ class PmRepositoryTest {
         site.conversations[300001] = customDefaultAvatarConversation(username = "alice_other", nickname = "Alice", msgId = 600001)
         site.conversations[300003] = customDefaultAvatarConversation(username = "alice", nickname = "Alice", msgId = 600003)
 
+        val reads = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        val collector = launch(Dispatchers.Unconfined) { repository.conversationsRead.collect { reads += it } }
+        try {
+            val unknown = repository.findConversation(alicePeer)
+            assertEquals(listOf("/pm/inbox.chii"), pagePaths())
+            assertTrue(reads.isEmpty(), "不能把同名人的信标成已读")
+            assertEquals(Outcome.Success(null), unknown)
+            assertTrue(repository.conversation(300003) is Outcome.Success)
+            assertEquals(listOf(300003), reads.toList())
+        } finally {
+            collector.cancelAndJoin()
+        }
         val found = repository.findConversation(alicePeer)
         assertTrue(found is Outcome.Success, "应能按用户名匹配默认头像会话，实际：$found")
         assertEquals(300003, found.value?.id)
@@ -712,14 +724,14 @@ class PmRepositoryTest {
     }
 
     @Test
-    fun `默认头像的行按名字试_会话里对方uid对得上才算_同名的别人不算`() = runBlocking {
+    fun `只有一个同名候选也不自动打开会话`() = runBlocking {
         signInOnWeb()
         // 默认头像的地址里没有 uid：这一行只读得出名字
         site.inbox[1] = TWO_THREADS.replace("/pic/user/l/000/40/01/400100_a1B2c.jpg", "/pic/user/l/icon.jpg")
         site.conversations[300003] = TWO_THREADS
 
-        assertEquals(300003, (repository.findConversation(ANONYMOUS) as Outcome.Success).value?.id)
         assertEquals(Outcome.Success(null), repository.findConversation(ANONYMOUS.copy(id = 999)))
+        assertEquals(listOf("/pm/inbox.chii"), pagePaths())
         assertNull(repository.conversationWith(999))
     }
 

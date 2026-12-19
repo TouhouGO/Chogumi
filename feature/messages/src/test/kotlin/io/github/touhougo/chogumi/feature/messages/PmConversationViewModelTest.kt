@@ -112,6 +112,78 @@ class PmConversationViewModelTest {
         awaitUntil("面板收起") { vm.uiState.value.composer.sent }
     }
 
+    private suspend fun openReply(key: PmChatKey): PmConversationViewModel {
+        val vm = open(key)
+        if (key is PmChatKey.Conversation) withContext(main.dispatcher) { vm.reply() }
+        awaitUntil("回复面板已打开") { vm.uiState.value.composer.target != null }
+        return vm
+    }
+
+    private suspend fun PmConversationViewModel.saveReply(text: String) = withContext(main.dispatcher) {
+        composer.edit(ComposerDraft("", text))
+        composer.close()
+    }
+
+    @Test
+    fun `发送回读迟到不删除另一屏已经保存的回复`() = runBlocking {
+        site.conversations[CONVERSATION] = TWO_THREADS
+        val first = openReply(PmChatKey.Conversation(CONVERSATION))
+        val key = assertNotNull(first.uiState.value.composer.target).draftKey
+        val owner = drafts.boundDraftOwner()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        site.holdNextConversationRead(entered, release)
+        val jobs = first.viewModelScope.coroutineContext[Job]!!
+        val before = jobs.children.toSet()
+        withContext(main.dispatcher) { first.composer.send(ComposerDraft("", "已发"), "") }
+        withTimeout(WAIT_BUDGET_MS) { entered.await() }
+        val sending = jobs.children.filter { it !in before }.toList()
+        try {
+            assertTrue(sending.isNotEmpty())
+            withContext(main.dispatcher) { first.composer.close() }
+            val second = openReply(PmChatKey.Peer(PEER_USERNAME))
+            second.saveReply("新草稿")
+            withContext(main.dispatcher) { second.reply() }
+            awaitUntil("草稿已重新读回") { second.uiState.value.composer.target != null }
+            assertEquals("新草稿", drafts.getPost(owner, PostDraftKind.PM, key)?.text)
+        } finally {
+            release.complete(Unit)
+        }
+        withTimeout(WAIT_BUDGET_MS) { sending.forEach { it.join() } }
+        assertEquals("新草稿", drafts.getPost(owner, PostDraftKind.PM, key)?.text)
+    }
+
+    private fun defaultAvatarPage(username: String) = TWO_THREADS
+        .replace("/user/400100", "/user/$username")
+        .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="$username"""")
+        .replace("/pic/user/l/000/40/01/400100_a1B2c.jpg?r=1700000000&amp;hd=1", "/pic/user/l/icon.jpg")
+
+    @Test
+    fun `默认头像同一会话从收件箱和主页双向续写`() = runBlocking {
+        site.conversations[CONVERSATION] = defaultAvatarPage(PEER_USERNAME)
+        val first = openReply(PmChatKey.Conversation(CONVERSATION))
+        first.saveReply("收件箱")
+        val second = openReply(PmChatKey.Peer(PEER_USERNAME))
+        assertEquals(CONVERSATION, second.conversation()?.id)
+        assertEquals("收件箱", second.uiState.value.composer.text)
+        second.saveReply("主页")
+        assertEquals("主页", openReply(PmChatKey.Conversation(CONVERSATION)).uiState.value.composer.text)
+    }
+
+    @Test
+    fun `用户名与数字旧草稿冲突时迁移最近一份并保留另一份`() = runBlocking {
+        site.conversations[CONVERSATION] = defaultAvatarPage(PEER_USERNAME)
+        val owner = drafts.boundDraftOwner()
+        drafts.savePost(owner, PostDraftKind.PM, "$PEER_USERNAME/500003", "标题", "较新", now = 2)
+        drafts.savePost(owner, PostDraftKind.PM, "$PEER_ID/500003", "", "另一份", now = 1)
+        open()
+        val vm = openReply(PmChatKey.Peer(PEER_USERNAME))
+        assertEquals("较新", vm.uiState.value.composer.text)
+        assertEquals("标题", vm.uiState.value.composer.title)
+        assertNull(drafts.getPost(owner, PostDraftKind.PM, "$PEER_USERNAME/500003"))
+        assertEquals("另一份", drafts.getPost(owner, PostDraftKind.PM, "$PEER_ID/500003")?.text)
+    }
+
     @Test
     fun `默认回复网页上最新那条线_引用条是它的主题名`() = runBlocking {
         site.conversations[CONVERSATION] = TWO_THREADS
@@ -119,7 +191,7 @@ class PmConversationViewModelTest {
 
         withContext(main.dispatcher) { vm.reply() }
 
-        // 面板先绑定草稿的账号再给出对象（草稿按收件人与线存）
+        // 面板先绑定草稿的账号再给出对象（草稿按会话与线存）
         awaitUntil("回复面板已打开") { vm.uiState.value.composer.target != null }
         val target = assertNotNull(vm.uiState.value.composer.target)
         assertEquals(500003, target.threadId)
@@ -497,7 +569,7 @@ class PmConversationViewModelTest {
     }
 
     @Test
-    fun `草稿按收件人与线存_再写给同一个人时没写完的还在`() = runBlocking {
+    fun `草稿按会话与线存_再写给同一个人时没写完的还在`() = runBlocking {
         drafts.savePost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_ID/0", title = "主题", text = "没写完", now = 1L)
 
         val vm = open(PmChatKey.Peer(PEER_USERNAME))
@@ -529,7 +601,8 @@ class PmConversationViewModelTest {
 
         assertEquals("旧线草稿", vm.uiState.value.composer.text)
         assertEquals("旧标题", vm.uiState.value.composer.title)
-        assertEquals("$PEER_ID/500003", vm.uiState.value.composer.target?.draftKey)
+        assertEquals("conversation/$CONVERSATION/500003", vm.uiState.value.composer.target?.draftKey)
+        assertNull(drafts.getPost(drafts.boundDraftOwner(), PostDraftKind.PM, "$PEER_ID/500003"))
 
         withContext(main.dispatcher) {
             vm.composer.edit(ComposerDraft(title = "旧标题", text = "续写线草稿"))
@@ -542,10 +615,7 @@ class PmConversationViewModelTest {
 
     @Test
     fun `自定义用户名与默认头像的会话可打开并回复_草稿键按收件人区分不碰撞`() = runBlocking {
-        val alicePage = TWO_THREADS
-            .replace("/user/400100", "/user/alice")
-            .replace("""name="msg_receivers" type="hidden" value="400100"""", """name="msg_receivers" type="hidden" value="alice"""")
-            .replace("/pic/user/l/000/40/01/400100_a1B2c.jpg?r=1700000000&amp;hd=1", "/pic/user/l/icon.jpg")
+        val alicePage = defaultAvatarPage("alice")
         val bobPage = alicePage.replace("/user/alice", "/user/bob").replace("""value="alice"""", """value="bob"""")
         site.conversations[CONVERSATION] = alicePage
         site.conversations[CONVERSATION + 1] = bobPage
@@ -579,8 +649,8 @@ class PmConversationViewModelTest {
         assertEquals("", aliceVm.uiState.value.composer.text, "同为默认头像的另一人草稿不得串到 alice")
         assertEquals("alice", target.receiver)
         assertNull(target.receiverId)
-        assertEquals("alice/500003", target.draftKey)
-        assertEquals("bob/500003", bobTarget.draftKey)
+        assertEquals("conversation/$CONVERSATION/500003", target.draftKey)
+        assertEquals("conversation/${CONVERSATION + 1}/500003", bobTarget.draftKey)
 
         withContext(main.dispatcher) { bobVm.reply() }
         awaitUntil("bob 草稿仍保留") { bobVm.uiState.value.composer.target != null }

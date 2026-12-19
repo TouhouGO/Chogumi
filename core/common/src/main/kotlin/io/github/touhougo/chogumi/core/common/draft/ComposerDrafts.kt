@@ -30,9 +30,6 @@ interface ComposerDrafts<T> {
 
     suspend fun bind(): Outcome<ComposerDraftOwner>
 
-    /** 持久化草稿的对象身份；摘要等展示信息变化时不变，调用方另加账号形成完整键。 */
-    fun keyOf(target: T): Any
-
     suspend fun load(owner: ComposerDraftOwner, target: T): Outcome<ComposerDraft?>
 
     /** 在输入事件里保存唯一待存记录；延迟落盘与页面取消都不会丢掉归属。 */
@@ -46,5 +43,12 @@ interface ComposerDrafts<T> {
         return flush()
     }
 
-    suspend fun discard(owner: ComposerDraftOwner, target: T): Outcome<Unit>
+    /** 在点击发送时暂存正文并捕获本次编辑，发送任务结束时释放。 */
+    fun prepareSend(owner: ComposerDraftOwner, target: T, draft: ComposerDraft): DraftSubmission
+}
+
+/** 只有同一账号、同一对象没有后续编辑，发送成功才可删除待存与落盘草稿。 */
+interface DraftSubmission {
+    suspend fun discardIfCurrent(): Outcome<Unit>
+    fun release()
 }

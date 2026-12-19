@@ -2,6 +2,9 @@ package io.github.touhougo.chogumi.feature.subjectdetails
 
 import io.github.touhougo.chogumi.core.reader.ComposerActions
 import io.github.touhougo.chogumi.core.reader.ComposerState
+import io.github.touhougo.chogumi.core.reader.ReplyTarget
+import io.github.touhougo.chogumi.core.reader.TimelineReplyTarget
+import io.github.touhougo.chogumi.core.reader.draftKey
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -110,6 +113,17 @@ class ComposerDraftAccountTest {
             drafts = drafts.postDrafts(PostDraftKind.GROUP_TOPIC, "group", AppClock { 10 }),
         )
 
+        fun timeline(send: suspend () -> Outcome<Unit>): ComposerActions<TimelineReplyTarget, Unit> {
+            var current = ComposerState<TimelineReplyTarget>()
+            return ComposerActions(
+                scope = composerScope,
+                state = { current },
+                update = { current = it(current) },
+                submit = { _, _, _ -> send() },
+                drafts = drafts.postDrafts(PostDraftKind.TIMELINE_REPLY, AppClock { 10 }, TimelineReplyTarget::draftKey),
+            )
+        }
+
         suspend fun switchTo(id: Int) {
             tokens.completeSession(tokens.beginSession("draft-test-$id"), id, "draft-user-$id")
         }
@@ -184,6 +198,27 @@ class ComposerDraftAccountTest {
         } finally {
             owner.close()
         }
+    }
+
+    @Test
+    fun `动态与个人页共用回复草稿时旧发送不能删除待写输入`() = owned {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val community = timeline { entered.complete(Unit); release.await(); Outcome.Success(Unit) }
+        val profile = timeline { error("个人页只编辑") }
+        val target = TimelineReplyTarget(42, ReplyTarget(postId = 1, replyTo = 0, quote = ""))
+        round { community.open(target) }
+        val send = start { community.send(ComposerDraft("", "已发"), "") }
+        awaitUntil("社区回复在途") {
+            scheduler.runCurrent()
+            entered.isCompleted
+        }
+        round { profile.open(target) }
+        profile.edit(ComposerDraft("", "待写"))
+        release.complete(Unit)
+        awaitRound(send)
+        round { profile.close() }
+        assertEquals("待写", drafts.getPost((drafts.bind() as Outcome.Success).value, PostDraftKind.TIMELINE_REPLY, target.draftKey())?.text)
     }
 
     @Test

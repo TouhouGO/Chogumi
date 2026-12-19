@@ -3,6 +3,7 @@ package io.github.touhougo.chogumi.core.data.repository
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.draft.ComposerDraftOwner
 import io.github.touhougo.chogumi.core.common.draft.ComposerDrafts
+import io.github.touhougo.chogumi.core.common.draft.DraftSubmission
 import io.github.touhougo.chogumi.core.data.db.community.PostDraftDao
 import io.github.touhougo.chogumi.core.data.db.community.PostDraftEntity
 import io.github.touhougo.chogumi.core.data.db.community.TopicReplyDraftDao
@@ -57,7 +58,26 @@ class DraftRepository(
     private data class DraftKey(val accountId: Int, val kind: String, val key: Any)
     private class PendingDraft(val owner: ComposerDraftOwner, val draft: ComposerDraft, val write: suspend (ComposerDraftOwner) -> Unit)
     private val pending = ConcurrentHashMap<DraftKey, PendingDraft>()
+    // 只记仍有权删除草稿的在途提交。输入事件同步作废旧提交，不等磁盘。
+    private val submissions = mutableMapOf<DraftKey, DraftSubmission>()
     private val draftMutex = Mutex()
+
+    private inner class Submission(private val key: DraftKey, private val discard: suspend () -> Unit) : DraftSubmission {
+        override suspend fun discardIfCurrent() = draftMutex.withLock {
+            val staged = synchronized(submissions) {
+                if (submissions[key] !== this) return@withLock Outcome.Success(Unit)
+                pending[key]
+            }
+            // 落盘写入与删除由 draftMutex 串行。删除期间的新输入只在待存队列里，不能一起移除。
+            outcomeOf { discard() }.also { result ->
+                if (result is Outcome.Success && staged != null) pending.remove(key, staged)
+            }
+        }
+
+        override fun release() {
+            synchronized(submissions) { submissions.remove(key, this) }
+        }
+    }
 
     /** 所有面板共用本仓库的一份待存记录；页面消失后存储故障仍可在重开原账号草稿时恢复。 */
     internal fun <T> composerDrafts(
@@ -72,34 +92,38 @@ class DraftRepository(
             override val saveScope = repository.saveScope
             override val owners = repository.owners
             override suspend fun bind() = repository.bind()
-            override fun keyOf(target: T): Any = keyFor(target)
             private fun key(owner: ComposerDraftOwner, target: T) = DraftKey(accountOf(owner), kind, keyFor(target))
 
             override suspend fun load(owner: ComposerDraftOwner, target: T) = draftMutex.withLock {
                 pending[key(owner, target)]?.let { Outcome.Success(it.draft) } ?: outcomeOf { load(owner, target) }
             }
 
-            override fun stage(owner: ComposerDraftOwner, target: T, draft: ComposerDraft) {
-                pending[key(owner, target)] = PendingDraft(owner, draft) { bound -> save(bound, target, draft) }
+            override fun stage(owner: ComposerDraftOwner, target: T, draft: ComposerDraft) =
+                stage(key(owner, target), owner, target, draft, null)
+
+            private fun stage(key: DraftKey, owner: ComposerDraftOwner, target: T, draft: ComposerDraft, submission: Submission?) {
+                synchronized(submissions) {
+                    if (submission == null) submissions.remove(key) else submissions[key] = submission
+                    pending[key] = PendingDraft(owner, draft) { bound -> save(bound, target, draft) }
+                }
             }
 
             override suspend fun flush(): Outcome<Unit> = draftMutex.withLock {
                 var result: Outcome<Unit> = Outcome.Success(Unit)
                 for ((key, staged) in pending.toMap()) {
                     when (val saved = outcomeOf { staged.write(staged.owner) }) {
-                        is Outcome.Success -> if (pending[key] === staged) pending.remove(key, staged)
+                        is Outcome.Success -> pending.remove(key, staged)
                         is Outcome.Failed -> result = saved
                     }
                 }
                 result
             }
 
-            override suspend fun discard(owner: ComposerDraftOwner, target: T) = draftMutex.withLock {
+            override fun prepareSend(owner: ComposerDraftOwner, target: T, draft: ComposerDraft): DraftSubmission {
                 val key = key(owner, target)
-                val staged = pending[key]
-                outcomeOf { discard(owner, target) }.also { result ->
-                    if (result is Outcome.Success && staged != null && pending[key] === staged) pending.remove(key, staged)
-                }
+                val submission = Submission(key) { discard(owner, target) }
+                stage(key, owner, target, draft, submission)
+                return submission
             }
         }
     }
@@ -125,8 +149,12 @@ class DraftRepository(
         replyDao.delete(accountOf(owner), type.name, topicId, postId)
 
     /** [kind] 下 [key] 的草稿（新帖、动态回复）；没有为 null。 */
-    suspend fun getPost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String): PostDraft? =
-        postDao.get(accountOf(owner), kind.name, key)?.let { PostDraft(kind, key, it.title, it.text, it.updatedAt) }
+    suspend fun getPost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String, legacyKeys: List<String> = emptyList()): PostDraft? {
+        val account = accountOf(owner)
+        val row = if (legacyKeys.isEmpty()) postDao.get(account, kind.name, key)
+        else postDao.getOrMigrate(account, kind.name, key, legacyKeys)
+        return row?.let { PostDraft(kind, key, it.title, it.text, it.updatedAt) }
+    }
 
     /** 存回捕获的账号（时刻记成调用方捕获的 [now]）；标题与正文都是空白时删掉这份。 */
     suspend fun savePost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String, title: String, text: String, now: Long) {

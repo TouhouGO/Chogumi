@@ -23,7 +23,9 @@ abstract class TestComposerDrafts<T>(scope: CoroutineScope) : ComposerDrafts<T> 
     final override fun stage(owner: ComposerDraftOwner, target: T, draft: ComposerDraft) = store.stage(owner, target, draft)
     final override suspend fun load(owner: ComposerDraftOwner, target: T) = store.load(owner, target)
     final override suspend fun flush() = store.flush()
-    final override suspend fun discard(owner: ComposerDraftOwner, target: T) = store.discard(owner, target)
+    final override fun prepareSend(owner: ComposerDraftOwner, target: T, draft: ComposerDraft) = store.prepareSend(owner, target, draft)
+
+    abstract fun keyOf(target: T): Any
 
     abstract suspend fun read(owner: ComposerDraftOwner, target: T): Outcome<ComposerDraft?>
     abstract suspend fun write(owner: ComposerDraftOwner, target: T, draft: ComposerDraft): Outcome<Unit>

@@ -13,10 +13,18 @@ fun DraftRepository.postDrafts(kind: PostDraftKind, key: String, clock: AppClock
 
 /** 同一种草稿的对象由 [keyFor] 换成种类内的键；读取、待存与删除都由仓库的唯一账号绑定处理。 */
 fun <T> DraftRepository.postDrafts(kind: PostDraftKind, clock: AppClock, keyFor: (T) -> String): ComposerDrafts<T> =
+    postDrafts(kind, clock, keyFor, legacyKeys = { emptyList() })
+
+fun <T> DraftRepository.postDrafts(
+    kind: PostDraftKind,
+    clock: AppClock,
+    keyFor: (T) -> String,
+    legacyKeys: (T) -> List<String>,
+): ComposerDrafts<T> =
     composerDrafts(
         kind = "post/${kind.name}",
         keyFor = keyFor,
-        load = { owner, target -> getPost(owner, kind, keyFor(target))?.let { ComposerDraft(it.title, it.text) } },
+        load = { owner, target -> getPost(owner, kind, keyFor(target), legacyKeys(target))?.let { ComposerDraft(it.title, it.text) } },
         save = { owner, target, draft -> savePost(owner, kind, keyFor(target), draft.title, draft.text, now = clock.nowMillis()) },
         discard = { owner, target -> deletePost(owner, kind, keyFor(target)) },
     )

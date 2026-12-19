@@ -162,11 +162,18 @@ class NotificationRepository(
     /** 清已读的收尾不受调用方取消打断；每个完成的写入都推进代数，阻止在它期间发起的读取倒灌。 */
     private suspend fun finishWrite(round: Round, succeeded: Boolean, all: Boolean) = withContext(NonCancellable) {
         refreshMutex.withLock {
-            val access = synchronizeAccess()
-            if (round.isCurrent(access)) {
-                activeWrites--
-                writeGeneration++
-                if (succeeded) _unreadCount.value = if (all) 0 else (_unreadCount.value - 1).coerceAtLeast(0)
+            try {
+                // 本机读失败时保留角标，等下次刷新校准，不覆盖远端写入的结果。
+                val access = outcomeOf { synchronizeAccess() }
+                if (succeeded && access is Outcome.Success && round.isCurrent(access.value)) {
+                    _unreadCount.value = if (all) 0 else (_unreadCount.value - 1).coerceAtLeast(0)
+                }
+            } finally {
+                // 换号或开关变化已重置计数，不能扣掉新一代的写入。
+                if (round.accessEpoch == accessGeneration) {
+                    activeWrites--
+                    writeGeneration++
+                }
             }
         }
     }

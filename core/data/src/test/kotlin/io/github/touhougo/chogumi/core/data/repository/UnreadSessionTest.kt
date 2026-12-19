@@ -1,9 +1,11 @@
 package io.github.touhougo.chogumi.core.data.repository
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import io.github.touhougo.chogumi.core.data.token.TokenStore
-import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.Failure
+import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.model.ExperienceMode
 import io.github.touhougo.chogumi.core.network.api.NextApi
 import io.github.touhougo.chogumi.core.network.testApiClient
@@ -13,21 +15,28 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 class UnreadSessionTest {
@@ -37,7 +46,16 @@ class UnreadSessionTest {
         private val tokens = PreferenceDataStoreFactory.create(scope = storesScope) { File(dir, "tokens.preferences_pb") }
         private val preferences = PreferenceDataStoreFactory.create(scope = storesScope) { File(dir, "preferences.preferences_pb") }
         val tokenStore = TokenStore(tokens)
-        val settings = PreferencesRepository(preferences)
+        private val faultingWrite = CoroutineName("清已读收尾")
+        private val failNextRead = AtomicBoolean()
+        val settings = PreferencesRepository(object : DataStore<Preferences> by preferences {
+            override val data = flow {
+                if (currentCoroutineContext()[CoroutineName] == faultingWrite && failNextRead.getAndSet(false)) {
+                    throw IOException("读偏好失败")
+                }
+                emitAll(preferences.data)
+            }
+        })
         private val observerDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val observerScope = CoroutineScope(SupervisorJob() + observerDispatcher)
         val requests = ConcurrentRequestRecorder()
@@ -62,6 +80,13 @@ class UnreadSessionTest {
         }
         private val client = testApiClient(engine)
         val repository = NotificationRepository(NextApi(client), tokenStore, testWebSessionRepository(tokenStore, noWebClient()), settings, observerScope)
+
+        suspend fun clearWithReadFailure(id: Int): Outcome<Unit> = withContext(faultingWrite) {
+            onClear = { failNextRead.set(true) }
+            val result = repository.markRead(id)
+            assertEquals(false, failNextRead.get(), "应在这笔请求返回后触发读故障")
+            result
+        }
 
         suspend fun signIn(id: Int) {
             tokenStore.completeSession(tokenStore.beginSession("test-token-$id"), id, "user$id")
@@ -184,6 +209,77 @@ class UnreadSessionTest {
             response.await()
 
             assertEquals(0, h.repository.unreadCount.value, "清已读后的计数不由旧GET倒退")
+        }
+    }
+
+    @Test
+    fun `清已读成功但收尾偏好读取失败仍返回成功并允许再次刷新`() = runBlocking {
+        Harness().use { h ->
+            h.signIn(7)
+            h.settings.setExperienceMode(ExperienceMode.FULL)
+            h.repository.refreshUnreadCount()
+            val result = h.clearWithReadFailure(101)
+            h.total = 9
+            h.repository.refreshUnreadCount()
+            assertEquals(9, h.repository.unreadCount.value)
+            assertEquals(Outcome.Success(Unit), result)
+        }
+    }
+
+    @Test
+    fun `两笔清已读中一笔收尾失败只释放自身占用`() = runBlocking {
+        Harness().use { h ->
+            h.signIn(7)
+            h.settings.setExperienceMode(ExperienceMode.FULL)
+            h.repository.refreshUnreadCount()
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            h.onClear = { entered.complete(Unit); release.await() }
+            val first = async { h.repository.markRead(101) }
+            withTimeout(WAIT_BUDGET_MS) { entered.await() }
+            try {
+                assertEquals(Outcome.Success(Unit), h.clearWithReadFailure(102))
+                h.total = 9
+                h.repository.refreshUnreadCount()
+                assertEquals(8, h.repository.unreadCount.value)
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(Outcome.Success(Unit), first.await())
+            h.repository.refreshUnreadCount()
+            assertEquals(9, h.repository.unreadCount.value)
+        }
+    }
+
+    @Test
+    fun `换号后旧清已读结束不能释放新账号的写入`() = runBlocking {
+        Harness().use { h ->
+            h.signIn(7)
+            h.settings.setExperienceMode(ExperienceMode.FULL)
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            h.onClear = { entered.complete(Unit); release.await() }
+            val old = async { h.repository.markRead(101) }
+            withTimeout(WAIT_BUDGET_MS) { entered.await() }
+            h.signIn(8)
+            h.repository.refreshUnreadCount()
+            val nextEntered = CompletableDeferred<Unit>()
+            val nextRelease = CompletableDeferred<Unit>()
+            h.onClear = { nextEntered.complete(Unit); nextRelease.await() }
+            val next = async { h.repository.markRead(102) }
+            withTimeout(WAIT_BUDGET_MS) { nextEntered.await() }
+            release.complete(Unit)
+            try {
+                assertEquals(Outcome.Failed(Failure.SessionChanged), old.await())
+                h.total = 12
+                h.repository.refreshUnreadCount()
+                assertEquals(8, h.repository.unreadCount.value)
+            } finally {
+                nextRelease.complete(Unit)
+            }
+            assertEquals(Outcome.Success(Unit), next.await())
+            h.repository.refreshUnreadCount()
+            assertEquals(12, h.repository.unreadCount.value)
         }
     }
 }
