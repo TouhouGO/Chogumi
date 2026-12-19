@@ -66,9 +66,6 @@ class ComposerActions<T : Any, R>(
     private var saveJob: Job? = null
     private var panelOwner: ComposerDraftOwner? = null
     private val draftMutex = Mutex()
-    private data class DraftKey(val accountId: Int, val target: Any)
-    /** 同一账号的同一草稿后来打开的面板拥有它；旧提交不能删除后来那份草稿。 */
-    private val draftOwners = mutableMapOf<DraftKey, Long>()
 
     init {
         drafts?.let { store ->
@@ -142,8 +139,6 @@ class ComposerActions<T : Any, R>(
 
     private suspend fun openBound(store: ComposerDrafts<T>, bound: ComposerDraftOwner, owner: Long, target: T, text: String) {
         if (!ownsPanel(owner, bound)) return
-        val key = keyOf(store, bound, target)
-        draftOwners[key] = owner
         val loaded = draftMutex.withLock {
             flush(store)
             store.load(bound, target)
@@ -194,10 +189,9 @@ class ComposerActions<T : Any, R>(
         val store = drafts
         val bound = panelOwner
         if (store != null && bound == null) return
-        val key = if (store != null && bound != null) keyOf(store, bound, target) else null
         update { it.copy(sending = true) }
         saveJob?.cancel()
-        if (store != null && bound != null) store.stage(bound, target, draft)
+        val submission = if (store != null && bound != null) store.prepareSend(bound, target, draft) else null
         scope.launch {
             if (!ownsPanel(owner, bound)) return@launch
             store?.let { draftMutex.withLock { flush(it) } }
@@ -205,14 +199,10 @@ class ComposerActions<T : Any, R>(
             when (val result = submit(target, draft, token)) {
                 is Outcome.Success -> {
                     afterSend(result.value)
-                    if (store != null && bound != null && key != null) {
-                        draftMutex.withLock {
-                            if (draftOwners[key] == owner) {
-                                when (val discarded = store.discard(bound, target)) {
-                                    is Outcome.Success -> Unit
-                                    is Outcome.Failed -> failures.post(discarded.failure)
-                                }
-                            }
+                    if (submission != null) {
+                        when (val discarded = submission.discardIfCurrent()) {
+                            is Outcome.Success -> Unit
+                            is Outcome.Failed -> failures.post(discarded.failure)
                         }
                     }
                     if (!ownsPanel(owner, bound)) return@launch
@@ -231,7 +221,7 @@ class ComposerActions<T : Any, R>(
                     }
                 }
             }
-        }
+        }.invokeOnCompletion { submission?.release() }
     }
 
     /** 会话有效性只问捕获的绑定；关闭旧面板不改变待存内容的归属。 */
@@ -245,8 +235,6 @@ class ComposerActions<T : Any, R>(
         }
         return true
     }
-
-    private fun keyOf(store: ComposerDrafts<T>, owner: ComposerDraftOwner, target: T) = DraftKey(owner.accountId, store.keyOf(target))
 
     /** 仓库只在写入成功后移出待存记录；失败提示可重试同一批原账号的输入。 */
     private suspend fun flush(store: ComposerDrafts<T>) {
