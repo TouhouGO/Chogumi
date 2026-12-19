@@ -60,6 +60,7 @@ data class PmReplyTarget(
     val receiverId: Int?,
     val threadId: Int?,
     val quote: QuoteHeader?,
+    val conversationId: Int? = null,
 ) {
     /** 写好的内容 → 要发的信：填了主题、又有线可回时是在这个会话里开一个新主题，否则回复这条线。 */
     fun draftOf(draft: ComposerDraft) = PmDraft(
@@ -71,8 +72,20 @@ data class PmReplyTarget(
         receiverId = receiverId,
     )
 
-    /** 草稿的键：已知对方正数 uid 时按 uid，未知（默认头像且自定义用户名）时按收件人用户名，与线号（新信是 0）组成键。 */
-    val draftKey: String get() = "${receiverId?.takeIf { it > 0 } ?: receiver}/${threadId ?: 0}"
+    /** 已有会话按会话与主题定位，两个入口掌握的收件人资料可能不同。新信仍按收件人存。 */
+    val draftKey: String
+        get() = if (conversationId != null) {
+            "conversation/$conversationId/${threadId ?: 0}"
+        } else {
+            "${receiverId?.takeIf { it > 0 } ?: receiver}/0"
+        }
+
+    /** 只取该会话表单的收件人和已确认的 uid，不能凭昵称找草稿。 */
+    val legacyDraftKeys: List<String>
+        get() {
+            if (conversationId == null) return emptyList()
+            return listOfNotNull(receiverId?.toString(), receiver).distinct().map { "$it/${threadId ?: 0}" }
+        }
 }
 
 /**
@@ -85,7 +98,7 @@ data class PmConversationUiState(
 
 /**
  * 一个短信会话，或写给一个人（[PmChatKey]）。整段会话一页读全（网页打开即算读过）；写给一个人时先按用户名查到对方，
- * 再找和该用户的会话（[PmRepository.findConversation]）。回复与写第一封走同一个编辑器面板，草稿按收件人与线存
+ * 再找和该用户的会话（[PmRepository.findConversation]）。回复与写第一封走同一个编辑器面板，草稿按会话与线存
  * （[PmReplyTarget.draftKey]）；发出后重读会话（第一封发出后就是网页跳去的那段会话），新信已经在里面才收起面板；
  * 删信后用删完重读的那份会话替换。
  */
@@ -118,7 +131,7 @@ class PmConversationViewModel(
         // 第一封发出后，网页跳去的会话已经记在本机（[PmRepository.send]），重读时按人就找得到
         afterSend = { reloadQueuedAndWait() },
         afterUnsure = { reloadQueuedAndWait() },
-        drafts = drafts.postDrafts(PostDraftKind.PM, clock, PmReplyTarget::draftKey),
+        drafts = drafts.postDrafts(PostDraftKind.PM, clock, PmReplyTarget::draftKey, PmReplyTarget::legacyDraftKeys),
     )
 
     init {
@@ -231,5 +244,5 @@ internal fun replyTargetOf(conversation: PmConversation, threadId: Int?, fallbac
     val latest = conversation.messages.lastOrNull { it.threadId == threadId }
     val quote = thread?.let { QuoteHeader(author = it.title, excerpt = latest?.let { message -> excerptOf(message.body) }.orEmpty()) }
     val peerId = conversation.peer.id.takeIf { it > 0 } ?: fallbackPeerId.takeIf { it > 0 }
-    return PmReplyTarget(receiver = receiver, receiverId = peerId, threadId = threadId, quote = quote)
+    return PmReplyTarget(receiver = receiver, receiverId = peerId, threadId = threadId, quote = quote, conversationId = conversation.id)
 }

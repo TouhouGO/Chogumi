@@ -149,8 +149,12 @@ class DraftRepository(
         replyDao.delete(accountOf(owner), type.name, topicId, postId)
 
     /** [kind] 下 [key] 的草稿（新帖、动态回复）；没有为 null。 */
-    suspend fun getPost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String): PostDraft? =
-        postDao.get(accountOf(owner), kind.name, key)?.let { PostDraft(kind, key, it.title, it.text, it.updatedAt) }
+    suspend fun getPost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String, legacyKeys: List<String> = emptyList()): PostDraft? {
+        val account = accountOf(owner)
+        val row = if (legacyKeys.isEmpty()) postDao.get(account, kind.name, key)
+        else postDao.getOrMigrate(account, kind.name, key, legacyKeys)
+        return row?.let { PostDraft(kind, key, it.title, it.text, it.updatedAt) }
+    }
 
     /** 存回捕获的账号（时刻记成调用方捕获的 [now]）；标题与正文都是空白时删掉这份。 */
     suspend fun savePost(owner: ComposerDraftOwner, kind: PostDraftKind, key: String, title: String, text: String, now: Long) {
