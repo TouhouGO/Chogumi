@@ -10,13 +10,18 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 /** 他人公开收藏现拉、会话内 LRU 缓存、自动汇总门槛。 */
 class OtherUserCollectionsTest {
@@ -236,5 +241,83 @@ class OtherUserCollectionsTest {
         ).value
         assertEquals(listOf(51, 52), refreshedDropped.map { it.subjectId }, "全量刷新后同域单状态缓存应失效重拉")
         assertEquals(3, requests.count())
+    }
+
+    private class Overlap {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+    }
+
+    /** 首次请求在拿到 51 后等放行，第二次拿 52，再请求则拿 53。 */
+    private fun overlappingCache(overlap: Overlap, failSecond: Boolean = false) =
+        cache(resources.apiClient(MockEngine {
+            val call = overlap.calls.incrementAndGet()
+            if (call == 1) {
+                overlap.entered.complete(Unit)
+                overlap.release.await()
+            }
+            if (call == 2 && failSecond) respond("失败", HttpStatusCode.NotFound)
+            else respond(page(listOf(50 + call), 2), headers = headersOf("Content-Type", "application/json"))
+        }))
+
+    private suspend fun OtherUserCollectionsCache.slice() =
+        (collectionsFor("alice", SubjectType.ANIME, CollectionType.DOING) as Outcome.Success).value.single().subjectId
+
+    private suspend fun OtherUserCollectionsCache.refreshAll() = collectionsFor("alice", SubjectType.ANIME, refresh = true)
+
+    @Test
+    fun `全量刷新完成后旧筛选迟到不能写回缓存`() = runBlocking {
+        val overlap = Overlap()
+        val cache = overlappingCache(overlap)
+        val old = async { cache.slice() }
+        withTimeout(WAIT_BUDGET_MS) { overlap.entered.await() }
+        val result = cache.refreshAll()
+        overlap.release.complete(Unit)
+        assertEquals(51, old.await())
+        assertIs<Outcome.Success<*>>(result)
+        assertEquals(53, cache.slice())
+    }
+
+    @Test
+    fun `全量刷新完成后新筛选不等旧请求也不复用其结果`() = runBlocking {
+        val overlap = Overlap()
+        val cache = overlappingCache(overlap)
+        val old = async { cache.slice() }
+        withTimeout(WAIT_BUDGET_MS) { overlap.entered.await() }
+        try {
+            assertIs<Outcome.Success<*>>(cache.refreshAll())
+            assertEquals(53, withTimeout(WAIT_BUDGET_MS) { cache.slice() })
+        } finally {
+            overlap.release.complete(Unit)
+        }
+        assertEquals(51, old.await())
+        assertEquals(53, cache.slice())
+    }
+
+    @Test
+    fun `较早的全量刷新迟到保留后来发起且已写入的筛选`() = runBlocking {
+        val overlap = Overlap()
+        val cache = overlappingCache(overlap)
+        val old = async { cache.refreshAll() }
+        withTimeout(WAIT_BUDGET_MS) { overlap.entered.await() }
+        val id = cache.slice()
+        overlap.release.complete(Unit)
+        assertIs<Outcome.Success<*>>(old.await())
+        assertEquals(52, id)
+        assertEquals(52, cache.slice())
+    }
+
+    @Test
+    fun `全量刷新失败不作废在途筛选`() = runBlocking {
+        val overlap = Overlap()
+        val cache = overlappingCache(overlap, failSecond = true)
+        val first = async { cache.slice() }
+        withTimeout(WAIT_BUDGET_MS) { overlap.entered.await() }
+        val result = cache.refreshAll()
+        overlap.release.complete(Unit)
+        assertIs<Outcome.Failed>(result)
+        assertEquals(51, first.await())
+        assertEquals(51, cache.slice())
     }
 }

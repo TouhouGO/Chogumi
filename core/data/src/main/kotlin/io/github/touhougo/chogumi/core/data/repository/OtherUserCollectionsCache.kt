@@ -22,7 +22,6 @@ import io.github.touhougo.chogumi.core.network.api.CollectionApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 他人生涯页需要的数据切面（与 [CollectionStatsDataSource] 同理：界面层的单测只 fake 这两个方法）。
@@ -86,15 +85,16 @@ class OtherUserCollectionsCache(
         val subjectType: SubjectType,
         val type: CollectionType?,
     )
+    private data class SharedKey(val request: FetchKey, val newestSuccess: Long)
     private class WriteOrder(var active: Int = 0, var newestSuccess: Long = Long.MIN_VALUE)
     /** 缓存与在途写入顺序由同一把锁保护，会话变化时整份缓存作废。 */
     private val buckets = LruMap<String, MutableMap<BucketKey, CachedCollections>>(MAX_USERS)
     private var bucketsSession: AccountSession? = null
     private val permits = Semaphore(SYNC_CONCURRENCY)
-    private val fetches = SharedFetch<FetchKey, Outcome<List<UserCollectionBo>>>()
-    private val versions = AtomicLong()
+    private val fetches = SharedFetch<SharedKey, Outcome<List<UserCollectionBo>>>()
+    private var versionCounter = 0L
     private val writeOrders = mutableMapOf<FetchKey, WriteOrder>()
-    private val progressGroups = mutableMapOf<FetchKey, ProgressGroup>()
+    private val progressGroups = mutableMapOf<SharedKey, ProgressGroup>()
 
     /** 每个冷读都订阅同一轮的最新进度；最后一个调用结束时删除该组。 */
     private class ProgressGroup {
@@ -107,7 +107,7 @@ class OtherUserCollectionsCache(
      * 锁内只有 map 读写、不挂起，所以用 `synchronized`，[hasCached] 因此可以是普通函数。
      *
      * [type] 为 null 时取该类型全量（与生涯统计共用同一份缓存，[hasCached] 只认全量）；
-     * 非 null 时按状态单独拉取与缓存，刷新全量时清掉同类型下已缓存的单状态切片。
+     * 非 null 时按状态单独拉取与缓存，全量刷新成功时作废同类型较早的单状态缓存与在途请求。
      * [refresh] = true 时跳过缓存重拉并覆盖（「收藏」tab 下拉刷新）；
      * [onProgress] 透传 [fetchCollections] 的页进度。
      */
@@ -122,43 +122,59 @@ class OtherUserCollectionsCache(
         val session = tokenStore.session()
         val bucketKey = BucketKey(subjectType, type)
         val key = FetchKey(session, username, subjectType, type)
-        synchronized(buckets) {
+        val (version, order, sharedKey) = synchronized(buckets) {
             if (bucketsSession != session) {
                 buckets.clear()
                 bucketsSession = session
             }
             if (!refresh) buckets[username]?.get(bucketKey)?.let { return Outcome.Success(it.values) }
+            // 等待共享结果的调用也保留写入顺序，直到请求与进度都已摘掉。
+            val order = writeOrders.getOrPut(key) { WriteOrder() }
+            order.active++
+            Triple(++versionCounter, order, SharedKey(key, order.newestSuccess))
         }
 
         suspend fun fetch(onChange: (SyncProgress) -> Unit): Outcome<List<UserCollectionBo>> {
-            val (version, order) = synchronized(buckets) {
-                versions.incrementAndGet() to writeOrders.getOrPut(key) { WriteOrder() }.also { it.active++ }
-            }
-            try {
-                return fetchCollections(session, username, subjectType, type, onChange).also { result ->
-                    if (result is Outcome.Success) synchronized(buckets) {
-                        if (bucketsSession == session && version > order.newestSuccess) {
-                            order.newestSuccess = version
-                            val bucket = buckets.getOrPut(username) { mutableMapOf() }
-                            if ((bucket[bucketKey]?.version ?: Long.MIN_VALUE) < version) {
-                                bucket[bucketKey] = CachedCollections(result.value, version)
-                                if (refresh && type == null) {
-                                    bucket.keys.removeAll { it.subjectType == subjectType && it.type != null }
-                                }
+            val result = fetchCollections(session, username, subjectType, type, onChange)
+            if (result is Outcome.Success) synchronized(buckets) {
+                if (bucketsSession == session && version > order.newestSuccess) {
+                    order.newestSuccess = version
+                    val bucket = buckets.getOrPut(username) { mutableMapOf() }
+                    bucket[bucketKey] = CachedCollections(result.value, version)
+                    if (refresh && type == null) {
+                        bucket.entries.removeAll { (slice, cached) ->
+                            slice.subjectType == subjectType && slice.type != null && cached.version < version
+                        }
+                        // 全量与各状态共享失效边界。即使用户桶被 LRU 淘汰，旧请求也不能重新写回。
+                        for ((slice, active) in writeOrders) {
+                            if (slice.type != null && slice.copy(type = null) == key) {
+                                active.newestSuccess = maxOf(active.newestSuccess, version)
                             }
                         }
                     }
                 }
-            } finally {
-                synchronized(buckets) {
-                    order.active--
-                    if (order.active == 0) writeOrders.remove(key, order)
-                }
+            }
+            return result
+        }
+
+        try {
+            if (refresh) return fetch(onProgress)
+            return sharedFetch(sharedKey, bucketKey, onProgress, ::fetch)
+        } finally {
+            synchronized(buckets) {
+                order.active--
+                if (order.active == 0) writeOrders.remove(key, order)
             }
         }
-        // 用户刷新明确开始新一轮；较早启动的请求即使晚完成也不能覆盖新结果。
-        if (refresh) return fetch(onProgress)
+    }
 
+    private suspend fun sharedFetch(
+        key: SharedKey,
+        bucketKey: BucketKey,
+        onProgress: (SyncProgress) -> Unit,
+        fetch: suspend ((SyncProgress) -> Unit) -> Outcome<List<UserCollectionBo>>,
+    ): Outcome<List<UserCollectionBo>> {
+        val (session, username) = key.request
         val listener: (SyncProgress) -> Unit = { onProgress(it) }
         val group = synchronized(progressGroups) {
             progressGroups.getOrPut(key) { ProgressGroup() }.also { it.listeners.add(listener) }
