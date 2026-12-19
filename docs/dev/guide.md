@@ -15,6 +15,9 @@
 | 进度写入（「+」、章节方格） | core:data 的 `EpTapCoordinator` → `ProgressOrchestrator`；协调器的应用级会话投影经 `TokenStore.recoveringSessions`，冷读失败后退避恢复 |
 | 仓库、缓存、DTO 映射 | core:data 的 `repository/`、`db/mapper/`（写入时刻显式传入） |
 | 最近搜索的账号归属与后台清理 | core:data `SearchRepository`；`maintainRecentSearches` 清理失败时读取仍先认持久归属，下一次会话变化或记录搜索再清；会话本身读不出时退避重读（`TokenStore.recoveringSessions`），读出来之后接着清 |
+| 他人收藏与生涯统计 | core:data `OtherUserCollectionsCache` 按访问会话、对方用户名与作品分类共享数据。全量刷新成功后，较早的筛选结果不能再写回或供新读取复用，后来发起的筛选保留 |
+| 编辑器草稿 | core:reader `ComposerActions` 在点击发送时向 core:data `DraftRepository` 登记提交。任一页面在同账号、同种类、同对象上继续编辑，都使旧提交失去删除权，待写和已落盘的输入同样受保护 |
+| 未读提醒 | core:data `NotificationRepository` 在每次清已读结束时释放该访问代的写入。收尾读不到本机偏好时保留远端结果，角标由后续刷新校准 |
 | 生涯页的同步与同步时刻 | feature:profile `CareerViewModel`；同步时刻是本机读取，失败经 `storageOutcomeOf` 提示，刷新结束、已显示的统计与上次时刻保留 |
 | 统计模块、争议度与布局 | core:model `SubjectStatsLayout` / `SubjectStatsCalculator`（12种数据及全部画法目录，统一可用性与总体标准差）；core:data `StatsLayoutRepository`（全局一份、本地逐行JSON、未知行跳过）；feature:subjectdetails `StatsModuleDrawing`（页面与缩略图的唯一分派），`visibleStatsModules` / `statsTabItems`（画哪些模块、页面的列表项），`StatsArranger`（统计领域草稿）；图的点按层是 core:ui `chart/TapChart.kt`（标记自己画自己，点中谁只由 `markAt` 判，模型在文件开头与[代码规范](../code-standards.md)「统计图」） |
 | 整理（长按标题、拖拽排序、左滑移除、编辑、添加与缩略图） | core:ui `arrange/`（通用列表、面板骨架、状态机）；feature:explore 和 feature:subjectdetails 只提供领域数据与动作 |
@@ -232,7 +235,9 @@ flowchart LR
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`
   的那一句（`pmRejectionOf`：收件人不存在，其余是没发出去）。`msg_receivers` 可是自定义用户名或数字 uid：已有会话的回复照网页表单的
   `msg_receivers` 原样提交，写第一封信按对方的用户名（空白时退回正数 uid）提交；对方使用自定义用户名且默认头像时会话页不含数字 uid，
-  按用户名匹配并缓存会话。没有回复表单的只读或系统会话不提供回复入口，无对方主页链接的会话不提供主页跳转。删信不是撤回，只删自己这边。
+  打开后按用户名缓存会话。按人找会话只自动打开已知映射或列表中 uid 匹配的行。只有昵称时走新信，用户可从收件箱打开原会话。
+  已有会话的草稿按会话 id 与主题 id 保存，首次读取按已确认的 uid 和表单收件人查旧稿。新键为空才迁移最近编辑的一份，冲突的另一份保留在原键。
+  新信仍按收件人保存。没有回复表单的只读或系统会话不提供回复入口，无对方主页链接的会话不提供主页跳转。删信不是撤回，只删自己这边。
   未读短信读 `/json/notify`（网页顶栏读的同一个），常读，不先确认账号；没有网页会话时为 0、不发请求。
 - 读网页只用 jsoup，按元素与样式类取，不用正则匹配标签：整页走 core:network 的 `webDocumentOf`；短信正文取
   `.pm-message-body` 的 HTML 原样（输出不重排），数据层用 core:common 的 `bbcodeOfHtml` 还原成 BBCode，和帖子走同一个渲染器。
