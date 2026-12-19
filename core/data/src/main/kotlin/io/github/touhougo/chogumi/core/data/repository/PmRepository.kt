@@ -21,7 +21,6 @@ import io.github.touhougo.chogumi.core.model.PmDraft
 import io.github.touhougo.chogumi.core.model.PmMessage
 import io.github.touhougo.chogumi.core.model.PmThread
 import io.github.touhougo.chogumi.core.model.UserBo
-import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.network.api.pmConversationOf
 import io.github.touhougo.chogumi.core.network.api.pmConversationRowsOf
 import io.github.touhougo.chogumi.core.network.model.web.PmConversationPage
@@ -134,8 +133,7 @@ class PmRepository(
 
     /**
      * 当前账号和 [peer] 的会话；找不到为 null（要写的是第一封）。网页不能按人查会话，所以先看本机记得的（uid 或用户名），
-     * 没记过就读会话列表第一页（读得出 uid 的行顺手记下）再看，最后按名字试读不出 uid 的行（默认头像的人）：
-     * 读出会话后对方 uid 或用户名对得上才算，同名的人不会被当成对方。读到的每个会话都算读过（见类注释）。
+     * 没记过就读会话列表第一页。打开网页即算已读，列表没有 uid 时不能凭昵称试读，留给用户从收件箱打开。
      */
     suspend fun findConversation(peer: UserBo): Outcome<PmConversation?> = tokenStore.authenticatedOutcome { session, _ ->
         outcomeOf {
@@ -143,11 +141,7 @@ class PmRepository(
                 val html = webSessions.page(session, BgmWeb.pmInbox(1)) ?: throw FailureException(Failure.BadResponse)
                 val rows = parseInbox(html).rows
                 rows.forEach { row -> row.peerId?.let { remember(session, it, peerUsername = null, row.id) } }
-                val targetName = displayNameOf(peer).trim()
-                val byName = rows.filter { it.peerId == null && it.peerName.trim() == targetName }.map { it.id }
-                (listOfNotNull(cachedConversationWith(session.userId, peer)) + byName)
-                    .distinct()
-                    .firstNotNullOfOrNull { readWith(session, peer, it) }
+                readWith(session, peer, cachedConversationWith(session.userId, peer))
             }
         }
     }
@@ -235,7 +229,7 @@ class PmRepository(
     private companion object {
         const val PEER_MEMO_SIZE = 200
 
-        /** 收的一方一时没跟上也不丢：一次操作最多读几个会话（按人找会话时的同名候选），远小于它。 */
+        /** 给短时间内接连打开的会话留出缓冲。 */
         const val READ_BUFFER = 64
     }
 }
