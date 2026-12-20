@@ -33,13 +33,13 @@ class BBCodeTextNewlineTest {
     }
 
     @Test
-    fun `连续多个换行最多折叠为一个空行`() {
+    fun `连续多个换行逐个保留空行`() {
         val ast = BBCodeParser.parse("第一段\n\n\n\n\n第二段")
         val blocks = ast.nodes.toBlocks(testLinkColor, darkTheme = false, onInAppLink = null, onUserClick = null)
         val rows = blocks.toRows()
 
-        // 第一段 + 1个空行 + 第二段 = 3 行
-        assertEquals(3, rows.size, "连续 5 个换行必须折叠为最多 1 个空行（共 3 行），当前行数为 ${rows.size}")
+        // 第一段 + 4 个空行 + 第二段 = 6 行
+        assertEquals(6, rows.size, "连续 5 个换行必须保留 4 个空行（共 6 行），当前行数为 ${rows.size}")
     }
 
     @Test
