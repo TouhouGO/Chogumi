@@ -1042,7 +1042,7 @@ private fun hoistContainer(
 /**
  * 将含换行符的富文本切分为行内块与换行块：
  * - 裸 \n、CRLF 与 \r 转换为 [Block.LineBreak]；
- * - 连续 2 个及以上的换行折叠为最多 1 个空行（[Block.LineBreak.isBlankLine] = true）；
+ * - 连续换行逐个转换为 [Block.LineBreak]，第 2 个及之后的换行标记空行；
  * - 提取的文本片段通过 subSequence 完整保留 SpanStyle 与 LinkAnnotation。
  */
 private fun AnnotatedString.splitNewlines(): List<Block> {
@@ -1078,10 +1078,9 @@ private fun AnnotatedString.splitNewlines(): List<Block> {
             newlineCount++
         }
 
-        // 产生换行块：单个换行对应换行，2个及以上换行追加一个空行标记
-        result.add(Block.LineBreak(isBlankLine = false))
-        if (newlineCount >= 2) {
-            result.add(Block.LineBreak(isBlankLine = true))
+        // 每个显式换行都保留。第一个标记切到下一行，后续标记各自产生一个空行。
+        repeat(newlineCount) { index ->
+            result.add(Block.LineBreak(isBlankLine = index > 0))
         }
 
         cursor = newlineEnd
@@ -1279,8 +1278,9 @@ private fun emitMaskedInline(
     out: MutableList<Block>,
 ) {
     fun emitBreaks(newlineCount: Int) {
-        if (newlineCount >= 1) out.add(Block.LineBreak(isBlankLine = false))
-        if (newlineCount >= 2) out.add(Block.LineBreak(isBlankLine = true))
+        repeat(newlineCount) { index ->
+            out.add(Block.LineBreak(isBlankLine = index > 0))
+        }
     }
 
     if (!nodes.hasVisibleMaskContent()) {
