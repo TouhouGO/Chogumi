@@ -85,6 +85,7 @@ class RatingsCommunityScreenshotTest {
             "default" to PreferenceSettingsUiState(),
             "focus-public-off" to PreferenceSettingsUiState(
                 experienceMode = ExperienceMode.FOCUS,
+                showDollars = true,
                 showPublicRatings = false,
                 showPersonalCoverScores = true,
             ),
@@ -112,6 +113,7 @@ private object NoOpPreferenceSettingsActions : PreferenceSettingsActions {
     override fun onThemeModeChange(value: ThemeMode) = Unit
     override fun onExperienceModeChange(value: ExperienceMode) = Unit
     override fun onShowFriendMarksChange(value: Boolean) = Unit
+    override fun onShowDollarsChange(value: Boolean) = Unit
     override fun onCommentSortPreferenceChange(value: CommentSortPreference) = Unit
     override fun onShowPublicRatingsChange(value: Boolean) = Unit
     override fun onShowCoverScoresChange(value: Boolean) = Unit

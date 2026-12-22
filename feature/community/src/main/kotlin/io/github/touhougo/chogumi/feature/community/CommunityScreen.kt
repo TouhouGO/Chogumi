@@ -40,6 +40,7 @@ import io.github.touhougo.chogumi.core.model.GroupSummaryBo
 import io.github.touhougo.chogumi.core.model.RakuenFilter
 import io.github.touhougo.chogumi.core.model.groupOf
 import io.github.touhougo.chogumi.core.res.R
+import io.github.touhougo.chogumi.core.ui.common.LocalAppFeatures
 import io.github.touhougo.chogumi.core.ui.common.LoginGate
 import io.github.touhougo.chogumi.core.ui.common.PagedListContent
 import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
@@ -320,8 +321,10 @@ private fun CommunityHeader(
     PageHeaderBar(
         title = stringResource(R.string.community),
         actions = {
-            IconButton(onClick = { loginGate.run(onDollars) }) {
-                Icon(painterResource(R.drawable.sms_filled_24), contentDescription = stringResource(R.string.dollars_open))
+            if (LocalAppFeatures.current.dollars) {
+                IconButton(onClick = { loginGate.run(onDollars) }) {
+                    Icon(painterResource(R.drawable.sms_filled_24), contentDescription = stringResource(R.string.dollars_open))
+                }
             }
             if (isLoggedIn) {
                 IconButton(onClick = onMyTopics) {

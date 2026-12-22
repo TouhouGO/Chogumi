@@ -119,6 +119,13 @@ class PreferencesRepository(
         prefs.edit { it[PreferenceKeys.SHOW_FRIEND_MARKS] = value }
     }
 
+    /** 社区顶栏的公共聊天室入口由用户主动开启。专注模式只隐藏入口，保留选项。 */
+    val showDollars: Flow<Boolean> = select { it[PreferenceKeys.SHOW_DOLLARS] ?: false }
+
+    suspend fun setShowDollars(value: Boolean) {
+        prefs.edit { it[PreferenceKeys.SHOW_DOLLARS] = value }
+    }
+
     /** 评论排序偏好档位，缺省与未知值回落 [CommentSortPreference.DEFAULT]；专注模式下界面隐藏社区，存值保留。 */
     val commentSortPreference: Flow<CommentSortPreference> =
         select { it.enumOr(PreferenceKeys.COMMENT_SORT_PREFERENCE, CommentSortPreference.DEFAULT) }
@@ -307,7 +314,7 @@ class PreferencesRepository(
     }
 
     /**
-     * 全仓唯一的功能可见性流：集中 combine 四个偏好，经纯函数 [appFeatures] 派生。
+     * 全仓唯一的功能可见性流：集中 combine 五个偏好，经纯函数 [appFeatures] 派生。
      * 各 ViewModel 与 LocalAppFeatures 只订阅这一条，不各自 combine。
      */
     val appFeatures: Flow<AppFeatures> = combine(
@@ -315,8 +322,15 @@ class PreferencesRepository(
         showPublicRatings,
         showCoverScores,
         showFriendMarks,
-    ) { mode, showRatings, showCover, showFriends ->
-        appFeatures(mode = mode, showPublicRatings = showRatings, showCoverScores = showCover, showFriendMarks = showFriends)
+        showDollars,
+    ) { mode, showRatings, showCover, showFriends, dollars ->
+        appFeatures(
+            mode = mode,
+            showPublicRatings = showRatings,
+            showCoverScores = showCover,
+            showFriendMarks = showFriends,
+            showDollars = dollars,
+        )
     }.distinctUntilChanged()
 
     /** 一个偏好的流：只在它的值变了才发，别的键写入时不重发同值（订阅方不必跟着重算、重组）。 */

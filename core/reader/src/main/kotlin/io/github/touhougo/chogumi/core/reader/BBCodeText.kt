@@ -879,6 +879,8 @@ private fun List<BBCodeNode>.toBlocksWithMaskGroups(
                 }
             }
             is BBCodeNode.Quote -> {
+                // Dollars 会带空的 [quote=编号][/quote]。先跳过，避免它拆行并生成满宽的空引用框。
+                if (node.children.all { it is BBCodeNode.Text && it.value.isBlank() }) return@forEach
                 flushInline()
                 blocks.add(Block.QuoteBlock(node.children))
             }

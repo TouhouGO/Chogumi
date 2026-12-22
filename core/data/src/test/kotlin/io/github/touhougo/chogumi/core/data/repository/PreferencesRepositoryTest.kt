@@ -170,7 +170,23 @@ class PreferencesRepositoryTest {
     }
 
     @Test
-    fun `appFeatures从四个偏好流唯一派生`() = runTest {
+    fun `Dollars默认关闭_专注时隐藏但保留用户选择`() = runTest {
+        val store = newDataStore()
+        val repo = PreferencesRepository(store)
+        assertEquals(false, repo.appFeatures.first().dollars)
+        repo.setShowDollars(true)
+        assertEquals(true, PreferencesRepository(store).appFeatures.first().dollars)
+        repo.setExperienceMode(io.github.touhougo.chogumi.core.model.ExperienceMode.FOCUS)
+        assertEquals(false, repo.appFeatures.first().dollars)
+        assertEquals(true, repo.showDollars.first())
+        repo.setExperienceMode(io.github.touhougo.chogumi.core.model.ExperienceMode.FULL)
+        assertEquals(true, repo.appFeatures.first().dollars)
+        repo.setShowDollars(false)
+        assertEquals(false, repo.appFeatures.first().dollars)
+    }
+
+    @Test
+    fun `appFeatures从偏好流唯一派生`() = runTest {
         val repo = newRepo()
         assertEquals(
             io.github.touhougo.chogumi.core.model.AppFeatures(community = true, publicRatings = true, coverScores = true, friendMarks = true),
