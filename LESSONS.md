@@ -19,9 +19,9 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 ### 修在模型上，不修在样本上
 
 **可点击的头像在缺图和加载失败时也要保留读屏说明。** 用户仍能操作默认头像，切换到占位图时丢掉描述，会使读屏用户无法区分操作对象。
-- 出事：#79 开发时发现 `PortraitImage» 只给 `AsyncImage» 传入描述，缺图时聊天室的提及操作丢失名称，短信测试还依赖这个空描述。
-- 修好：#79（`94d0357»）让 `MissingImageIcon» 沿用调用方传入的说明，装饰性头像仍然不传描述。
-- Done right：`DollarsPageTest» 和 `PmConversationPageTest» 按提及说明或用户名找到并点击默认头像。
+- 出事：#79 开发时发现 `PortraitImage` 只给 `AsyncImage` 传入描述，缺图时聊天室的提及操作丢失名称，短信测试还依赖这个空描述。
+- 修好：#79（`94d0357`）让 `MissingImageIcon` 沿用调用方传入的说明，装饰性头像仍然不传描述。
+- Done right：`DollarsPageTest` 和 `PmConversationPageTest` 按提及说明或用户名找到并点击默认头像。
 - Seen 1×（2026-12-22）。
 
 **校验在途鉴权探测是否过期时，同步核对会话身份与具体令牌值，不只比会话身份。** `TokenStore.refreshSession` 在同一 `AccountSession` 内轮换访问令牌与刷新令牌：只读诊断发出的 `/v0/me` 在途期间若被其他请求顺带刷新，仅靠 `isCurrent(session)` 仍会判成当前会话，旧令牌的 401 就会把已成功续期的账号误报为登录失效。收到结果后重读当前 `(session, token)` 快照比对——同会话令牌已轮换时只读复核一次（上限两次，绝不触发刷新或清会话），换号或连续轮换时回落本机快照，不以新账号发额外请求也不误报旧 401。
