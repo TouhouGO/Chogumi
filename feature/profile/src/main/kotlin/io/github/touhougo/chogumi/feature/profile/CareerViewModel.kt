@@ -112,6 +112,7 @@ class CareerViewModel(
     private var overallJob: Job? = null
 
     private val isSelf: Boolean get() = currentState.isSelf
+    private val ownerUsername: String? get() = currentState.owner.valueOrNull()?.username?.takeIf { it.isNotBlank() } ?: username
 
     /** 本人：同步失败（自动同步与下拉都算），内容留在原地。 */
     val failures = FailureNotices()
@@ -184,7 +185,7 @@ class CareerViewModel(
         { it.owner },
         afterCollected = {
             if (currentState.owner is Load.Ready) {
-                loadCoverPreview(name)
+                loadCoverPreview(ownerUsername ?: name)
                 if (!summaryOnly) {
                     ContentDomains.forEach(::autoSummarize)
                     refreshOverall()
@@ -211,14 +212,14 @@ class CareerViewModel(
      * 后者让完整统计页与重进的主页直接读缓存：startSummary 同步置 Running，界面不会先闪出「汇总」按钮。
      */
     private fun autoSummarize(type: SubjectType) {
-        val name = username ?: return
+        val name = ownerUsername ?: return
         if (isSelf || currentState.summaries[type] != null) return
         // 还没开始汇总时，careerContentOf 只在「不超过自动上限」时给 Summarizing（超过给 AwaitingConfirm）。
         if (currentState.content(type) is CareerContent.Summarizing || otherCareers.hasCached(name, type)) startSummary(type)
     }
 
     private fun startSummary(type: SubjectType) {
-        val name = username ?: return
+        val name = ownerUsername ?: return
         if (currentState.summaries[type] is OtherSummary.Running) return
         setSummary(type, OtherSummary.Running(SyncProgress(active = true)))
         viewModelScope.launch {
@@ -239,7 +240,7 @@ class CareerViewModel(
      * 之后再汇总一类（点「汇总」、跨年重算）会重新合一次，只有最后一次的结果落下。
      */
     private fun refreshOverall() {
-        val name = username ?: return
+        val name = ownerUsername ?: return
         val summaries = currentState.summaries
         if (summaries.values.any { it is OtherSummary.Running }) return
         val loaded = summaries.filterValues { it is OtherSummary.Loaded }.keys

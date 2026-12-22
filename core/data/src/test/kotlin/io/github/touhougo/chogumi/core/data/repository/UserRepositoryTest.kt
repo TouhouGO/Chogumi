@@ -262,6 +262,57 @@ class UserRepositoryTest {
     }
 
     @Test
+    fun `getUser 从 Dollars 的 UID 解析用户名 后续资料和统计都按用户名取`() = runTest {
+        val site = TestWebSite(userId = 7)
+        site.redirects["/user/42"] = "/user/fixture_user"
+        val requests = ConcurrentRequestRecorder()
+        val dao = FakeUserDao()
+        val repo = profileById(site, dao, requests)
+        val result = repo.getUser("42").first { it !is Load.Pending }
+        assertTrue(result is Load.Ready, "UID 应先解析再请求资料，实际 $result")
+        assertEquals("fixture_user", result.value.username)
+        val paths = requests.map { it.url.encodedPath }.toSet()
+        assertTrue("/v0/users/fixture_user" in paths && "/p1/users/fixture_user" in paths)
+        assertTrue(paths.all { "/users/fixture_user" in it })
+        val cached = repo.getUser("42").first()
+        assertTrue(cached is Load.Ready && cached.fromCache)
+    }
+
+    @Test
+    fun `getUser 数字用户名可直接查且错误重定向不能缓存其他人`() = runTest {
+        val site = TestWebSite(userId = 7)
+        site.pages["/user/42"] = "profile"
+        site.redirects["/user/99"] = "/user/fixture_user"
+        val dao = FakeUserDao()
+        val repo = profileById(site, dao, ConcurrentRequestRecorder(), name = "42")
+        val user = repo.getUser("42").first { it !is Load.Pending }
+        assertTrue(user is Load.Ready && user.value.username == "42")
+        val wrong = profileById(site, dao, ConcurrentRequestRecorder()).getUser("99").first { it !is Load.Pending }
+        assertEquals(Load.Failed(Failure.BadResponse), wrong)
+        assertEquals("42", dao.store[42]?.username)
+    }
+
+    private fun profileById(
+        site: TestWebSite,
+        dao: FakeUserDao,
+        requests: ConcurrentRequestRecorder,
+        name: String = "fixture_user",
+    ): UserRepository {
+        val tokenStore = newStore()
+        val engine = MockEngine { request ->
+            requests.record(request)
+            val content = when (request.url.encodedPath) {
+                "/v0/users/$name" -> meJson
+                "/p1/users/$name" -> p1UserJson
+                else -> return@MockEngine respond("", HttpStatusCode.NotFound)
+            }
+            respond(content.replace("fixture_user", name), HttpStatusCode.OK, headersOf("Content-Type", ContentType.Application.Json.toString()))
+        }
+        val webSessions = testWebSessionRepository(tokenStore, resources.own(site.client))
+        return testUserRepository(resources, UserApi(newClient(engine)), tokenStore, dao, webSessions = webSessions)
+    }
+
+    @Test
     fun `getUser 时间戳为 0 的存量行走一次后台刷新后获得真实时间戳`() = runTest {
         val engine = MockEngine {
             respond(

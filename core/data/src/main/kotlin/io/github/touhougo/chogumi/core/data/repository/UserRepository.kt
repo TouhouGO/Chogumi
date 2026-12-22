@@ -95,12 +95,23 @@ class UserRepository(
         }
     }
 
-    /** 按用户名查看他人资料。公开端点匿名可读；已登录时带上凭据以获得 `isFriend`。 */
+    /** Dollars 等入口只有 UID。资料接口只认用户名，打开时再经公开主页解析，主页与生涯共用一次。 */
     suspend fun getUser(username: String, refresh: Boolean = false): Flow<Load<UserBo>> {
         val session = tokenStore.session()
-        return cachedUser(session, readCache = { userDao.getByUsername(username) }, refresh = refresh) {
+        val uid = username.toIntOrNull()?.takeIf { it > 0 && it.toString() == username }
+        val readCache: suspend () -> UserEntity? = {
+            if (uid == null) userDao.getByUsername(username) else userDao.get(uid)
+        }
+        return cachedUser(session, readCache, refresh) {
             tokenStore.withSessionToken(session) { _, token ->
-                userFetches.fetch(username to token) { withProfile(username, token) { userApi.getUser(username, token) } }
+                userFetches.fetch(username to token) {
+                    val name = uid?.let { outcomeOf { webSessions.usernameOfId(it) }.valueOrNull() } ?: username
+                    withProfile(name, token) {
+                        val user = userApi.getUser(name, token)
+                        if (uid != null && user.id != uid) throw FailureException(Failure.BadResponse)
+                        user
+                    }
+                }
             }
         }
     }

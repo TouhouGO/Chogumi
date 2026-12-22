@@ -259,8 +259,8 @@ class ProfileViewModel(
     /** 看的是不是自己（自己的用户名已在 appEntries 归为 null，见 SignedInAccount.isMe）。决定收藏、动态与社交内容的语义和权限。 */
     val isSelf: Boolean = username.isNullOrBlank()
 
-    /** 目标用户名：看别人时用传入值，看自己时等资料就绪后取资料里的。 */
-    private val targetUsername: String? get() = username?.takeIf { it.isNotBlank() } ?: currentState.user?.username
+    /** 入口可能只传 UID，动态、收藏与社交操作优先用资料返回的用户名。 */
+    private val targetUsername: String? get() = currentState.user?.username?.takeIf { it.isNotBlank() } ?: username?.takeIf { it.isNotBlank() }
 
     /**
      * 这个人的动态（仓库里同一用户的动态各页共享）。这里只读本地，不发请求：
