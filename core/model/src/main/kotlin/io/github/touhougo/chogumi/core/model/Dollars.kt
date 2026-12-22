@@ -1,5 +1,7 @@
 package io.github.touhougo.chogumi.core.model
 
+import java.security.MessageDigest
+
 /** 公共聊天室只保留本次打开的消息。站点的 id 是字符串，同一 id 可能对应不同正文。 */
 data class DollarsMessage(
     val id: String,
@@ -10,7 +12,11 @@ data class DollarsMessage(
     val body: String,
     val mine: Boolean,
 ) {
-    val key: String = "$timestamp:$uid:${id.length}:$id:$body"
+    // 懒列表会保存这个键。正文参与去重，存档只保留定长摘要，编号的长度区分字段边界。
+    val key: String = MessageDigest.getInstance("SHA-256")
+        .digest("$timestamp:$uid:${id.length}:$id:$body".toByteArray())
+        .toHexString()
+
     val name: String get() = userDisplayNameOf(username = "", nickname = nickname, uid = uid)
 }
 
