@@ -17,6 +17,7 @@
 | 最近搜索的账号归属与后台清理 | core:data `SearchRepository`；`maintainRecentSearches` 清理失败时读取仍先认持久归属，下一次会话变化或记录搜索再清；会话本身读不出时退避重读（`TokenStore.recoveringSessions`），读出来之后接着清 |
 | 他人收藏与生涯统计 | core:data `OtherUserCollectionsCache` 按访问会话、对方用户名与作品分类共享数据。全量刷新成功后，较早的筛选结果不能再写回或供新读取复用，后来发起的筛选保留 |
 | 编辑器草稿 | core:reader `ComposerActions` 在点击发送时向 core:data `DraftRepository` 登记提交。任一页面在同账号、同种类、同对象上继续编辑，都使旧提交失去删除权，待写和已落盘的输入同样受保护 |
+| 聊天与短信 | 社区顶栏进入 Dollars。`feature:messages/chat` 只放共用的输入栏和气泡，`dollars/` 管公开发言，`PmInput` 管私信主题和展开编辑。`DollarsHistory` 负责消息合并，`DollarsRepository` 负责读写与账号绑定 |
 | 未读提醒 | core:data `NotificationRepository` 在每次清已读结束时释放该访问代的写入。收尾读不到本机偏好时保留远端结果，角标由后续刷新校准 |
 | 生涯页的同步与同步时刻 | feature:profile `CareerViewModel`；同步时刻是本机读取，失败经 `storageOutcomeOf` 提示，刷新结束、已显示的统计与上次时刻保留 |
 | 统计模块、争议度与布局 | core:model `SubjectStatsLayout` / `SubjectStatsCalculator`（12种数据及全部画法目录，统一可用性与总体标准差）；core:data `StatsLayoutRepository`（全局一份、本地逐行JSON、未知行跳过）；feature:subjectdetails `StatsModuleDrawing`（页面与缩略图的唯一分派），`visibleStatsModules` / `statsTabItems`（画哪些模块、页面的列表项），`StatsArranger`（统计领域草稿）；图的点按层是 core:ui `chart/TapChart.kt`（标记自己画自己，点中谁只由 `markAt` 判，模型在文件开头与[代码规范](../code-standards.md)「统计图」） |
@@ -230,6 +231,8 @@ flowchart LR
   当前的名单藏：页面订阅 `BlockedUsersFeed`，`visibleThread` / `topicFloors` 按它拿掉（楼层号跳号），所以在这一页长按绝交、
   在别处绝交或取消，已显示的楼层当场跟上，不重新取。帖子、时间线、长评这些列表由数据层取时按名单拿掉（`BlockedUsersSource`），
   游标仍按原始页推进；某人的个人时间线、「我的帖子」不过滤。
+- Dollars 公共聊天室走网页 Cookie。进入时校验账号，前台可见时每 1.5 秒请求 `GET /dollars?since_id=…`。首批传 `0`，之后传最近一条消息的 Unix 秒减一。空响应为 JSON `null`。同秒可能追加消息，编号也可能复用，按编号、用户、时间及正文去重，按时间稳定排序。仅在内存保留最近 500 条。
+  `msg` 默认直接送入 BBCode 阅读器，仅 `is_html` 为真时复用网页正文转换。发送前重新核验账号，`POST /dollars?ajax=1` 只提交 `message` 字段。客户端只提交一次，回读发现新增的本人同文消息才清空输入。超时或中断同样只回读，未确认时保留输入。公开发言与短信的草稿、主题和未读计数相互独立。
 - 短信（开放接口没有）全部走网页，以网页为准。读页面（列表、会话）不先开账号页：每个网页都写着登录的是谁（`CHOBITS_UID`），
   是当前账号就用；不是、或页面回跳转，再开账号页确认（失效照常丢掉会话、要账号密码登录）。打开会话网页就算读过，读完重读未读短信。
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`

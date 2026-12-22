@@ -75,6 +75,7 @@ fun PageScaffold(
     titleLoading: Boolean = false,
     floatingActionButton: (@Composable () -> Unit)? = null,
     snackbarHost: (@Composable () -> Unit)? = null,
+    bottomBar: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
     modifier: Modifier = Modifier,
     content: @Composable (PaddingValues) -> Unit,
@@ -135,6 +136,7 @@ fun PageScaffold(
             },
             floatingActionButton = floatingActionButton ?: {},
             snackbarHost = snackbarHost ?: {},
+            bottomBar = bottomBar,
         ) { padding ->
             // 顶栏画在内容上面、列表在它下面滚：封面半截藏在顶栏下时，容器转换只从没被顶栏盖住的那截长出（顶栏随滚动让出的高度跟着变）
             // 顶栏是最下面一条吸顶的东西时，正文滚到它下面就在它下沿出柔边；页面里自己的吸顶条把柔边要走（[BarEdgeFrame]）

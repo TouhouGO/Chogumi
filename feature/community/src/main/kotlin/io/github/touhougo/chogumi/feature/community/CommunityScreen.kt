@@ -84,6 +84,7 @@ fun CommunityScreen(
     onGroupClick: (String) -> Unit,
     onAllGroups: () -> Unit,
     onMyTopics: () -> Unit,
+    onDollars: () -> Unit,
     onConversation: (Int) -> Unit,
     onWrite: () -> Unit,
     /** 点开系统通知时要打开铃铛面板的请求（外壳写、这里取走）。 */
@@ -124,6 +125,7 @@ fun CommunityScreen(
             showNotificationSheet = true
         },
         onMyTopics = onMyTopics,
+        onDollars = onDollars,
         onSelectPage = viewModel::selectPage,
         onOpenPage = { page -> viewModel.open(page, isLoggedIn) },
         onSelectRakuenFilter = viewModel::selectRakuenFilter,
@@ -158,6 +160,7 @@ internal fun CommunityContent(
     onLogin: () -> Unit,
     onOpenNotifications: () -> Unit,
     onMyTopics: () -> Unit,
+    onDollars: () -> Unit,
     onSelectPage: (CommunityPage) -> Unit,
     onOpenPage: (CommunityPage) -> Unit,
     onSelectRakuenFilter: (RakuenFilter) -> Unit,
@@ -213,6 +216,7 @@ internal fun CommunityContent(
                         loginGate = loginGate,
                         onOpenNotifications = onOpenNotifications,
                         onMyTopics = onMyTopics,
+                        onDollars = onDollars,
                     )
                 },
                 pinned = {
@@ -301,7 +305,7 @@ internal fun CommunityContent(
 }
 
 /**
- * 页头：M3 small top app bar，标题 + 我的帖子 + 铃铛。状态栏由外面留出，这里不再避让。
+ * 页头：M3 small top app bar，标题 + 公共聊天室 + 我的帖子 + 铃铛。状态栏由外面留出，这里不再避让。
  * 铃铛用 M3 Small Badge（6dp 圆点）表示有未读（通知与短信合计）。
  */
 @Composable
@@ -311,11 +315,14 @@ private fun CommunityHeader(
     loginGate: LoginGate,
     onOpenNotifications: () -> Unit,
     onMyTopics: () -> Unit,
+    onDollars: () -> Unit,
 ) {
     PageHeaderBar(
         title = stringResource(R.string.community),
         actions = {
-            // 我的帖子只有登录了才有（未登录时顶栏只有铃铛）
+            IconButton(onClick = { loginGate.run(onDollars) }) {
+                Icon(painterResource(R.drawable.sms_filled_24), contentDescription = stringResource(R.string.dollars_open))
+            }
             if (isLoggedIn) {
                 IconButton(onClick = onMyTopics) {
                     Icon(painterResource(R.drawable.account_circle_filled_24), contentDescription = stringResource(R.string.my_topics))

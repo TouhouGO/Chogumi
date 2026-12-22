@@ -158,10 +158,11 @@ fun ComposerSheet(
     maxLength: Int? = null,
     titleField: ComposerTitle = ComposerTitle.NONE,
     pollPalette: List<Int> = emptyList(),
+    fields: ComposerFields? = null,
 ) {
     val opening = remember { splitReactionPoll(initialText, pollPalette) }
-    val subject = rememberTextFieldState(initialTitle)
-    val text = rememberTextFieldState(opening.body)
+    val subject = fields?.title ?: rememberTextFieldState(initialTitle)
+    val text = fields?.body ?: rememberTextFieldState(opening.body)
     var poll by rememberSaveable(stateSaver = ReactionPollDraftSaver) { mutableStateOf(opening.poll) }
     val reportChange by rememberUpdatedState(onChange)
     val composed = { joinReactionPoll(text.text.toString(), poll) }
@@ -169,7 +170,9 @@ fun ComposerSheet(
     val titleFirst = titleField == ComposerTitle.REQUIRED
     val typed = { ComposerDraft(title = if (withTitle) subject.text.toString() else "", text = composed()) }
     // 只报用户的改动：第一拍是打开时（或转屏恢复）的内容，跳过
-    LaunchedEffect(text, subject) { snapshotFlow(typed).drop(1).collect { reportChange(it) } }
+    if (fields == null) {
+        LaunchedEffect(text, subject) { snapshotFlow(typed).drop(1).collect { reportChange(it) } }
+    }
     val written = { typed().let { it.copy(title = it.title.trim()) } }
     var smileys by rememberSaveable { mutableStateOf(false) }
     var previewing by rememberSaveable { mutableStateOf(false) }
@@ -298,12 +301,7 @@ fun ComposerSheet(
                     onClear = { confirmingClear = true },
                 )
             }
-            SmileyArea(
-                open = smileys,
-                onKeyboardRising = { smileys = false },
-            ) {
-                SmileyPanel(onPick = { code -> if (!sending) text.applyEdit { insert(smileyTextOf(code)) } })
-            }
+            ComposerSmileys(text, open = smileys, enabled = !sending, onKeyboardRising = { smileys = false })
         }
     }
 
@@ -690,6 +688,17 @@ private fun SmileyCatalog.Family.labelRes(): Int = when (this) {
     SmileyCatalog.Family.MUSUME -> R.string.smiley_family_musume
     SmileyCatalog.Family.BLAKE -> R.string.smiley_family_blake
     SmileyCatalog.Family.KAOMOJI -> R.string.smiley_family_kaomoji
+}
+
+/** 常驻输入栏与展开的编辑器共用选区、光标和内容，不在两个编辑器之间拷贝草稿。 */
+class ComposerFields(val title: TextFieldState, val body: TextFieldState)
+
+/** 复用同一个表情选择器、键盘交接和选区插入规则。 */
+@Composable
+fun ComposerSmileys(text: TextFieldState, open: Boolean, enabled: Boolean, onKeyboardRising: () -> Unit) {
+    SmileyArea(open = open, onKeyboardRising = onKeyboardRising) {
+        SmileyPanel(onPick = { code -> if (enabled) text.applyEdit { insert(smileyTextOf(code)) } })
+    }
 }
 
 /** 输入框当前的正文与选区。 */

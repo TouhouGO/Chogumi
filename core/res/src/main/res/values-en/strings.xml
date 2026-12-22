@@ -1607,6 +1607,12 @@
     <string name="pm_message_menu">Message actions</string>
     <string name="pm_erase_confirm_title">Delete this message?</string>
     <string name="pm_conversation_not_found">No earlier messages found</string>
+    <string name="pm_message_hint">Message…</string>
+    <string name="pm_expand_editor">Expand editor</string>
+    <string name="pm_latest_thread">Return to latest thread</string>
+    <string name="pm_reply_thread">Replying to “%1$s”</string>
+    <string name="pm_new_subject">New subject “%1$s”</string>
+    <string name="composer_keyboard">Switch to keyboard</string>
     <string name="pm_write">New message</string>
     <string name="pm_write_to">To %1$s</string>
     <string name="pm_write_to_username">To @%1$s</string>
@@ -1765,4 +1771,11 @@
     <string name="episode_open_page">Open as page</string>
     <string name="settings_comment_sort">Comment sort</string>
     <string name="comment_sort_remember">Last chosen</string>
+    <string name="dollars_title">Dollars</string>
+    <string name="dollars_open">Dollars public chat</string>
+    <string name="dollars_public">Public chat visible to everyone</string>
+    <string name="dollars_hint">Post publicly…</string>
+    <string name="dollars_empty">No messages yet</string>
+    <string name="dollars_mention">Mention %1$s</string>
+    <string name="pm_compose_topic">Edit message subject</string>
 </resources>

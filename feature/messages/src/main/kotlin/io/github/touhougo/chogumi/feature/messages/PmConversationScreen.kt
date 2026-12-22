@@ -1,8 +1,6 @@
 package io.github.touhougo.chogumi.feature.messages
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,9 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -34,9 +36,6 @@ import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.model.userKeyOrNull
-import io.github.touhougo.chogumi.core.reader.ComposerSheet
-import io.github.touhougo.chogumi.core.reader.ComposerTitle
-import io.github.touhougo.chogumi.core.reader.ReplyFab
 import io.github.touhougo.chogumi.core.reader.rememberBodyCopier
 import io.github.touhougo.chogumi.core.reader.userTitleLink
 import io.github.touhougo.chogumi.core.res.R
@@ -50,20 +49,19 @@ import io.github.touhougo.chogumi.core.ui.composables.AppDropdownMenu
 import io.github.touhougo.chogumi.core.ui.composables.AppMenuItem
 import io.github.touhougo.chogumi.core.ui.composables.ConfirmDialog
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
-import io.github.touhougo.chogumi.core.ui.composables.FabClearance
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.composables.PageScaffold
 import io.github.touhougo.chogumi.core.ui.composables.RetryError
-import io.github.touhougo.chogumi.core.ui.composables.SkeletonTextSample
+import io.github.touhougo.chogumi.feature.messages.chat.ChatSkeleton
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
  * 短信会话页（[key]：一个会话，或写给一个人）：顶栏是对方（头像 + 名字，有主页身份时可点进对方主页）；下面整段会话从旧到新，
- * 打开时停在最新一封（列表倒排，新信、图片加载都不把底部顶走）。可回复会话的每条线开头主题标签可点回复那条线、右下「回复」FAB
- * 回复最新那条线；没有回复表单的只读或系统会话不显示回复 FAB 且主题标签不可点。
- * 回复面板是同一个编辑器（[ComposerSheet]）：主题可填可不填，填了就是在这个会话里开新主题；正文 ≤ 1000 字（网页的上限），
+ * 打开时停在最新一封（列表倒排，新信、图片加载都不把底部顶走）。可回复会话的每条线开头主题标签可点回复那条线、底部输入栏默认
+ * 回复最新那条线；没有回复表单的只读或系统会话不显示输入栏且主题标签不可点。
+ * 输入栏与展开的编辑器（[PmInput]）共用文字、光标和草稿：主题可填可不填，填了就是在这个会话里开新主题；正文 ≤ 1000 字（网页的上限），
  * 不用人机验证。长按一封：复制、删除（先确认；只从自己的短信里删）。删的是最后一封，会话不在了，回到上一页。
  * 写给一个人而没找到会话时，页面是一句「没有找到之前的短信」，编辑器写的是第一封；发出去后页面就是网页跳去的那段会话。
  * 回到这一页时重读一次（对方回了信），没有下拉刷新：倒排的列表顶上是最早的信，下拉要先翻到最早。
@@ -83,6 +81,10 @@ fun PmConversationScreen(
         viewModel.refresh()
         onPauseOrDispose { }
     }
+    val writable = state.chat.valueOrNull()?.canReply == true
+    LaunchedEffect(viewModel, writable) {
+        if (writable && state.composer.target == null) viewModel.reply()
+    }
     PmConversationPage(
         state = state,
         failures = viewModel.failures,
@@ -99,7 +101,10 @@ fun PmConversationScreen(
             }
         },
         onSend = { draft, onSent -> viewModel.composer.send(draft, token = "") { onSent() } },
-        onCloseComposer = viewModel.composer::close,
+        onCloseComposer = {
+            viewModel.composer.close()
+            viewModel.reply()
+        },
         onComposerChange = viewModel.composer::edit,
     )
 }
@@ -107,7 +112,7 @@ fun PmConversationScreen(
 /**
  * 会话页的画面（[PmConversationScreen] 接上 ViewModel）：写操作（回复、删除）都过 [gate]。
  *
- * @param onReply 打开回复面板，回复那条线（null = 最新那条线）。
+ * @param onReply 绑定输入栏，回复那条线（null = 最新那条线）。
  * @param onErase 确认后删掉这一封。
  * @param onSend 发出回复面板里写好的内容；发出去、会话重读完调 `onSent`。
  * @param onComposerChange 回复面板里的字变了（存草稿，关掉面板再打开还在）。
@@ -139,6 +144,9 @@ internal fun PmConversationPage(
     val peer = chat?.peer
     val peerProfileKey = peer?.let { userKeyOrNull(it.username, it.id) }
     val canReply = chat?.canReply == true
+    val target = state.composer.target
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (!expanded) FailureNoticeEffect(composerFailures, snackbar)
     FailureNoticeEffect(failures, snackbar)
 
     PageScaffold(
@@ -150,14 +158,41 @@ internal fun PmConversationPage(
             null
         },
         titleLoading = state.chat is Load.Pending,
-        floatingActionButton = {
-            if (canReply) ReplyFab { gate.run { onReply(null) } }
+        actions = {
+            if (canReply) {
+                IconButton(
+                    onClick = { gate.run { if (target == null) onReply(null) else expanded = true } },
+                    enabled = !state.composer.sending,
+                ) {
+                    Icon(painterResource(R.drawable.edit_24), stringResource(R.string.pm_compose_topic))
+                }
+            }
+        },
+        bottomBar = {
+            if (peer != null && canReply && target != null) {
+                key(target.draftKey) {
+                    PmInput(
+                        peer = displayNameOf(peer),
+                        target = target,
+                        latest = conversation?.replyThreadId,
+                        state = state.composer,
+                        failures = composerFailures,
+                        expanded = expanded,
+                        onExpand = { expanded = it },
+                        gate = gate,
+                        onLatest = { onReply(null) },
+                        onChange = onComposerChange,
+                        onSent = onCloseComposer,
+                        onSend = { draft -> onSend(draft) { scope.launch { listState.scrollToItem(0) } } },
+                    )
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val modifier = Modifier.fillMaxSize().padding(padding)
         when (sectionStateOf(state.chat) { it?.conversation == null || it.conversation.messages.isEmpty() }) {
-            SectionState.LOADING -> PmConversationSkeleton(modifier)
+            SectionState.LOADING -> ChatSkeleton(modifier)
             SectionState.ERROR -> Box(modifier, contentAlignment = Alignment.Center) {
                 state.chat.failureOrNull()?.let { RetryError(it, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true) }
             }
@@ -171,7 +206,7 @@ internal fun PmConversationPage(
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = if (canReply) FabClearance else 16.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
                     modifier = modifier,
                 ) {
                     items(rows, key = { it.key }) { row ->
@@ -222,42 +257,4 @@ internal fun PmConversationPage(
             icon = R.drawable.delete_24,
         )
     }
-
-    val target = state.composer.target
-    if (peer != null && target != null) {
-        ComposerSheet(
-            title = stringResource(if (target.threadId == null) R.string.pm_write_to else R.string.composer_reply_floor, displayNameOf(peer)),
-            sending = state.composer.sending,
-            sent = state.composer.sent,
-            failures = composerFailures,
-            onDismiss = onCloseComposer,
-            onSend = gate.guard { draft: ComposerDraft, _: String ->
-                // 发出后会话已经重读，新信在最下面：落到最新一封
-                onSend(draft) { scope.launch { listState.scrollToItem(0) } }
-            },
-            initialTitle = state.composer.title,
-            initialText = state.composer.text,
-            onChange = onComposerChange,
-            verify = false,
-            quote = target.quote,
-            maxLength = PM_MAX_LENGTH,
-            titleField = ComposerTitle.OPTIONAL,
-        )
-    }
 }
-
-/** 整页骨架：几封交替的气泡，自己的、对方的各几行。 */
-@Composable
-private fun PmConversationSkeleton(modifier: Modifier) {
-    // 与倒排的列表一样贴着底部排：内容到了，最新的几封落在骨架原来的位置
-    Column(modifier.clipToBounds().padding(bottom = FabClearance), verticalArrangement = Arrangement.Bottom) {
-        SKELETON_BUBBLES.forEach { (mine, sample) -> PmBubbleSkeleton(mine, sample) }
-    }
-}
-
-/** 骨架里的几封：谁发的、样例有几个字（样例字只用来排出真气泡的高度，不显示）。 */
-private val SKELETON_BUBBLES = listOf(false to 20, true to 8, false to 44, true to 24, false to 12)
-    .map { (mine, length) -> mine to SkeletonTextSample.repeat(length) }
-
-/** 一封短信正文的字数上限（网页写信框的上限）。 */
-private const val PM_MAX_LENGTH = 1000

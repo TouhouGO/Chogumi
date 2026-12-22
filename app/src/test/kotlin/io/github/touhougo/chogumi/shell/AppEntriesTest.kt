@@ -59,6 +59,7 @@ class AppEntriesTest {
         Route.UserIndexes("fixture_user", createdCount = 1, collectedCount = 2),
         Route.IndexDetails(1),
         Route.UserCareer(null, SubjectType.ANIME),
+        Route.Dollars,
         Route.PmConversation(1),
         Route.PmWrite(),
     )

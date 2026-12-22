@@ -59,6 +59,8 @@ ICONS: dict[str, tuple[str, bool]] = {
     "cancel": ("cancel", False),
     "cancel_filled": ("cancel", True),
     "chat": ("chat", False),
+    "sms_filled": ("sms", True),
+    "keyboard": ("keyboard", False),
     "chat_filled": ("chat", True),
     "check": ("check", False),
     "check_circle": ("check_circle", False),

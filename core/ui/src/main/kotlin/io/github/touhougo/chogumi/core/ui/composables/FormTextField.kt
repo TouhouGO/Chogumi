@@ -99,11 +99,13 @@ fun FormTextField(
     inputTransformation: InputTransformation? = null,
     inDialog: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     TextField(
         state = state,
+        leadingIcon = leadingIcon,
         modifier = modifier.formFieldRing(interactionSource, isError),
         enabled = enabled,
         textStyle = textStyle,

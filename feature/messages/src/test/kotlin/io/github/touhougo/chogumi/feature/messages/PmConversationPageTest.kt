@@ -1,12 +1,13 @@
 package io.github.touhougo.chogumi.feature.messages
 
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.touhougo.chogumi.core.common.draft.ComposerDraft
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.model.PmConversation
@@ -30,10 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/**
- * 会话页的写操作从界面到请求：长按一封 → 删除 → 确认，交出去的是那一封；点主题标签回复那条线，FAB 回复最新那条。
- * 写给一个人而没有会话时：一句空态，FAB 写第一封，编辑器的标题是「写给 某某」。
- */
+/** 会话输入、指定主题与长按操作；系统与只读消息没有发送入口。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], qualifiers = "zh-w400dp-h900dp")
 class PmConversationPageTest {
@@ -54,10 +53,14 @@ class PmConversationPageTest {
         replyThreadId = 500003,
     )
     private val erased = mutableListOf<PmMessage>()
+    private val outgoing = mutableListOf<ComposerDraft>()
     private val replies = mutableListOf<Int?>()
 
     private fun setPage(
-        state: PmConversationUiState = PmConversationUiState(chat = Load.Ready(PmChat(conversation.peer, conversation))),
+        state: PmConversationUiState = PmConversationUiState(
+            chat = Load.Ready(PmChat(conversation.peer, conversation)),
+            composer = ComposerState(target = replyTargetOf(conversation, conversation.replyThreadId, conversation.peer.id)),
+        ),
         onUserClick: (String) -> Unit = {},
     ) {
         composeRule.setContent {
@@ -73,7 +76,7 @@ class PmConversationPageTest {
                         onRetry = {},
                         onReply = { replies += it },
                         onErase = { erased += it },
-                        onSend = { _, _ -> },
+                        onSend = { draft, _ -> outgoing += draft },
                         onCloseComposer = {},
                         onComposerChange = {},
                     )
@@ -96,34 +99,35 @@ class PmConversationPageTest {
     }
 
     @Test
-    fun 点主题标签回复那条线_FAB回复最新那条() {
+    fun 会话直接输入多行并发送_无需先点回复() {
         setPage()
+        composeRule.onNodeWithContentDescription("回复").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("发送").assertIsNotEnabled()
+        composeRule.onNodeWithText("输入消息…").performTextInput("周六见\n\n好呀")
+        composeRule.onNodeWithContentDescription("发送").performClick()
+        assertEquals(listOf(ComposerDraft("", "周六见\n\n好呀")), outgoing)
+    }
 
+    @Test
+    fun 点主题标签回复那条线() {
+        setPage()
         composeRule.onNodeWithText("第一个主题").performClick()
-        composeRule.onNodeWithContentDescription("回复").performClick()
-
-        assertEquals(listOf(500001, null), replies)
+        assertEquals(listOf(500001), replies)
     }
 
     @Test
-    fun 没有会话时是一句空态_FAB写第一封() {
-        setPage(PmConversationUiState(chat = Load.Ready(PmChat(conversation.peer, conversation = null))))
-
-        composeRule.onNodeWithText("没有找到之前的短信").assertExists()
-        composeRule.onNodeWithContentDescription("回复").performClick()
-        assertEquals(listOf<Int?>(null), replies)
-    }
-
-    @Test
-    fun 写第一封的编辑器标题是写给对方() {
+    fun 没有会话也能直接写第一封_展开后能继续写和添加主题() {
         setPage(
             PmConversationUiState(
                 chat = Load.Ready(PmChat(conversation.peer, conversation = null)),
                 composer = ComposerState(target = PmReplyTarget(receiver = "400100", receiverId = 400100, threadId = null, quote = null)),
             ),
         )
-
+        composeRule.onNodeWithText("写给 anonymous").assertDoesNotExist()
+        composeRule.onNodeWithText("输入消息…").performTextInput("你好")
+        composeRule.onNodeWithContentDescription("展开编辑器").performClick()
         composeRule.onNodeWithText("写给 anonymous").assertExists()
+        composeRule.onNodeWithText("你好").assertExists()
     }
 
     @Test
@@ -158,6 +162,7 @@ class PmConversationPageTest {
         )
 
         composeRule.onNodeWithContentDescription("回复").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("发送").assertDoesNotExist()
         composeRule.onNodeWithText("条目收录提醒").assertHasNoClickAction()
         composeRule.onNodeWithText("系统通知").assertHasNoClickAction()
         // 整页除返回键外没有任何可点元素（标题、气泡头像、主题标签均不可点）
@@ -186,17 +191,12 @@ class PmConversationPageTest {
         )
 
         composeRule.onNodeWithText("Alice").performClick()
-        composeRule.onNode(
-            hasClickAction() and SemanticsMatcher("气泡头像") { node ->
-                node.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() &&
-                    node.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty()
-            },
-        ).performClick()
+        // 默认头像也要有可读的用户名称。排除同时包含标题文字的顶栏。
+        composeRule.onNode(hasClickAction() and hasContentDescription("Alice") and !hasText("Alice")).performClick()
         composeRule.onNodeWithText("问候").performClick()
-        composeRule.onNodeWithContentDescription("回复").performClick()
 
         assertEquals(listOf("alice", "alice"), opened)
-        assertEquals(listOf(500001, null), replies)
+        assertEquals(listOf(500001), replies)
     }
 
     @Test
@@ -217,6 +217,7 @@ class PmConversationPageTest {
         )
 
         composeRule.onNodeWithContentDescription("回复").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("发送").assertDoesNotExist()
         composeRule.onNodeWithText("历史记录").assertHasNoClickAction()
         composeRule.onNodeWithText("Alice").performClick()
 
