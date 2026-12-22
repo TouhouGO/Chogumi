@@ -751,6 +751,16 @@ class SettingsViewModelNsfwTest {
     }
 
     @Test
+    fun `显示Dollars开关读写同一偏好`() = runBlocking {
+        val h = harness { privacy(allowNsfw = true) }
+        h.awaitCollectorsRead()
+        h.prefs.onShowDollarsChange(true)
+        h.awaitStoredThenShown(true, h.preferencesRepository.showDollars) { it.showDollars }
+        h.prefs.onShowDollarsChange(false)
+        h.awaitStoredThenShown(false, h.preferencesRepository.showDollars) { it.showDollars }
+    }
+
+    @Test
     fun `公共评分切换后偏好与界面都到达最终态`() = runBlocking {
         val h = harness { privacy(allowNsfw = true) }
 

@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.feature.community
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.touhougo.chogumi.core.ui.common.LocalAppFeatures
 import io.github.touhougo.chogumi.core.ui.common.navigation.CommunityPage
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import org.junit.Assert.assertEquals
@@ -37,42 +39,50 @@ class CommunityScreenFeedTest {
     private var roomOpens = 0
     private val openedPages = mutableListOf<CommunityPage>()
 
-    private fun show() {
+    private fun show(showDollars: Boolean = false) {
         compose.setContent {
             ChogumiTheme {
                 val snackbar = remember { SnackbarHostState() }
-                CommunityContent(
-                    state = state,
-                    isLoggedIn = isLoggedIn,
-                    unreadCount = 0,
-                    snackbar = snackbar,
-                    onLogin = { loginCalls++ },
-                    onOpenNotifications = {},
-                    onDollars = { roomOpens++ },
-                    onMyTopics = {},
-                    onSelectPage = { page -> state = state.copy(page = page) },
-                    onOpenPage = { page -> openedPages += page },
-                    onSelectRakuenFilter = {},
-                    onRefreshPage = {},
-                    onRetryPage = {},
-                    onLoadMorePage = {},
-                    onMuteGroup = {},
-                    onGroupClick = {},
-                    onAllGroups = {},
-                    feedContent = { _, publishRequests ->
-                        LaunchedEffect(publishRequests) {
-                            publishRequests.collect { publishSignals++ }
-                        }
-                        Text("FEED_SLOT_CONTENT")
-                    },
-                )
+                CompositionLocalProvider(LocalAppFeatures provides LocalAppFeatures.current.copy(dollars = showDollars)) {
+                    CommunityContent(
+                        state = state,
+                        isLoggedIn = isLoggedIn,
+                        unreadCount = 0,
+                        snackbar = snackbar,
+                        onLogin = { loginCalls++ },
+                        onOpenNotifications = {},
+                        onDollars = { roomOpens++ },
+                        onMyTopics = {},
+                        onSelectPage = { page -> state = state.copy(page = page) },
+                        onOpenPage = { page -> openedPages += page },
+                        onSelectRakuenFilter = {},
+                        onRefreshPage = {},
+                        onRetryPage = {},
+                        onLoadMorePage = {},
+                        onMuteGroup = {},
+                        onGroupClick = {},
+                        onAllGroups = {},
+                        feedContent = { _, publishRequests ->
+                            LaunchedEffect(publishRequests) {
+                                publishRequests.collect { publishSignals++ }
+                            }
+                            Text("FEED_SLOT_CONTENT")
+                        },
+                    )
+                }
             }
         }
     }
 
     @Test
-    fun 社区顶栏只有一个公开聊天入口且游客先登录() {
+    fun 默认不显示聊天室() {
         show()
+        compose.onNodeWithContentDescription("Dollars 公共聊天室").assertDoesNotExist()
+    }
+
+    @Test
+    fun 社区顶栏只有一个公开聊天入口且游客先登录() {
+        show(showDollars = true)
         val button = compose.onNodeWithContentDescription("Dollars 公共聊天室")
         button.assertIsDisplayed().performClick()
         compose.runOnIdle {

@@ -37,6 +37,7 @@ data class PreferenceSettingsUiState(
     val experienceMode: ExperienceMode = ExperienceMode.FULL,
     /** 名字旁画不画「好友」小牌：本地偏好，只在完整模式下起作用。 */
     val showFriendMarks: Boolean = true,
+    val showDollars: Boolean = false,
     /** 进入评论区时的初始排序偏好：本地偏好，只在完整模式下起作用。 */
     val commentSortPreference: CommentSortPreference = CommentSortPreference.DEFAULT,
     /** 是否显示公共评分：本地偏好，与体验模式正交。 */
@@ -68,6 +69,7 @@ interface PreferenceSettingsActions {
 
     /** 好友标识开关切换：关闭时任何地方都不画「好友」小牌。 */
     fun onShowFriendMarksChange(value: Boolean)
+    fun onShowDollarsChange(value: Boolean)
 
     /** 评论排序偏好变更。 */
     fun onCommentSortPreferenceChange(value: CommentSortPreference)
@@ -163,6 +165,10 @@ class PreferenceSettingsViewModel(
         viewModelScope.launchWrite(failures) { preferencesRepository.setExperienceMode(value) }
     }
 
+    override fun onShowDollarsChange(value: Boolean) {
+        viewModelScope.launchWrite(failures) { preferencesRepository.setShowDollars(value) }
+    }
+
     /** 切换好友标识：只写偏好，界面状态只从 `preferencesRepository.showFriendMarks` 的 collect 来（单一真源）。 */
     override fun onShowFriendMarksChange(value: Boolean) {
         viewModelScope.launchWrite(failures) { preferencesRepository.setShowFriendMarks(value) }
@@ -233,6 +239,7 @@ class PreferenceSettingsViewModel(
                 mirror(preferencesRepository.refreshRate) { copy(refreshRate = it) },
                 mirror(preferencesRepository.experienceMode) { copy(experienceMode = it) },
                 mirror(preferencesRepository.showFriendMarks) { copy(showFriendMarks = it) },
+                mirror(preferencesRepository.showDollars) { copy(showDollars = it) },
                 mirror(preferencesRepository.commentSortPreference) { copy(commentSortPreference = it) },
                 mirror(preferencesRepository.showPublicRatings) { copy(showPublicRatings = it) },
                 mirror(preferencesRepository.showCoverScores) { copy(showCoverScores = it) },

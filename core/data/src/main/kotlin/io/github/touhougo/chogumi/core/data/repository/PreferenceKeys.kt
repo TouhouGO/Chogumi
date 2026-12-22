@@ -33,6 +33,7 @@ object PreferenceKeys {
 
     /** 名字旁画不画「好友」小牌（[PreferencesRepository.showFriendMarks]）：默认 true；专注模式下不起作用。 */
     val SHOW_FRIEND_MARKS = booleanPreferencesKey("pref_show_friend_marks")
+    val SHOW_DOLLARS = booleanPreferencesKey("pref_show_dollars")
 
     /** 评论排序偏好（`CommentSortPreference` 的名字）；读盘经 `PreferencesRepository` 的 `enumOr` 收敛。 */
     val COMMENT_SORT_PREFERENCE = stringPreferencesKey("pref_comment_sort_preference")

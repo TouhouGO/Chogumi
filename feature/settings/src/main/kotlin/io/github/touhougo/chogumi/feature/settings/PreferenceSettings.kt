@@ -122,7 +122,7 @@ internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: Prefe
  */
 @Composable
 internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> {
-    val features = appFeatures(state.experienceMode, state.showPublicRatings, state.showCoverScores, state.showFriendMarks)
+    val features = appFeatures(state.experienceMode, state.showPublicRatings, state.showCoverScores, state.showFriendMarks, state.showDollars)
     return listOf(
         SettingsGroup(
             key = "public_ratings",
@@ -160,6 +160,16 @@ internal fun ratingsCommunityGroups(state: PreferenceSettingsUiState, actions: P
                     FriendMarksRow(
                         index, count, state.showFriendMarks, features.community,
                         actions::onShowFriendMarksChange,
+                    )
+                },
+                { index, count ->
+                    SwitchRow(
+                        index = index,
+                        count = count,
+                        title = stringResource(R.string.settings_show_dollars),
+                        checked = state.showDollars,
+                        onCheckedChange = actions::onShowDollarsChange,
+                        enabled = features.community,
                     )
                 },
                 { index, count ->

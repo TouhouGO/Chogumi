@@ -25,10 +25,11 @@ data class AppFeatures(
     val publicRatings: Boolean,
     val coverScores: Boolean,
     val friendMarks: Boolean,
+    val dollars: Boolean = false,
 )
 
 /**
- * 体验模式 + 公共评分开关 + 封面评分开关 + 好友标识开关 → 功能可见性 —— **全仓唯一的可见性判定函数**。
+ * 体验模式 + 公共评分开关 + 封面评分开关 + 好友标识开关 + Dollars 开关 → 功能可见性 —— **全仓唯一的可见性判定函数**。
  *
  * 专注模式（[ExperienceMode.FOCUS]）只管社区功能（community = (mode == FULL)），公共评分由独立开关
  * [showPublicRatings] 决定（两种模式下都可开关）。封面上的分数角标还要 [showCoverScores] 开着：
@@ -42,16 +43,18 @@ data class AppFeatures(
  * | FULL | false | 任意 | true | false | false |
  * | FOCUS | 同上 | 同上 | false | 同上 | 同上 |
  *
- * friendMarks = community 且 [showFriendMarks]。
+ * friendMarks = community 且 [showFriendMarks]。Dollars 只在社区可用且用户开启 [showDollars] 后显示。
  */
 fun appFeatures(
     mode: ExperienceMode,
     showPublicRatings: Boolean,
     showCoverScores: Boolean,
     showFriendMarks: Boolean,
+    showDollars: Boolean = false,
 ): AppFeatures = AppFeatures(
     community = mode == ExperienceMode.FULL,
     publicRatings = showPublicRatings,
     coverScores = showPublicRatings && showCoverScores,
     friendMarks = mode == ExperienceMode.FULL && showFriendMarks,
+    dollars = mode == ExperienceMode.FULL && showDollars,
 )

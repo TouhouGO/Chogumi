@@ -41,10 +41,10 @@ internal fun ChatInput(
     enabled: Boolean,
     send: Gated<() -> Unit>,
     maxLength: Int? = null,
+    focus: FocusRequester = remember { FocusRequester() },
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = remember { FocusRequester() }
     var smileys by remember { mutableStateOf(false) }
     val over = maxLength != null && body.text.length > maxLength
     BackHandler(enabled = smileys) { smileys = false }
