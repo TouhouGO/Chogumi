@@ -1609,6 +1609,12 @@
     <string name="pm_message_menu">短信操作</string>
     <string name="pm_erase_confirm_title">删除这条短信？</string>
     <string name="pm_conversation_not_found">没有找到之前的短信</string>
+    <string name="pm_message_hint">输入消息…</string>
+    <string name="pm_expand_editor">展开编辑器</string>
+    <string name="pm_latest_thread">返回最新话题</string>
+    <string name="pm_reply_thread">回复「%1$s」</string>
+    <string name="pm_new_subject">新主题「%1$s」</string>
+    <string name="composer_keyboard">切换到键盘</string>
     <string name="pm_write">写信</string>
     <string name="pm_write_to">写给 %1$s</string>
     <string name="pm_write_to_username">写给 @%1$s</string>
@@ -1764,4 +1770,11 @@
     <string name="episode_open_page">展开为页面</string>
     <string name="settings_comment_sort">评论排序</string>
     <string name="comment_sort_remember">记忆上次</string>
+    <string name="dollars_title">Dollars</string>
+    <string name="dollars_open">Dollars 公共聊天室</string>
+    <string name="dollars_public">公共聊天室，所有人可见</string>
+    <string name="dollars_hint">公开发言…</string>
+    <string name="dollars_empty">还没有发言</string>
+    <string name="dollars_mention">提及 %1$s</string>
+    <string name="pm_compose_topic">编辑短信主题</string>
 </resources>

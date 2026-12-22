@@ -54,6 +54,7 @@ import io.github.touhougo.chogumi.feature.login.SignInPrompt
 import io.github.touhougo.chogumi.feature.messages.PmChatKey
 import io.github.touhougo.chogumi.feature.messages.PmConversationScreen
 import io.github.touhougo.chogumi.feature.messages.PmWriteScreen
+import io.github.touhougo.chogumi.feature.messages.dollars.DollarsScreen
 import io.github.touhougo.chogumi.feature.monodetails.MonoDetailsScreen
 import io.github.touhougo.chogumi.feature.monodetails.MonoRelationsListScreen
 import io.github.touhougo.chogumi.feature.monodetails.MonoWorksScreen
@@ -268,6 +269,7 @@ internal fun appEntries(
                 onGroupClick = toGroup,
                 onAllGroups = { navigate(Route.AllGroups) },
                 onMyTopics = { navigate(Route.MyTopics) },
+                onDollars = { navigate(Route.Dollars) },
                 onConversation = { navigate(Route.PmConversation(it)) },
                 onWrite = { navigate(Route.PmWrite()) },
                 inboxRequests = inboxRequests,
@@ -497,6 +499,9 @@ internal fun appEntries(
                 onEntryClick = { target -> navigate(indexTargetRoute(target)) },
                 onUserClick = toUser,
             )
+        }
+        entry<Route.Dollars> {
+            DollarsScreen(isLoggedIn = isLoggedIn, onLogin = toLogin, onBack = goBack, onUserClick = toUser)
         }
         // ---- 站内短信 ----
         entry<Route.PmConversation> {

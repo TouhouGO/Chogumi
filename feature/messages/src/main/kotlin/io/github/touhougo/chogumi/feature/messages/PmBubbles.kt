@@ -1,30 +1,18 @@
 package io.github.touhougo.chogumi.feature.messages
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.touhougo.chogumi.core.common.bbcode.BBCodeParser
 import io.github.touhougo.chogumi.core.model.PmThread
 import io.github.touhougo.chogumi.core.model.UserBo
 import io.github.touhougo.chogumi.core.model.displayNameOf
@@ -35,9 +23,15 @@ import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
 import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
 import io.github.touhougo.chogumi.core.ui.composables.MetaText
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
-import io.github.touhougo.chogumi.core.ui.composables.SkeletonStandIn
 import io.github.touhougo.chogumi.core.ui.composables.relativeTimeText
-import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
+
+import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
+import io.github.touhougo.chogumi.feature.messages.chat.BUBBLE_WIDTH_FRACTION
+import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
+import io.github.touhougo.chogumi.feature.messages.chat.BubbleGap
+import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
+import io.github.touhougo.chogumi.feature.messages.chat.ChatBody
+import io.github.touhougo.chogumi.feature.messages.chat.RunGap
 
 // 会话页的气泡与主题标签（设计决定，not in M3：M3 没有聊天气泡组件）。
 // 对方在左、`surfaceContainerHigh`；自己在右、`secondaryContainer`（都是 tonal 色，不用黑白气泡）。气泡最宽为行宽的 4/5，
@@ -74,8 +68,7 @@ internal fun PmBubbleRow(
                     longPressLabel = stringResource(R.string.pm_message_menu),
                 ),
             ) {
-                val ast = remember(message.body) { BBCodeParser.parse(message.body) }
-                BBCodeText(ast = ast, style = ReaderTypography.comment, onUserClick = onUserClick)
+                ChatBody(message.body, onUserClick)
             }
             menu()
         }
@@ -86,16 +79,6 @@ internal fun PmBubbleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
             )
-        }
-    }
-}
-
-/** 加载中的一封：真气泡排一段样例文字、不可见，上面盖同大的色块（[SkeletonStandIn]），几何与真气泡同源。 */
-@Composable
-internal fun PmBubbleSkeleton(mine: Boolean, sample: String) {
-    BubbleRowFrame(mine = mine, avatar = if (mine) null else ({ SkeletonStandIn { CircleAvatar(null, null, AvatarSize) } }), top = RunGap) {
-        SkeletonStandIn {
-            BubbleFrame(mine = mine) { Text(sample, style = ReaderTypography.comment) }
         }
     }
 }
@@ -127,45 +110,3 @@ internal fun PmThreadLabel(thread: PmThread, onReply: (() -> Unit)?) {
         }
     }
 }
-
-/** 气泡这一行的外框：左右留页边，对方的头像格（一组里后面几封留同宽的空），气泡区最宽 4/5，自己的靠右。 */
-@Composable
-private fun BubbleRowFrame(mine: Boolean, avatar: (@Composable () -> Unit)?, top: Dp, content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = ChogumiDimens.ScreenPadding, end = ChogumiDimens.ScreenPadding, top = top),
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-    ) {
-        if (!mine) {
-            Box(Modifier.width(AvatarSize)) { avatar?.invoke() }
-            Spacer(Modifier.width(AvatarGap))
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(BUBBLE_WIDTH_FRACTION),
-            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-        ) { content() }
-    }
-}
-
-/** 气泡本身：tonal 底色、圆角、内边距；里面的字色随底色（[contentColorFor]）。 */
-@Composable
-private fun BubbleFrame(mine: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val container = if (mine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    Box(
-        modifier
-            .clip(MaterialTheme.shapes.large)
-            .background(container)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        CompositionLocalProvider(LocalContentColor provides contentColorFor(container)) { content() }
-    }
-}
-
-private val AvatarSize = 32.dp
-private val AvatarGap = 8.dp
-
-/** 同一组里两封之间、两组之间的间距（设计决定，not in M3）。 */
-private val BubbleGap = 2.dp
-private val RunGap = 12.dp
-
-/** 气泡区最宽占行宽的比例（设计决定，not in M3）。 */
-private const val BUBBLE_WIDTH_FRACTION = 0.8f

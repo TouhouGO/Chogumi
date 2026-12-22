@@ -34,6 +34,7 @@ class CommunityScreenFeedTest {
     private var isLoggedIn by mutableStateOf(true)
     private var loginCalls = 0
     private var publishSignals = 0
+    private var roomOpens = 0
     private val openedPages = mutableListOf<CommunityPage>()
 
     private fun show() {
@@ -47,6 +48,7 @@ class CommunityScreenFeedTest {
                     snackbar = snackbar,
                     onLogin = { loginCalls++ },
                     onOpenNotifications = {},
+                    onDollars = { roomOpens++ },
                     onMyTopics = {},
                     onSelectPage = { page -> state = state.copy(page = page) },
                     onOpenPage = { page -> openedPages += page },
@@ -65,6 +67,22 @@ class CommunityScreenFeedTest {
                     },
                 )
             }
+        }
+    }
+
+    @Test
+    fun 社区顶栏只有一个公开聊天入口且游客先登录() {
+        show()
+        val button = compose.onNodeWithContentDescription("Dollars 公共聊天室")
+        button.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, roomOpens)
+            isLoggedIn = false
+        }
+        button.performClick()
+        compose.runOnIdle {
+            assertEquals(1, roomOpens)
+            assertEquals(1, loginCalls)
         }
     }
 

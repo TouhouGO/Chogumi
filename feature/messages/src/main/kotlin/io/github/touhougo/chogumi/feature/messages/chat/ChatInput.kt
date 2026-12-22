@@ -1,0 +1,92 @@
+package io.github.touhougo.chogumi.feature.messages.chat
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.touhougo.chogumi.core.reader.ComposerSmileys
+import io.github.touhougo.chogumi.core.res.R
+import io.github.touhougo.chogumi.core.ui.common.Gated
+import io.github.touhougo.chogumi.core.ui.composables.FormTextField
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
+
+/** 仅负责输入、表情、键盘和发送手势。主题、发言权限与提交结果各归所属页面。 */
+@Composable
+internal fun ChatInput(
+    body: TextFieldState,
+    hint: String,
+    enabled: Boolean,
+    send: Gated<() -> Unit>,
+    maxLength: Int? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { FocusRequester() }
+    var smileys by remember { mutableStateOf(false) }
+    val over = maxLength != null && body.text.length > maxLength
+    BackHandler(enabled = smileys) { smileys = false }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = ChogumiDimens.ScreenPadding)) {
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FormTextField(
+                state = body,
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                placeholder = hint,
+                enabled = enabled,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                isError = over,
+                leadingIcon = {
+                    IconButton(
+                        enabled = enabled,
+                        onClick = {
+                            if (smileys) {
+                                focus.requestFocus()
+                                keyboard?.show()
+                            } else {
+                                keyboard?.hide()
+                            }
+                            smileys = !smileys
+                        },
+                    ) {
+                        Icon(
+                            painterResource(if (smileys) R.drawable.keyboard_24 else R.drawable.mood_24),
+                            stringResource(if (smileys) R.string.composer_keyboard else R.string.composer_smileys),
+                        )
+                    }
+                },
+                trailingIcon = trailing,
+            )
+            FilledIconButton(onClick = send.action, enabled = enabled && !over && body.text.isNotBlank()) {
+                Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
+            }
+        }
+        if (over) Text(stringResource(R.string.text_length_count, body.text.length, maxLength))
+        ComposerSmileys(body, open = smileys, enabled = enabled, onKeyboardRising = { smileys = false })
+    }
+}

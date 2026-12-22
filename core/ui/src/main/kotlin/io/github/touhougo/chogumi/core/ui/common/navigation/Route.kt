@@ -29,6 +29,10 @@ sealed interface Route : NavKey {
     @Serializable
     data object Community : Route
 
+    /** 公共聊天室 */
+    @Serializable
+    data object Dollars : Route
+
     /** 自己的空间 */
     @Serializable
     data object Profile : Route
@@ -167,7 +171,7 @@ sealed interface Route : NavKey {
     @Serializable
     data class PmConversation(val conversationId: Int) : Route
 
-    /** 写信：[username] 为 null 时先在页内选收件人；有收件人时就是和该用户的会话（找不到会话写第一封），打开即弹出编辑器 */
+    /** 写信：[username] 为 null 时先在页内选收件人；有收件人时就是和该用户的会话（找不到会话写第一封），在底部直接输入 */
     @Serializable
     data class PmWrite(val username: String? = null) : Route
 

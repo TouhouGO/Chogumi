@@ -18,6 +18,18 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ### 修在模型上，不修在样本上
 
+**懒列表的行键也要遵守定长存档键规则。** 列表给子项保存状态时会使用行键，历史仅驻留内存也可能把长正文带进系统存档。
+- 出事：#79（`625a9bf`）把拼接原文的消息身份直接交给 `LazyColumn`。审查发现后用两万字正文复现，`DollarsMessageTest` 报 `java.lang.AssertionError: expected:<64> but was:<20015>`。
+- 修好：#79（`de9a12a`）在 `DollarsMessage` 统一生成固定长度的摘要，供去重、回读确认和列表共用。见[存档键规则](docs/code-standards.md)。
+- Done right：`DollarsMessageTest` 同时核对长短正文的键长度、同秒复用编号及昵称变化后的身份。
+- Seen 1×（2026-12-22）。
+
+**可点击的头像在缺图和加载失败时也要保留读屏说明。** 用户仍能操作默认头像，切换到占位图时丢掉描述，会使读屏用户无法区分操作对象。
+- 出事：#79 开发时发现 `PortraitImage` 只给 `AsyncImage` 传入描述，缺图时聊天室的提及操作丢失名称，短信测试还依赖这个空描述。
+- 修好：#79（`94d0357`）让 `MissingImageIcon` 沿用调用方传入的说明，装饰性头像仍然不传描述。
+- Done right：`DollarsPageTest` 和 `PmConversationPageTest` 按提及说明或用户名找到并点击默认头像。
+- Seen 1×（2026-12-22）。
+
 **校验在途鉴权探测是否过期时，同步核对会话身份与具体令牌值，不只比会话身份。** `TokenStore.refreshSession` 在同一 `AccountSession` 内轮换访问令牌与刷新令牌：只读诊断发出的 `/v0/me` 在途期间若被其他请求顺带刷新，仅靠 `isCurrent(session)` 仍会判成当前会话，旧令牌的 401 就会把已成功续期的账号误报为登录失效。收到结果后重读当前 `(session, token)` 快照比对——同会话令牌已轮换时只读复核一次（上限两次，绝不触发刷新或清会话），换号或连续轮换时回落本机快照，不以新账号发额外请求也不误报旧 401。
 - 出事：#72 初版（`e31a195`）`OkHttpRouteCheck.checkAuth` 仅以 `isStillCurrent(local.session)` 校验会话身份，未核对 `local.token`；Codex 审查发现。
 - 修好：#72（`bdfb2e1`，`checkAuth` 在响应后重读 `credentials.readLocal()` 同时比对 `session` 与 `token`，同会话轮换时只读复核一次、换号或连续轮换时回落 `LocalPresent`，并删去不再使用的 `isStillCurrent`；先红单测 `RouteCheckTest` 在 `e31a195` 上分别红 `java.lang.AssertionError: 同会话令牌刷新后应丢弃旧 401 并以新令牌复核为 Valid：LoggedIn(token=Expired(statusCode=401, millis=3), webSession=READY)` 与 `java.lang.AssertionError: expected:<LoggedIn(token=LocalPresent, webSession=READY)> but was:<LoggedIn(token=Expired(statusCode=401, millis=1), webSession=READY)>`）。

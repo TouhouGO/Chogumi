@@ -162,6 +162,8 @@ class StringsLocaleContractTest {
         // 没有可翻的字，按规则放行（[isFormatOnly]），不进清单
         val allowed = setOf(
             "app_name",
+            // 站点公共聊天室的固有名称，和网页保持一致。
+            "dollars_title",
             // OP / ED / MAD / SP 是动画行业与 Bangumi 全站通用的章节类型标记，不译
             "episode_type_sp",
             "episode_type_op",
@@ -187,6 +189,7 @@ class StringsLocaleContractTest {
             "network_check_http_code",
         ) + thirdPartyNames.keys
         val strings = defaultStrings()
+        assertEquals("Dollars", strings["dollars_title"])
         assertEquals("放行清单里有已经不存在的键（删了字符串就把它从清单删掉）", emptySet<String>(), allowed - strings.keys)
         assertEquals("第三方项目名应保持原名", thirdPartyNames, strings.filterKeys { it in thirdPartyNames })
         assertEquals("英文第三方项目名应保持原名", thirdPartyNames, englishStrings().filterKeys { it in thirdPartyNames })

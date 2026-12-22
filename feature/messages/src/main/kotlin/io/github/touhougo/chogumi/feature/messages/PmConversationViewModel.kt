@@ -31,10 +31,10 @@ import kotlinx.coroutines.sync.withLock
 
 /** 会话页开的是哪一段：一个已知的会话，或写给一个人。 */
 sealed interface PmChatKey {
-    /** 会话 [id]；[compose] 为 true 时读到就弹出回复面板（写信页从最近联系人选进来）。 */
+    /** 会话 [id]；[compose] 为 true 时读到就绑定输入栏（写信页从最近联系人选进来）。 */
     data class Conversation(val id: Int, val compose: Boolean = false) : PmChatKey
 
-    /** 写给 [username]：找得到和该用户的会话就是那段会话，找不到是第一封；读到就弹出编辑器。 */
+    /** 写给 [username]：找得到和该用户的会话就是那段会话，找不到是第一封；读到就绑定输入栏。 */
     data class Peer(val username: String) : PmChatKey
 }
 
@@ -175,7 +175,8 @@ class PmConversationViewModel(
         } else {
             replyTargetOf(conversation, threadId ?: conversation.replyThreadId, fallbackPeerId = chat.peer.id) ?: return
         }
-        composer.open(target)
+        val active = currentState.composer
+        if (!active.sending && active.target?.draftKey != target.draftKey) composer.open(target)
     }
 
     /**

@@ -12,6 +12,7 @@ import io.github.touhougo.chogumi.core.model.WebSessionStatus
 import io.github.touhougo.chogumi.core.network.api.WebAccount
 import io.github.touhougo.chogumi.core.network.api.WebSessionApi
 import io.github.touhougo.chogumi.core.network.api.webUserIdOf
+import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
 import io.github.touhougo.chogumi.core.network.model.web.PmOutgoing
 import io.github.touhougo.chogumi.core.network.model.web.ProfileForm
 import io.github.touhougo.chogumi.core.network.model.web.WebReplyParent
@@ -190,6 +191,21 @@ class WebSessionRepository(
             val unread = api.unreadMessages(session, BgmWeb.WEB_NOTIFY)
             tokenStore.requireCurrent(knownSession)
             api.markMessagesRead(session, unread.markAllReadLink, beforeSend = { tokenStore.requireCurrent(knownSession) })
+        }
+    }
+
+    /** 初次读与每次写都核验网页身份。轮询只读取固定账号自己的凭据。 */
+    suspend fun dollars(expected: AccountSession, since: Long): List<DollarsRow> =
+        tokenStore.withSessionToken(expected) { _, _ ->
+            val session = if (since == 0L) verified(expected).first else stored(expected)
+            api.dollars(session, BgmWeb.dollarsUpdates(since), BgmWeb.DOLLARS)
+        }
+
+    suspend fun postDollars(expected: AccountSession, message: String) {
+        tokenStore.withSessionToken(expected) { _, _ ->
+            val (session, _) = verified(expected)
+            tokenStore.requireCurrent(expected)
+            api.postDollars(session, BgmWeb.DOLLARS_POST, BgmWeb.DOLLARS, message)
         }
     }
 

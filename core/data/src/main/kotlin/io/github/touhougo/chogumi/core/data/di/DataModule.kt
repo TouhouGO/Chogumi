@@ -47,6 +47,8 @@ import io.github.touhougo.chogumi.core.data.repository.NsfwPreferenceRepository
 import io.github.touhougo.chogumi.core.data.repository.NsfwPreferenceSynchronizer
 import io.github.touhougo.chogumi.core.data.repository.OtherCareerDataSource
 import io.github.touhougo.chogumi.core.data.repository.OtherUserCollectionsCache
+import io.github.touhougo.chogumi.core.data.repository.DollarsRepository
+import io.github.touhougo.chogumi.core.data.repository.DollarsRoom
 import io.github.touhougo.chogumi.core.data.repository.PmRepository
 import io.github.touhougo.chogumi.core.data.repository.PreferencesRepository
 import io.github.touhougo.chogumi.core.data.repository.ProgressOrchestrator
@@ -256,6 +258,7 @@ val dataModule = module {
     single { GroupMuteRepository(get(), get<TokenStore>()) }
     single { IndexRepository(get(), get(), get(), get()) }
     single { NotificationRepository(get(), get(), get(), get(), get(named("appScope"))) }
+    factory<DollarsRoom> { DollarsRepository(get(), get(), get(named("computationDispatcher"))) }
     single { PmRepository(get(), get(), get(), get(named("appScope")), get(), get(named("computationDispatcher"))) }
 }
 

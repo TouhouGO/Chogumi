@@ -97,9 +97,9 @@ class PmConversationDraftTest {
                     }
                 }
             }
-            // 写给一个人、没有会话：读到就弹出写第一封的面板
+            // 写给一个人、没有会话：读到就绑定写第一封的输入栏
             awaitViewModel { viewModel?.uiState?.value?.composer?.target != null }
-            compose.onNodeWithText("说点什么…").performTextInput("没写完的信")
+            compose.onNodeWithText("输入消息…").performTextInput("没写完的信")
             val vm = requireNotNull(viewModel)
 
             compose.runOnIdle { vm.composer.close() }

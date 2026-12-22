@@ -37,6 +37,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WebSessionApiTest {
 
     @Test
+    fun dollarsReadsRawMessagesAndPostsExactlyOneFormField() = runTest {
+        val room = "https://bgm.tv/dollars"
+        val initial = "$room?since_id=0"
+        val post = "$room?ajax=1"
+        val api = api(mapOf(
+            initial to """[{"msg":"[b]你好[/b]\n\n(bgm38)","id":"12345678901234567","uid":"42","timestamp":99}]""",
+            "$room?since_id=98" to "null",
+            post to "",
+        ))
+        val row = api.dollars(session, initial, room).single()
+        assertEquals(42, row.uid)
+        assertEquals("12345678901234567", row.id)
+        assertEquals("[b]你好[/b]\n\n(bgm38)", row.message)
+        assertTrue(!row.isHtml)
+        assertTrue(api.dollars(session, "$room?since_id=98", room).isEmpty())
+        api.postDollars(session, post, room, "a+b & c")
+        assertEquals(3, requests.size)
+        requests.forEach {
+            assertEquals("XMLHttpRequest", it.headers["X-Requested-With"])
+            assertEquals(room, it.headers[HttpHeaders.Referrer])
+        }
+        val fields = (requests.last().body as FormDataContent).formData
+        assertEquals(setOf("message"), fields.names())
+        assertEquals("a+b & c", fields["message"])
+    }
+
+    @Test
+    fun dollarsRejectsLoginPagesAndInvalidBatches() = runTest {
+        listOf("<html>登录</html>", "{}", "[null]", """[{"uid":1,"msg":"x"}]""").forEach {
+            assertFailsWith<FailureException> { dollarsRowsOf(it) }
+        }
+        val room = "https://bgm.tv/dollars"
+        assertFailsWith<FailureException> { api().dollars(session, "$room?since_id=0", room) }
+    }
+
+    @Test
     fun `登录后的页面读出当前用户与表单校验值`() {
         val page = """<script>var CHOBITS_UID = 42;</script><a href="/logout/9f8e7d">登出</a>"""
         assertEquals(WebAccount(userId = 42, formhash = "9f8e7d"), parseWebAccount(page))

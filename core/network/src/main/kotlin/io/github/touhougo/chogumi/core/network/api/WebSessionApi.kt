@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.foundation.RejectReason
 import io.github.touhougo.chogumi.core.network.WebOperation
+import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
 import io.github.touhougo.chogumi.core.network.model.web.PmOutgoing
 import io.github.touhougo.chogumi.core.network.model.web.ProfileForm
 import io.github.touhougo.chogumi.core.network.model.web.WebSession
@@ -239,6 +240,34 @@ class WebSessionApi(private val client: HttpClient) {
             return
         }
         throw FailureException(Failure.BadResponse)
+    }
+
+    /** 站点的增量接口按秒排他查询，空结果为 JSON null。 */
+    suspend fun dollars(session: WebSession, url: String, referer: String): List<DollarsRow> {
+        val response = client.get(requireBgmSite(url)) {
+            header(HttpHeaders.Cookie, session.cookie)
+            header(HttpHeaders.Referrer, referer)
+            header("X-Requested-With", "XMLHttpRequest")
+        }
+        response.checkDollarsStatus()
+        return dollarsRowsOf(response.bodyAsText())
+    }
+
+    /** 提交一次，成功状态只表示收到响应。发言是否出现由数据层回读判定。 */
+    suspend fun postDollars(session: WebSession, url: String, referer: String, message: String) {
+        client.submitForm(
+            url = requireBgmSite(url),
+            formParameters = parameters { append("message", message) },
+        ) {
+            header(HttpHeaders.Cookie, session.cookie)
+            header(HttpHeaders.Referrer, referer)
+            header("X-Requested-With", "XMLHttpRequest")
+        }.checkDollarsStatus()
+    }
+
+    private fun HttpResponse.checkDollarsStatus() {
+        if (status.value in 300..399 || status.value == 401) throw FailureException(Failure.Rejected(RejectReason.WEB_LOGIN_REQUIRED))
+        if (status.value !in 200..299) throw FailureException(Failure.Http(status.value))
     }
 
     /**

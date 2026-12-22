@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -40,7 +42,9 @@ fun PortraitImage(url: String?, description: String?, modifier: Modifier = Modif
     }
     var failed by remember(url) { mutableStateOf(false) }
     if (request == null || failed) {
-        MissingImageIcon(R.drawable.person_24, modifier)
+        // 头像可能是可点的操作入口，缺图或下载失败也要让读屏获得同一说明。
+        val fallback = if (description == null) modifier else modifier.semantics { contentDescription = description }
+        MissingImageIcon(R.drawable.person_24, fallback)
     } else {
         AsyncImage(
             model = request,

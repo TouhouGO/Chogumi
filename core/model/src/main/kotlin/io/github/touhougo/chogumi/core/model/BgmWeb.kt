@@ -8,6 +8,13 @@ import java.net.URLEncoder
  * 两边共用这里的路径段名。路径里来自用户的段（用户名、小组名）一律按路径段编码。
  */
 object BgmWeb {
+    const val DOLLARS = "$BGM_SITE/dollars"
+
+    fun dollarsUpdates(since: Long) = "$DOLLARS?since_id=$since"
+    const val DOLLARS_POST = "$DOLLARS?ajax=1"
+
+    fun dollarsAvatar(path: String) = path.takeIf { it.isNotBlank() }?.let { "$BGM_SITE/pic/user/m/$it" }
+
     const val SUBJECT = "subject"
     const val TOPIC = "topic"
     const val USER = "user"
