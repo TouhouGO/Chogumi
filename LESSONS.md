@@ -16,6 +16,12 @@ Chogumi 的代码由 agent 写、审、合、发。每批合入之后复盘一�
 
 ## 在看的
 
+**改聊天页的控件和文案时，按改动范围跑跨模块契约。** 页面能编译、能截图，应用壳、共享控件和资源模块仍可能各自查出一处不一致。
+- 出事：`82ebcb9` 的媒体错误直接弹提示，筛选项用了原始 `FilterChip`，新增文案缺英文。只跑消息模块时三处都没查到。
+- 修好：`4f5fb48` 通过 `FailureNotices` 处理失败，筛选项复用 `SelectableChip`，补齐中英文资源。
+- Done right：同一次验收跑 `SnackbarFailureOnlyContractTest`、`SelectableChipSingleSourceTest` 和 `StringsLocaleContractTest`，再按依赖图核对所有受影响模块。
+- Seen 1×（2026-12-24）。
+
 ### 修在模型上，不修在样本上
 
 **只给 UID 的入口要验证资料接口接受的用户名。** 设置过自定义用户名的账号，用 UID 请求 v0 和 p1 用户资料会得到 404。
