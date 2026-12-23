@@ -8,6 +8,33 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 删除通知能遮住原站副本并挡住重叠回读() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "已删除", true)
+        val other = site.copy(uid = 43)
+        val gone = site.copy(body = "", roomId = 7, removed = true)
+        val next = DollarsHistory().merge(listOf(site, other)).merge(listOf(gone))
+        assertEquals(listOf(other), next.messages.filterNot { it.removed })
+        assertEquals(next, next.merge(listOf(site, other)))
+        assertNull(next.resolve(7))
+        assertEquals(7L, next.cursor)
+    }
+
+    @Test
+    fun 已有组件编号时只遮住删除的那一句() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "甲", true)
+        val second = site.copy(body = "乙")
+        val mapped = site.copy(roomId = 7)
+        val gone = mapped.copy(body = "", removed = true)
+        val first = DollarsHistory().merge(listOf(mapped, second)).merge(listOf(gone, gone))
+        val replayed = first.merge(listOf(site, second))
+        assertEquals(listOf(second), replayed.messages.filterNot { it.removed })
+        assertEquals(first, replayed)
+        val both = replayed.merge(listOf(second.copy(roomId = 8), gone.copy(roomId = 8)))
+        assertEquals(emptyList<DollarsMessage>(), both.merge(listOf(site, second)).messages.filterNot { it.removed })
+        assertEquals(8L, both.cursor)
+    }
+
+    @Test
     fun 组件回填不能改变原站身份且同号的两句都保留() {
         val a = DollarsMessage("site", 7, "用户", null, 123, "早", false)
         val b = a.copy(body = "晚")

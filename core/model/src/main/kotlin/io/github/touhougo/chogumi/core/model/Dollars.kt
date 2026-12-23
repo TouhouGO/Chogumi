@@ -48,6 +48,7 @@ data class DollarsHistory(
     val messages: List<DollarsMessage> = emptyList(),
     val connected: Boolean = false,
     val oldestReached: Boolean = false,
+    private val deletedKeys: Map<Long, String> = emptyMap(),
 ) {
     val since: Long get() = ((messages.lastOrNull()?.timestamp ?: 0L) - 1).coerceAtLeast(0)
     val cursor: Long? get() = messages.mapNotNull { it.roomId }.maxOrNull()
@@ -57,24 +58,36 @@ data class DollarsHistory(
     fun merge(batch: List<DollarsMessage>, older: Boolean = false): DollarsHistory {
         if (batch.isEmpty()) return this
         val rows = messages.toMutableList()
-        val byKey = rows.withIndex().associateTo(mutableMapOf()) { it.value.key to it.index }
+        val deleted = deletedKeys.toMutableMap()
+        val byKey = rows.withIndex().filterNot { it.value.removed }.associateTo(mutableMapOf()) { it.value.key to it.index }
         val byRoom = rows.withIndex().mapNotNull { (i, row) -> row.roomId?.let { it to i } }.toMap().toMutableMap()
         for (row in batch) {
-            val i = row.roomId?.let(byRoom::get) ?: byKey[row.key]
-            if (i == null) {
-                byKey[row.key] = rows.size
-                row.roomId?.let { byRoom[it] = rows.size }
-                rows.add(row)
-            } else if (row.roomId != null) {
+            val room = row.roomId
+            val i = room?.let(byRoom::get) ?: if (row.removed) null else byKey[row.key]
+            if (i != null && room == null) continue
+            if (i != null && !rows[i].removed) {
                 byKey.remove(rows[i].key)
-                rows[i] = row
-                byKey[row.key] = i
-                byRoom[row.roomId] = i
+                if (row.removed && room != null) deleted[room] = rows[i].key
             }
+            val index = i ?: rows.size
+            if (room != null) {
+                byRoom[room] = index
+                if (!row.removed) deleted.remove(room)
+            }
+            if (!row.removed) byKey[row.key] = index
+            if (i == null) rows.add(row) else rows[i] = row
         }
-        val sorted = rows.sortedBy { it.timestamp }
+        // 已知原文时只保留其摘要。未建立映射的删除记录遮住同一来源的原站副本，保留有独立组件编号的消息。
+        val hidden = deleted.values.toSet()
+        val unmapped = rows.filter { it.removed && it.roomId !in deleted }.mapTo(mutableSetOf()) {
+            Triple(it.id, it.uid, it.timestamp)
+        }
+        val sorted = rows.filterNot {
+            it.roomId == null && (it.key in hidden || unmapped.isNotEmpty() && Triple(it.id, it.uid, it.timestamp) in unmapped)
+        }.sortedBy { it.timestamp }
         val next = if (older) sorted else sorted.takeLast(maxOf(500, messages.size))
-        return if (next == messages) this else copy(messages = next)
+        if (deleted.isNotEmpty()) deleted.keys.retainAll(next.mapNotNull { it.roomId }.toSet())
+        return if (next == messages && deleted == deletedKeys) this else copy(messages = next, deletedKeys = deleted)
     }
 
     fun confirms(previous: DollarsHistory, text: String): Boolean {
