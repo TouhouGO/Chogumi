@@ -18,6 +18,7 @@ data class DollarsMessage(
         .toHexString()
 
     val name: String get() = userDisplayNameOf(username = "", nickname = nickname, uid = uid)
+    val userKey: String? get() = userKeyOrNull(username = null, uid = uid)
 }
 
 /** 增量查询不含游标所在秒，重叠一秒再按完整身份合并。同秒内沿用服务器顺序。 */

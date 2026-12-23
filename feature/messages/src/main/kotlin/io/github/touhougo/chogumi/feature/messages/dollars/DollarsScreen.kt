@@ -41,7 +41,6 @@ import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
-import io.github.touhougo.chogumi.core.model.userKeyOf
 import io.github.touhougo.chogumi.core.reader.UserCardSheet
 import io.github.touhougo.chogumi.core.reader.rememberUserCardState
 import io.github.touhougo.chogumi.core.res.R
@@ -156,7 +155,7 @@ internal fun DollarsPage(
     // 卡片跟着用户而非某一条懒列表项，滚动和增量更新都不会重新选人。
     val selected = userCard.openId ?: return
     val author = state.history.valueOrNull()?.messages?.lastOrNull { it.uid == selected } ?: return
-    val key = userKeyOf(username = null, uid = author.uid)
+    val key = author.userKey ?: return
     UserCardSheet(
         nickname = author.name,
         avatarUrl = author.avatar,
@@ -190,14 +189,17 @@ private fun DollarsBubble(
     BubbleRowFrame(
         mine = message.mine,
         avatar = {
-            Box(
+            val avatarModifier = if (message.userKey == null) {
+                Modifier
+            } else {
                 Modifier.clip(CircleShape).combinedClickable(
                     role = Role.Button,
                     onClick = onAvatarClick,
                     onLongClickLabel = stringResource(R.string.dollars_mention, message.name),
                     onLongClick = onMention,
-                ),
-            ) {
+                )
+            }
+            Box(avatarModifier) {
                 CircleAvatar(message.avatar, message.name, AvatarSize)
             }
         },

@@ -24,7 +24,8 @@ internal fun dollarsRowsOf(body: String): List<DollarsRow> {
         fun field(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull
         DollarsRow(
             id = field("id")?.takeIf { it.isNotBlank() } ?: invalidDollarsResponse(),
-            uid = field("uid")?.toIntOrNull()?.takeIf { it > 0 } ?: invalidDollarsResponse(),
+            // Bangumi娘使用 UID 0。缺失或损坏的 UID 仍是协议错误。
+            uid = field("uid")?.toIntOrNull()?.takeIf { it >= 0 } ?: invalidDollarsResponse(),
             nickname = field("nickname").orEmpty(),
             avatar = field("avatar").orEmpty(),
             timestamp = field("timestamp")?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 } ?: invalidDollarsResponse(),
