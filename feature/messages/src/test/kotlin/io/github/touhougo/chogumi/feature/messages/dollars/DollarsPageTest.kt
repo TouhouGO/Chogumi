@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.feature.messages.dollars
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -34,8 +35,8 @@ class DollarsPageTest {
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
 
-    private fun show() {
-        val history = DollarsHistory().merge(listOf(DollarsMessage("5", 3, "小野", null, 100, "你好", false)))
+    private fun show(message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false)) {
+        val history = DollarsHistory().merge(listOf(message))
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
@@ -51,6 +52,14 @@ class DollarsPageTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun 零号消息正常显示且头像不打开用户卡() {
+        show(DollarsMessage("bot_1", 0, "Bangumi娘", null, 101, "通知", false))
+        compose.onNodeWithText("通知").assertExists()
+        compose.onNodeWithContentDescription("Bangumi娘").assertHasNoClickAction()
+        compose.onNodeWithText("查看主页").assertDoesNotExist()
     }
 
     @Test

@@ -64,8 +64,30 @@ class WebSessionApiTest {
     }
 
     @Test
+    fun dollarsKeepsZeroUidMessagesAmongUserMessages() {
+        val rows = dollarsRowsOf(
+            """[
+                {"id":"a","uid":"42","timestamp":100,"msg":"前"},
+                {"id":"bot_1","uid":0,"nickname":"Bangumi娘","timestamp":101,"msg":"(bgm38)","is_html":0},
+                {"id":"bot_2","uid":"0","nickname":"Bangumi娘","timestamp":101,"msg":"通知"},
+                {"id":"b","uid":7,"timestamp":102,"msg":"后"}
+            ]""",
+        )
+        assertEquals(listOf(42, 0, 0, 7), rows.map { it.uid })
+        assertEquals(listOf("前", "(bgm38)", "通知", "后"), rows.map { it.message })
+        assertEquals("Bangumi娘", rows[1].nickname)
+    }
+
+    @Test
     fun dollarsRejectsLoginPagesAndInvalidBatches() = runTest {
-        listOf("<html>登录</html>", "{}", "[null]", """[{"uid":1,"msg":"x"}]""").forEach {
+        listOf(
+            "<html>登录</html>", "{}", "[null]", """[{"uid":1,"msg":"x"}]""",
+            """[{"id":"x","uid":-1,"timestamp":100,"msg":"x"}]""",
+            """[{"id":"x","uid":null,"timestamp":100,"msg":"x"}]""",
+            """[{"id":"x","timestamp":100,"msg":"x"}]""",
+            """[{"id":"x","uid":0,"timestamp":0,"msg":"x"}]""",
+            """[{"id":"x","uid":0,"timestamp":100,"msg":null}]""",
+        ).forEach {
             assertFailsWith<FailureException> { dollarsRowsOf(it) }
         }
         val room = "https://bgm.tv/dollars"
