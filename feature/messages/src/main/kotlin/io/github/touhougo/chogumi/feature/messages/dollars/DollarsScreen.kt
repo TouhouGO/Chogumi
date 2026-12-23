@@ -103,7 +103,7 @@ internal fun DollarsPage(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val body = remember(state.loaded) { TextFieldState(state.notes.draft) }
-    val media = rememberRoomMedia(snackbar)
+    val media = rememberRoomMedia(event)
     val reader = remember { RoomReader() }
     var mentionIds by remember(state.loaded) { mutableStateOf(state.notes.mentions) }
     fun edit(action: (RoomNotes) -> RoomNotes) = event(ChatEvent.Edit(action))
@@ -152,8 +152,8 @@ internal fun DollarsPage(
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
         actions = {
-            IconButton(onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), "查找消息") }
-            IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), "聊天室设置") }
+            IconButton(onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
+            IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), stringResource(R.string.dollars_settings)) }
         },
         bottomBar = {
             if (history != null) {
@@ -162,11 +162,11 @@ internal fun DollarsPage(
                     val target = state.notes.reply?.let { history.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
                     val mask = state.notes.masked
                     if (state.notes.reply != null) {
-                        RoomStrip(target?.let { "回复 ${it.name}　${it.preview}" } ?: "引用的原消息暂不可用", "取消") {
+                        RoomStrip(target?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) } ?: stringResource(R.string.dollars_reply_unavailable), stringResource(R.string.cancel)) {
                             edit { it.copy(reply = null) }
                         }
                     }
-                    if (mask) RoomStrip("已标记剧透，其他客户端可能显示原文", "取消") { edit { it.copy(masked = false) } }
+                    if (mask) RoomStrip(stringResource(R.string.dollars_spoiler_warning), stringResource(R.string.cancel)) { edit { it.copy(masked = false) } }
                     media.Preview()
                     val typed = body.text.toString()
                     val query = Regex("""(?:^|\s)@([^@\s]{0,24})$""").find(typed.take(body.selection.min))?.groupValues?.get(1)
@@ -195,7 +195,7 @@ internal fun DollarsPage(
                             }
                         },
                         trailing = {
-                            IconButton(onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), "添加到消息") }
+                            IconButton(onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add)) }
                         },
                     )
                 }

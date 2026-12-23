@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -42,6 +42,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.res.R
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,12 +51,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun rememberRoomMedia(snackbar: SnackbarHostState): RoomMedia {
+internal fun rememberRoomMedia(event: (ChatEvent) -> Unit): RoomMedia {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val media = remember(context) { RoomMedia(context) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scope.launch { media.record() } else media.error = "麦克风权限未开启，可继续发送文字"
+        if (granted) scope.launch { media.record() } else media.error = R.string.dollars_mic_denied
     }
     val images = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { media.select(uri) }
@@ -63,8 +64,8 @@ internal fun rememberRoomMedia(snackbar: SnackbarHostState): RoomMedia {
     media.choosePhoto = { images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     media.startVoice = { permission.launch(Manifest.permission.RECORD_AUDIO) }
     LaunchedEffect(media.error) {
-        media.error?.let { text ->
-            snackbar.showSnackbar(text)
+        media.error?.let { resource ->
+            event(ChatEvent.MediaFailure(resource))
             media.error = null
         }
     }
@@ -80,7 +81,7 @@ internal class RoomMedia(private val context: Context) {
         private set
     var recording by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Int?>(null)
     lateinit var choosePhoto: () -> Unit
     lateinit var startVoice: () -> Unit
     private var photo by mutableStateOf<Bitmap?>(null)
@@ -117,7 +118,7 @@ internal class RoomMedia(private val context: Context) {
             photo = pair.first
             bytes = pair.second
         }
-        if (result is Outcome.Failed) error = "图片无法读取，请重新选择"
+        if (result is Outcome.Failed) error = R.string.dollars_image_failed
     }
 
     @Suppress("DEPRECATION")
@@ -141,7 +142,7 @@ internal class RoomMedia(private val context: Context) {
         }
         if (result is Outcome.Failed) {
             clear()
-            error = "无法开始录音"
+            error = R.string.dollars_record_failed
         }
     }
 
@@ -160,7 +161,7 @@ internal class RoomMedia(private val context: Context) {
         }
         if (result is Outcome.Failed) {
             clear()
-            error = "语音过短或录音失败"
+            error = R.string.dollars_voice_short
         }
     }
 
@@ -188,8 +189,8 @@ internal class RoomMedia(private val context: Context) {
         }
         if (bytes == null && !recording) return
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            photo?.let { Image(it.asImageBitmap(), "待发送图片", Modifier.size(64.dp)) }
-            if (recording) TextButton(onClick = { scope.launch { stop() } }) { Text("停止录音　${elapsed}s") }
+            photo?.let { Image(it.asImageBitmap(), stringResource(R.string.dollars_photo), Modifier.size(64.dp)) }
+            if (recording) TextButton(onClick = { scope.launch { stop() } }) { Text(stringResource(R.string.dollars_stop_recording, elapsed)) }
             else if (audio) TextButton(onClick = {
                 scope.launch {
                     val result = outcomeOf {
@@ -197,11 +198,11 @@ internal class RoomMedia(private val context: Context) {
                         player = file?.let { MediaPlayer.create(context, Uri.fromFile(it)) }
                         requireNotNull(player).start()
                     }
-                    if (result is Outcome.Failed) error = "语音无法播放"
+                    if (result is Outcome.Failed) error = R.string.dollars_preview_failed
                 }
-            }) { Text("试听语音　${elapsed}s") }
+            }) { Text(stringResource(R.string.dollars_preview, elapsed)) }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = ::clear) { Text("取消附件") }
+            TextButton(onClick = ::clear) { Text(stringResource(R.string.dollars_remove_attachment)) }
         }
     }
 
@@ -228,7 +229,7 @@ internal class RoomMedia(private val context: Context) {
             if (!pause) {
                 if (fallback) {
                     scope.launch {
-                        if (outcomeOf { browser.openUri(url) } is Outcome.Failed) error = "无法打开语音链接"
+                        if (outcomeOf { browser.openUri(url) } is Outcome.Failed) error = R.string.dollars_voice_link_failed
                     }
                 } else {
                     playing = url
@@ -256,10 +257,10 @@ internal class RoomMedia(private val context: Context) {
             }
         }) {
             Text(when {
-                fallback -> "打开语音链接"
-                playing != url -> "▶ 播放语音"
-                loading -> "取消加载"
-                else -> "停止播放"
+                fallback -> stringResource(R.string.dollars_open_audio)
+                playing != url -> stringResource(R.string.dollars_play)
+                loading -> stringResource(R.string.dollars_cancel_load)
+                else -> stringResource(R.string.dollars_stop)
             })
         }
     }

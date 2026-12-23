@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -26,16 +25,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.common.bbcode.copyTextOf
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.rememberTextCopier
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.FormTextField
 import io.github.touhougo.chogumi.core.ui.composables.SecretTextField
+import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
 import io.github.touhougo.chogumi.core.ui.composables.PageModalSheet
 import io.github.touhougo.chogumi.core.ui.composables.SheetTitleRow
 
@@ -64,23 +66,23 @@ internal fun RoomPanel(
     }
     PageModalSheet(onDismiss = ::dismiss, fullHeight = panel == Panel.Search, growsWithContent = true, snackbar = snackbar) {
         val title = when (panel) {
-            Panel.Consent -> "连接 Re:Dollars"
-            Panel.Authorize -> "组件独立授权"
-            Panel.Options -> "聊天室设置"
-            Panel.Attach -> "添加到消息"
-            Panel.Blocked -> "已屏蔽用户"
+            Panel.Consent -> stringResource(R.string.dollars_connect)
+            Panel.Authorize -> stringResource(R.string.dollars_authorize)
+            Panel.Options -> stringResource(R.string.dollars_settings)
+            Panel.Attach -> stringResource(R.string.dollars_add)
+            Panel.Blocked -> stringResource(R.string.dollars_blocked)
             Panel.Actions -> selected?.name.orEmpty()
-            else -> "查找消息"
+            else -> stringResource(R.string.dollars_search)
         }
         SheetTitleRow(title = title)
         if (panel == Panel.Search || panel == Panel.Media || panel == Panel.Saved) {
             val history = state.history.valueOrNull() ?: return@PageModalSheet
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 FormTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-                    placeholder = "搜索记录或发言人")
+                    placeholder = stringResource(R.string.dollars_search_hint))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("全部", "提及我", "收藏", "媒体").forEachIndexed { index, name ->
-                        FilterChip(selected = filter == index, onClick = { filter = index }, label = { Text(name) })
+                    listOf(stringResource(R.string.all), stringResource(R.string.dollars_mentions), stringResource(R.string.dollars_saved_filter), stringResource(R.string.dollars_media)).forEachIndexed { index, name ->
+                        SelectableChip(selected = filter == index, onClick = { filter = index }, label = name)
                     }
                 }
                 val hits = rows.asReversed().filter {
@@ -93,7 +95,7 @@ internal fun RoomPanel(
                     matches && (it.name.contains(query, true) || it.preview.contains(query, true) || !it.masked && it.content.contains(query, true))
                 }
                 LazyColumn(Modifier.heightIn(max = 560.dp)) {
-                    if (hits.isEmpty()) item { EmptyLine("已加载的消息中没有匹配结果") }
+                    if (hits.isEmpty()) item { EmptyLine(stringResource(R.string.dollars_no_matches)) }
                     items(hits, key = { it.key }) { row ->
                         Column(Modifier.fillMaxWidth().clickable { onJump(row) }.padding(vertical = 12.dp)) {
                             Text(row.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -102,7 +104,7 @@ internal fun RoomPanel(
                         HorizontalDivider()
                     }
                     if (state.connected && !history.oldestReached && rows.size < 2_000) {
-                        item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working) { Text("加载更早的消息") } }
+                        item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working) { Text(stringResource(R.string.dollars_load_older)) } }
                     }
                 }
             }
@@ -112,51 +114,51 @@ internal fun RoomPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (panel) {
                 Panel.Consent -> {
-                    Text("这里的发言对所有人公开，提交给 Bangumi 后也可能被第三方收录。")
-                    Text("连接 rd.ry.mk 可同步历史、引用与回应。图片和语音由 up.ry.mk 公开托管。不会转交 Bangumi 登录凭据。")
-                    Button(onClick = { edit { it.copy(enhanced = true) }; open(null) }) { Text("连接 Re:Dollars") }
-                    TextButton(onClick = { edit { it.copy(enhanced = false) }; open(null) }) { Text("仅使用 Bangumi 原站") }
+                    Text(stringResource(R.string.dollars_public_notice))
+                    Text(stringResource(R.string.dollars_service_notice))
+                    Button(onClick = { edit { it.copy(enhanced = true) }; open(null) }) { Text(stringResource(R.string.dollars_connect)) }
+                    TextButton(onClick = { edit { it.copy(enhanced = false) }; open(null) }) { Text(stringResource(R.string.dollars_basic)) }
                 }
                 Panel.Authorize -> {
-                    Text("输入 Re:Dollars 专用令牌以使用回应。只在本次聊天室中保留，授权身份必须匹配当前账号。请勿输入 Bangumi 令牌或 Cookie。")
-                    SecretTextField(value = query, onValueChange = { query = it }, label = "Re:Dollars 令牌",
-                        showLabel = "显示令牌", hideLabel = "隐藏令牌")
-                    Button(enabled = query.isNotBlank() && !state.working, onClick = { event(ChatEvent.Login(query)); open(null) }) { Text("验证身份") }
+                    Text(stringResource(R.string.dollars_token_hint))
+                    SecretTextField(value = query, onValueChange = { query = it }, label = stringResource(R.string.dollars_token),
+                        showLabel = stringResource(R.string.dollars_show_token), hideLabel = stringResource(R.string.dollars_hide_token))
+                    Button(enabled = query.isNotBlank() && !state.working, onClick = { event(ChatEvent.Login(query)); open(null) }) { Text(stringResource(R.string.dollars_verify)) }
                 }
                 Panel.Options -> {
-                    Text(if (state.connected) "已连接 Re:Dollars" else "当前使用 Bangumi 原站")
-                    TextButton(onClick = { open(Panel.Consent) }) { Text("服务与隐私") }
+                    Text(if (state.connected) stringResource(R.string.dollars_connected) else stringResource(R.string.dollars_using_site))
+                    TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_privacy)) }
                     if (state.connected) {
                         TextButton(onClick = { if (state.authorized) event(ChatEvent.Logout) else open(Panel.Authorize) }) {
-                            Text(if (state.authorized) "解除组件授权" else "授权回应功能")
+                            Text(if (state.authorized) stringResource(R.string.dollars_disconnect) else stringResource(R.string.dollars_grant))
                         }
                     }
                     HorizontalDivider()
-                    Text("聊天室内提醒")
+                    Text(stringResource(R.string.dollars_alerts))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("全部", "回复与提及", "静音").forEachIndexed { i, title ->
-                            FilterChip(selected = notes.alerts == i, onClick = { edit { it.copy(alerts = i) } }, label = { Text(title) })
+                        listOf(stringResource(R.string.all), stringResource(R.string.dollars_direct), stringResource(R.string.dollars_muted)).forEachIndexed { i, title ->
+                            SelectableChip(selected = notes.alerts == i, onClick = { edit { it.copy(alerts = i) } }, label = title)
                         }
                     }
-                    TextButton(onClick = { open(Panel.Saved) }) { Text("我的收藏") }
-                    TextButton(onClick = { open(Panel.Media) }) { Text("图片与语音") }
-                    TextButton(onClick = { open(Panel.Blocked) }) { Text("已屏蔽用户（${notes.blocked.size}）") }
+                    TextButton(onClick = { open(Panel.Saved) }) { Text(stringResource(R.string.dollars_my_saved)) }
+                    TextButton(onClick = { open(Panel.Media) }) { Text(stringResource(R.string.dollars_media_title)) }
+                    TextButton(onClick = { open(Panel.Blocked) }) { Text(stringResource(R.string.dollars_blocked_count, notes.blocked.size)) }
                 }
                 Panel.Blocked -> {
-                    if (notes.blocked.isEmpty()) EmptyLine("没有屏蔽的用户")
+                    if (notes.blocked.isEmpty()) EmptyLine(stringResource(R.string.dollars_none_blocked))
                     notes.blocked.forEach { id ->
                         val user = state.history.valueOrNull()?.messages?.firstOrNull { it.uid == id }
-                        TextButton(onClick = { edit { it.copy(blocked = it.blocked - id) } }) { Text("解除屏蔽　${user?.name.orEmpty()} #$id") }
+                        TextButton(onClick = { edit { it.copy(blocked = it.blocked - id) } }) { Text(stringResource(R.string.dollars_unblock, user?.name.orEmpty(), id)) }
                     }
                 }
                 Panel.Attach -> {
-                    Text("点发送才会把附件公开上传至 up.ry.mk。剧透标记仅遮住文字。")
-                    TextButton(onClick = { open(null); media.choosePhoto() }, enabled = state.connected) { Text("选择图片") }
-                    TextButton(onClick = { open(null); media.startVoice() }, enabled = state.connected) { Text("录制语音") }
+                    Text(stringResource(R.string.dollars_upload_notice))
+                    TextButton(onClick = { open(null); media.choosePhoto() }, enabled = state.connected) { Text(stringResource(R.string.dollars_choose_image)) }
+                    TextButton(onClick = { open(null); media.startVoice() }, enabled = state.connected) { Text(stringResource(R.string.dollars_record)) }
                     TextButton(onClick = { edit { it.copy(masked = !it.masked) }; open(null) }) {
-                        Text(if (notes.masked) "取消剧透标记" else "标记文字剧透")
+                        Text(if (notes.masked) stringResource(R.string.dollars_unmask) else stringResource(R.string.dollars_mask))
                     }
-                    if (!state.connected) TextButton(onClick = { open(Panel.Consent) }) { Text("连接组件以发送附件") }
+                    if (!state.connected) TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_connect_media)) }
                 }
                 Panel.Actions -> selected?.let { row ->
                     Text(row.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -170,19 +172,19 @@ internal fun RoomPanel(
                                 }) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
                             }
                         }
-                        TextButton(onClick = { onReply(row) }) { Text("回复") }
+                        TextButton(onClick = { onReply(row) }) { Text(stringResource(R.string.reply)) }
                     }
-                    if (row.uid > 0 && !row.mine) TextButton(onClick = { onMention(row) }) { Text("提及 ${row.name}") }
-                    TextButton(onClick = { copy(copyTextOf(row.content)); open(null) }) { Text("复制文字") }
+                    if (row.uid > 0 && !row.mine) TextButton(onClick = { onMention(row) }) { Text(stringResource(R.string.dollars_mention, row.name)) }
+                    TextButton(onClick = { copy(copyTextOf(row.content)); open(null) }) { Text(stringResource(R.string.dollars_copy)) }
                     val saved = row.key in notes.saved
                     TextButton(onClick = {
                         edit { it.copy(saved = if (saved) it.saved - row.key else it.saved + row.key) }
                         open(null)
-                    }) { Text(if (saved) "取消收藏" else "收藏") }
+                    }) { Text(if (saved) stringResource(R.string.dollars_unsave) else stringResource(R.string.dollars_saved)) }
                     if (row.uid > 0 && !row.mine) TextButton(onClick = {
                         edit { it.copy(blocked = it.blocked + row.uid, reply = it.reply.takeUnless { _ -> row.roomId == it.reply }) }
                         open(null)
-                    }) { Text("在聊天室屏蔽") }
+                    }) { Text(stringResource(R.string.dollars_block)) }
                 }
             }
         }

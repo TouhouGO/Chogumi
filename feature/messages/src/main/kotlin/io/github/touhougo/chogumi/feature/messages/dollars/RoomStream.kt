@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,6 +54,7 @@ import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
 import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
 import io.github.touhougo.chogumi.core.ui.composables.MetaText
+import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
 import io.github.touhougo.chogumi.core.ui.composables.SubjectPoster
 import io.github.touhougo.chogumi.core.ui.composables.relativeTimeText
 import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
@@ -76,12 +76,12 @@ private fun RoomSubject(id: Int, collection: UserCollectionBo?, open: () -> Unit
     ) {
         if (subject?.coverUrl != null) SubjectPoster(url = subject.coverUrl, modifier = Modifier.width(40.dp))
         Column {
-            Text(subject?.let { displayNameOf(it) } ?: "Bangumi 条目 #$id",
+            Text(subject?.let { displayNameOf(it) } ?: stringResource(R.string.dollars_subject, id),
                 style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val total = subject?.totalEpisodes?.takeIf { it > 0 } ?: subject?.eps?.takeIf { it > 0 }
             val label = if (collection != null && collection.subjectType in listOf(SubjectType.ANIME, SubjectType.REAL)) {
-                "已看 " + collection.epStatus + (total?.let { " / $it" } ?: "") + " 话"
-            } else "查看条目与进度"
+                stringResource(R.string.dollars_progress, collection.epStatus.toString() + (total?.let { " / $it" } ?: ""))
+            } else stringResource(R.string.dollars_view_subject)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -115,16 +115,16 @@ internal fun RoomStrip(text: String, label: String, action: () -> Unit) {
 internal fun RoomStatus(state: DollarsState, rows: List<DollarsMessage>, reader: RoomReader, event: (ChatEvent) -> Unit) {
     val history = state.history.valueOrNull() ?: return
     if (!state.connected && state.notes.enhanced == true) {
-        RoomStrip("组件暂时离线，使用原站收发", "重连") { event(ChatEvent.Check) }
+        RoomStrip(stringResource(R.string.dollars_offline), stringResource(R.string.dollars_reconnect)) { event(ChatEvent.Check) }
     }
     if (!state.sending && state.notes.pending != null) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
             val rejected = state.notes.rejected
-            Text(if (rejected) "未发出" else "尚未确认", Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+            Text(if (rejected) stringResource(R.string.dollars_rejected) else stringResource(R.string.dollars_unconfirmed), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { event(if (rejected) ChatEvent.Retry else ChatEvent.Check) }) {
-                Text(if (rejected) "重新发送" else "核对结果")
+                Text(if (rejected) stringResource(R.string.dollars_resend) else stringResource(R.string.dollars_check_receipt))
             }
-            TextButton(onClick = { event(ChatEvent.Dismiss) }) { Text("结束跟踪") }
+            TextButton(onClick = { event(ChatEvent.Dismiss) }) { Text(stringResource(R.string.dollars_dismiss_receipt)) }
         }
     }
     val end = rows.lastOrNull()?.key ?: return
@@ -133,14 +133,14 @@ internal fun RoomStatus(state: DollarsState, rows: List<DollarsMessage>, reader:
         val mentions = unread.filter { it.addressedTo(state.viewer, history) }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
             reader.returning?.let { key ->
-                TextButton(onClick = { reader.target = key; reader.returning = null }) { Text("回到刚才") }
+                TextButton(onClick = { reader.target = key; reader.returning = null }) { Text(stringResource(R.string.dollars_return_point)) }
             }
             if (mentions.isNotEmpty() && state.notes.alerts != 2) {
-                TextButton(onClick = { reader.jump(mentions.first().key) }) { Text("@ ${mentions.size} 条提及") }
+                TextButton(onClick = { reader.jump(mentions.first().key) }) { Text(stringResource(R.string.dollars_mention_count, mentions.size)) }
             }
             if (!reader.bottom) {
                 TextButton(onClick = { reader.returning = null; reader.target = end }) {
-                    Text(if (unread.isEmpty() || state.notes.alerts != 0) "回到最新" else "↓ ${unread.size} 条新消息")
+                    Text(if (unread.isEmpty() || state.notes.alerts != 0) stringResource(R.string.dollars_latest) else stringResource(R.string.dollars_unread, unread.size))
                 }
             }
         }
@@ -210,7 +210,7 @@ internal fun RoomStream(
         items(rows.asReversed(), key = { it.key }) { row ->
             if (reader.first == row.key) {
                 HorizontalDivider()
-                Text("以下是新消息", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.dollars_new_messages), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
             }
             val parent = row.replyTo?.let(history::resolve)?.takeUnless { it.uid in state.notes.blocked }
             val highlight = reader.highlighted == row.key || row.addressedTo(state.viewer, history)
@@ -228,7 +228,7 @@ internal fun RoomStream(
             ) {
                 MetaText(
                     parts = listOfNotNull(row.name.takeUnless { row.mine }, relativeTimeText(row.timestamp * 1000),
-                        "已收藏".takeIf { row.key in state.notes.saved }),
+                        if (row.key in state.notes.saved) stringResource(R.string.dollars_saved_label) else null),
                     style = ReaderTypography.meta,
                     color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
@@ -250,7 +250,7 @@ internal fun RoomStream(
                     Column {
                         if (row.replyTo != null) {
                             Text(
-                                parent?.let { "┃ ${it.name}　${it.preview}" } ?: "原消息暂不可用",
+                                parent?.let { "┃ ${it.name}　${it.preview}" } ?: stringResource(R.string.dollars_parent_unavailable),
                                 modifier = Modifier.clickable(enabled = parent != null) { parent?.let { reader.jump(it.key) } }.padding(bottom = 4.dp),
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -268,18 +268,18 @@ internal fun RoomStream(
                 if (row.reactions.isNotEmpty()) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         row.reactions.values.groupingBy { it }.eachCount().forEach { (emoji, count) ->
-                            FilterChip(selected = row.reactions[state.viewer] == emoji,
+                            SelectableChip(selected = row.reactions[state.viewer] == emoji,
                                 onClick = {
                                     if (state.authorized && canReply) event(ChatEvent.Reaction(requireNotNull(row.roomId), emoji))
                                     else onActions(row)
-                                }, label = { Text("$emoji $count") })
+                                }, label = "$emoji $count")
                         }
                     }
                 }
             }
         }
         if (state.connected && !history.oldestReached && rows.size < 2_000) {
-            item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working, modifier = Modifier.fillMaxWidth()) { Text("加载更早的消息") } }
+            item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.dollars_load_older)) } }
         }
     }
 }

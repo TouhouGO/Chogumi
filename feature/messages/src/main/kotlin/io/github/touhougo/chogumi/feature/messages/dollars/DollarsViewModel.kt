@@ -38,6 +38,7 @@ internal data class DollarsState(
 
 internal sealed interface ChatEvent {
     class Edit(val change: (RoomNotes) -> RoomNotes) : ChatEvent
+    class MediaFailure(val resource: Int) : ChatEvent
     class Subject(val id: Int) : ChatEvent
     class Login(val token: String) : ChatEvent
     class Reaction(val id: Long, val emoji: String) : ChatEvent
@@ -146,6 +147,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                     cooldown = 0
                 }
             }
+            is ChatEvent.MediaFailure -> failures.post(event.resource)
             is ChatEvent.Subject -> if (event.id !in currentState.progress) {
                 updateState { it.copy(progress = it.progress + (event.id to null)) }
                 viewModelScope.launch {
