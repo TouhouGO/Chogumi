@@ -1,0 +1,113 @@
+package io.github.touhougo.chogumi.feature.messages.dollars
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.touhougo.chogumi.core.common.notice.FailureNotices
+import io.github.touhougo.chogumi.core.data.repository.RoomNotes
+import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.model.CollectionType
+import io.github.touhougo.chogumi.core.model.DollarsHistory
+import io.github.touhougo.chogumi.core.model.SubjectBo
+import io.github.touhougo.chogumi.core.model.SubjectType
+import io.github.touhougo.chogumi.core.model.UserCollectionBo
+import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
+import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
+import io.github.touhougo.chogumi.core.ui.testing.VisualCapture
+import io.github.touhougo.chogumi.core.ui.testing.saveScreenshot
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@VisualCapture
+@RunWith(AndroidJUnit4::class)
+class DollarsScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private var dark by mutableStateOf(false)
+
+    @Test
+    fun `448dp浅深色`() = capture(width = 448, height = 920, fontScale = 1f, prefix = "448")
+
+    @Test
+    fun `380dp字号一点一倍浅深色`() = capture(width = 380, height = 960, fontScale = 1.1f, prefix = "380-font1.1")
+
+    @Test
+    fun `800dp浅深色`() = capture(width = 800, height = 820, fontScale = 1f, prefix = "800")
+
+    private fun capture(width: Int, height: Int, fontScale: Float, prefix: String) {
+        val failures = FailureNotices()
+        val users = mapOf(42 to "林夏", 12 to "白羽", 31 to "青柠", 53 to "海盐")
+        val rows = listOf(
+            12 to "还有人一起看吗？",
+            31 to "我刚看完第六集。",
+            53 to "片尾等一等，还有一小段。",
+            42 to "这个镜头好像在第一集出现过。",
+            12 to "是开场时那个车站吧？",
+            42 to "[quote=5][/quote]是同一站，连电线杆都没变。",
+            53 to "这次车上多了一个人。",
+            31 to "[quote=6][/quote][user=42]林夏[/user] 你看最右边那扇窗。",
+            12 to "[mask]橙色背包里面藏着一封信。[/mask]",
+            42 to "我先追上进度，明天接着聊。 https://bgm.tv/subject/123",
+        ).mapIndexed { index, (uid, body) ->
+            DollarsMessage(index.toString(), uid, users.getValue(uid), null, 1_700_000_000L + index * 50,
+                body, uid == 42, roomId = index.toLong() + 1, reactions = if (index == 5) mapOf(53 to "❤️", 31 to "❤️") else emptyMap())
+        }
+
+        val state = DollarsState(
+            Load.Ready(DollarsHistory(connected = true).merge(rows)),
+            viewer = 42, loaded = true, notes = RoomNotes(enhanced = true),
+            progress = mapOf(123 to UserCollectionBo(
+                123, SubjectType.ANIME, CollectionType.DOING, epStatus = 6,
+                subject = SubjectBo(123, SubjectType.ANIME, "海风来信", "", eps = 12),
+            )),
+        )
+        compose.setContent {
+            val density = LocalDensity.current
+            val screenWidth = LocalConfiguration.current.screenWidthDp
+            val fittedDensity = Density(
+                density = density.density * screenWidth / width,
+                fontScale = fontScale,
+            )
+            CompositionLocalProvider(LocalDensity provides fittedDensity) {
+                ChogumiTheme(darkTheme = dark) {
+                    Box(Modifier.width(width.dp).height(height.dp).testTag(CAPTURE_TAG)) {
+                        PageSheetTestHost {
+                            DollarsPage(state, failures, rememberLoginGate(true) {}, {}, {}, {}, {}, {})
+                        }
+                    }
+                }
+            }
+        }
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark = night }
+            compose.waitForIdle()
+            val bitmap = compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
+            saveScreenshot(FOLDER, "$prefix-${if (night) "dark" else "light"}", bitmap)
+        }
+    }
+
+    private companion object {
+        const val CAPTURE_TAG = "redollars-capture"
+        const val FOLDER = "redollars"
+    }
+}

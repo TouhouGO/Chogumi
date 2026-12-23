@@ -189,7 +189,7 @@ class StringsLocaleContractTest {
             "network_check_http_code",
         ) + thirdPartyNames.keys
         val strings = defaultStrings()
-        assertEquals("Dollars", strings["dollars_title"])
+        assertEquals("Re:Dollars", strings["dollars_title"])
         assertEquals("放行清单里有已经不存在的键（删了字符串就把它从清单删掉）", emptySet<String>(), allowed - strings.keys)
         assertEquals("第三方项目名应保持原名", thirdPartyNames, strings.filterKeys { it in thirdPartyNames })
         assertEquals("英文第三方项目名应保持原名", thirdPartyNames, englishStrings().filterKeys { it in thirdPartyNames })

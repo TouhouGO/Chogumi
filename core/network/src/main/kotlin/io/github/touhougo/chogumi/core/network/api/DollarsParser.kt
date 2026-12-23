@@ -11,28 +11,39 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** 无新消息是 JSON null。不能把登录页、畸形行当空批次并推进游标。 */
-internal fun dollarsRowsOf(body: String): List<DollarsRow> {
-    val data = try {
-        Json.parseToJsonElement(body)
-    } catch (_: SerializationException) {
-        invalidDollarsResponse()
-    }
-    if (data == JsonNull) return emptyList()
-    return (data as? JsonArray ?: invalidDollarsResponse()).map { element ->
-        val row = element as? JsonObject ?: invalidDollarsResponse()
-        fun field(name: String) = (row[name] as? JsonPrimitive)?.contentOrNull
+internal fun invalidRoom(): Nothing = throw FailureException(Failure.BadResponse)
+
+internal fun JsonObject.scalar(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+
+internal fun roomJson(text: String) = try {
+    Json.parseToJsonElement(text)
+} catch (_: SerializationException) {
+    invalidRoom()
+}
+
+internal fun dollarsRowsOf(body: String, component: Boolean = false): List<DollarsRow> {
+    val json = roomJson(body)
+    if (!component && json == JsonNull) return emptyList()
+    val records = if (component && json is JsonObject) json["messages"] else json
+    return (records as? JsonArray ?: invalidRoom()).map {
+        val obj = it as? JsonObject ?: invalidRoom()
+        val room = if (component) (obj.scalar("db_id") ?: obj.scalar("id"))?.toLongOrNull()?.takeIf { n -> n > 0 } ?: invalidRoom() else null
+        val raw = obj.scalar(if (component) "bangumi_id" else "id")
+        val id = raw?.takeUnless(String::isBlank) ?: room?.let { n -> "rd-$n" } ?: invalidRoom()
+        val deleted = component && obj.scalar("is_deleted") in listOf("true", "1")
+        val text = obj[if (component) "message" else "msg"] as? JsonPrimitive
+        val reactions = (obj["reactions"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val r = item as? JsonObject ?: return@mapNotNull null
+            val user = r.scalar("user_id")?.toIntOrNull() ?: return@mapNotNull null
+            val emoji = r.scalar("emoji")?.takeIf { value -> value.length in 1..40 } ?: return@mapNotNull null
+            user to emoji
+        }.toMap()
         DollarsRow(
-            id = field("id")?.takeIf { it.isNotBlank() } ?: invalidDollarsResponse(),
-            // Bangumi娘使用 UID 0。缺失或损坏的 UID 仍是协议错误。
-            uid = field("uid")?.toIntOrNull()?.takeIf { it >= 0 } ?: invalidDollarsResponse(),
-            nickname = field("nickname").orEmpty(),
-            avatar = field("avatar").orEmpty(),
-            timestamp = field("timestamp")?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 } ?: invalidDollarsResponse(),
-            message = (row["msg"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: invalidDollarsResponse(),
-            isHtml = field("is_html") in setOf("true", "1"),
+            id, obj.scalar("uid")?.toIntOrNull()?.takeIf { n -> n >= 0 } ?: invalidRoom(),
+            obj.scalar("nickname").orEmpty(), obj.scalar("avatar").orEmpty(),
+            obj.scalar("timestamp")?.toLongOrNull()?.takeIf { n -> n in 1..Long.MAX_VALUE / 1000 } ?: invalidRoom(),
+            if (deleted) "" else text?.takeIf { value -> value.isString }?.content ?: invalidRoom(),
+            obj.scalar("is_html") in listOf("true", "1"), room, obj.scalar("reply_to_id")?.toLongOrNull(), reactions, deleted,
         )
     }
 }
-
-private fun invalidDollarsResponse(): Nothing = throw FailureException(Failure.BadResponse)

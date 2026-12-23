@@ -42,6 +42,7 @@ internal fun ChatInput(
     send: Gated<() -> Unit>,
     maxLength: Int? = null,
     focus: FocusRequester = remember { FocusRequester() },
+    hasAttachment: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -82,7 +83,7 @@ internal fun ChatInput(
                 },
                 trailingIcon = trailing,
             )
-            FilledIconButton(onClick = send.action, enabled = enabled && !over && body.text.isNotBlank()) {
+            FilledIconButton(onClick = send.action, enabled = enabled && !over && (body.text.isNotBlank() || hasAttachment)) {
                 Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
             }
         }

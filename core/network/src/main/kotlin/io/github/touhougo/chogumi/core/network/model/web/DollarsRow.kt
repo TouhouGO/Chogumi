@@ -9,4 +9,8 @@ data class DollarsRow(
     val timestamp: Long,
     val message: String,
     val isHtml: Boolean,
+    val roomId: Long? = null,
+    val replyTo: Long? = null,
+    val reactions: Map<Int, String> = emptyMap(),
+    val removed: Boolean = false,
 )

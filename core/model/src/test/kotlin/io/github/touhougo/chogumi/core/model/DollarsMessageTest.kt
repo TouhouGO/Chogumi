@@ -8,6 +8,21 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 组件回填不能改变原站身份且同号的两句都保留() {
+        val a = DollarsMessage("site", 7, "用户", null, 123, "早", false)
+        val b = a.copy(body = "晚")
+        val mapped = a.copy(roomId = 42)
+        val room = DollarsHistory().merge(listOf(a, b)).merge(listOf(mapped, mapped))
+        assertEquals(listOf(mapped, b), room.messages)
+        assertEquals("@小野 你好", b.copy(body = "[user=42]小野[/user] 你好").preview)
+        assertEquals("听听", b.copy(body = "听听\n[audio]https://up.ry.mk/test.m4a[/audio]").displayBody)
+        assertNull(b.copy(body = "[mask][audio]https://up.ry.mk/test.m4a[/audio][/mask]").audioUrl)
+        assertEquals(mapped, room.resolve(42))
+        assertNull(room.resolve(123))
+        assertEquals("[剧透内容已隐藏]", b.copy(body = "[mask]秘密[/mask]").preview)
+    }
+
+    @Test
     fun 零号消息没有用户入口但正常去重和推进游标() {
         val author = DollarsMessage("a", 42, "小野", null, 100, "前", false)
         val bot = DollarsMessage("bot_1", 0, "Bangumi娘", null, 101, "通知", false)

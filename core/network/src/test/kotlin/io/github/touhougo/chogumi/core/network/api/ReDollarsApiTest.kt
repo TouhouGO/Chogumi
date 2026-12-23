@@ -1,0 +1,87 @@
+package io.github.touhougo.chogumi.core.network.api
+
+import io.github.touhougo.chogumi.core.foundation.FailureException
+import io.github.touhougo.chogumi.core.network.createWebHttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class ReDollarsApiTest {
+    @Test
+    fun componentUsesItsOwnIDsWithoutBangumiCredentials() = runBlocking {
+        val client = createWebHttpClient(MockEngine { req ->
+            assertEquals("rd.ry.mk", req.url.host)
+            assertNull(req.headers[HttpHeaders.Cookie])
+            when (req.url.encodedPath) {
+                "/api/v1/messages" -> {
+                    assertNull(req.headers[HttpHeaders.Authorization])
+                    assertEquals("55", req.url.parameters["before_id"])
+                    respond("""[{"id":33,"bangumi_id":"00123","uid":"0","timestamp":"22","message":"[quote=4][/quote]好","reply_to_id":4,"reactions":[{"emoji":"👀","user_id":42}]}]""")
+                }
+                "/api/v1/auth/me" -> {
+                    assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
+                    respond("""{"status":true,"user":{"id":"42","nickname":"昵称"}}""")
+                }
+                else -> error("unexpected path")
+            }
+        }, emptyList())
+        client.use {
+            val api = ReDollarsApi(it)
+            val row = api.timeline(null, 55).single()
+            assertEquals("00123", row.id)
+            assertEquals(33L, row.roomId)
+            assertEquals(0, row.uid)
+            assertEquals(4L, row.replyTo)
+            assertEquals("👀", row.reactions[42])
+            assertEquals("昵称", api.authorize("fixture", 42))
+            assertFailsWith<FailureException> { api.authorize("fixture", 7) }
+        }
+        Unit
+    }
+
+    @Test
+    fun mediaAndReactionsStayOnTheirOwnHosts() = runBlocking {
+        val client = createWebHttpClient(MockEngine { req ->
+            assertNull(req.headers[HttpHeaders.Cookie])
+            when (req.url.encodedPath) {
+                "/api/v1/messages/33/reactions" -> {
+                    assertEquals("rd.ry.mk", req.url.host)
+                    assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
+                    respond("""{"status":true,"action":"add"}""")
+                }
+                "/api/upload/file" -> {
+                    assertEquals("up.ry.mk", req.url.host)
+                    assertNull(req.headers[HttpHeaders.Authorization])
+                    respond("""{"status":true,"data":{"url":"/clip.m4a"}}""")
+                }
+                "/clip.m4a" -> {
+                    assertNull(req.headers[HttpHeaders.Authorization])
+                    respond("sample")
+                }
+                else -> error("未预期的请求")
+            }
+        }, emptyList())
+        client.use {
+            val api = ReDollarsApi(it)
+            api.react(33, 42, "用户", "👀", "fixture")
+            assertEquals("[audio]https://up.ry.mk/clip.m4a[/audio]", api.upload(byteArrayOf(1), true, "fixture"))
+            assertEquals("sample", api.voice("https://up.ry.mk/clip.m4a").decodeToString())
+            assertFailsWith<FailureException> { api.voice("https://other.example/clip.m4a") }
+        }
+        Unit
+    }
+
+    @Test
+    fun malformedBatchNeverLooksLikeNoUpdates() {
+        assertTrue(dollarsRowsOf("null").isEmpty())
+        for (value in listOf("null", "<html>", """{"status":false}""", """[{"id":12,"uid":42,"message":"ok"}]""")) {
+            assertFailsWith<FailureException> { dollarsRowsOf(value, component = true) }
+        }
+    }
+}

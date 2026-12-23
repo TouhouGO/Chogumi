@@ -17,7 +17,7 @@
 | 最近搜索的账号归属与后台清理 | core:data `SearchRepository`；`maintainRecentSearches` 清理失败时读取仍先认持久归属，下一次会话变化或记录搜索再清；会话本身读不出时退避重读（`TokenStore.recoveringSessions`），读出来之后接着清 |
 | 他人收藏与生涯统计 | core:data `OtherUserCollectionsCache` 按访问会话、对方用户名与作品分类共享数据。全量刷新成功后，较早的筛选结果不能再写回或供新读取复用，后来发起的筛选保留 |
 | 编辑器草稿 | core:reader `ComposerActions` 在点击发送时向 core:data `DraftRepository` 登记提交。任一页面在同账号、同种类、同对象上继续编辑，都使旧提交失去删除权，待写和已落盘的输入同样受保护 |
-| 聊天与短信 | 在「设置 → 评分与社区」开启「显示 Dollars」后，从社区顶栏进入聊天室。`feature:messages/chat` 只放共用的输入栏和气泡，`dollars/` 管公开发言，`PmInput` 管私信主题和展开编辑。`DollarsHistory` 负责消息合并，`DollarsRepository` 负责读写与账号绑定 |
+| 聊天与短信 | 在「设置 → 评分与社区」开启「显示 Dollars」后，从社区顶栏进入聊天室。`feature:messages/chat` 只放共用的输入栏和气泡，`dollars/` 管公开发言，`PmInput` 管私信主题和展开编辑。`DollarsHistory` 负责消息合并，`DollarsRepository` 负责网页与可选组件服务的读写和账号绑定 |
 | 未读提醒 | core:data `NotificationRepository` 在每次清已读结束时释放该访问代的写入。收尾读不到本机偏好时保留远端结果，角标由后续刷新校准 |
 | 生涯页的同步与同步时刻 | feature:profile `CareerViewModel`；同步时刻是本机读取，失败经 `storageOutcomeOf` 提示，刷新结束、已显示的统计与上次时刻保留 |
 | 统计模块、争议度与布局 | core:model `SubjectStatsLayout` / `SubjectStatsCalculator`（12种数据及全部画法目录，统一可用性与总体标准差）；core:data `StatsLayoutRepository`（全局一份、本地逐行JSON、未知行跳过）；feature:subjectdetails `StatsModuleDrawing`（页面与缩略图的唯一分派），`visibleStatsModules` / `statsTabItems`（画哪些模块、页面的列表项），`StatsArranger`（统计领域草稿）；图的点按层是 core:ui `chart/TapChart.kt`（标记自己画自己，点中谁只由 `markAt` 判，模型在文件开头与[代码规范](../code-standards.md)「统计图」） |
@@ -231,11 +231,13 @@ flowchart LR
   当前的名单藏：页面订阅 `BlockedUsersFeed`，`visibleThread` / `topicFloors` 按它拿掉（楼层号跳号），所以在这一页长按绝交、
   在别处绝交或取消，已显示的楼层当场跟上，不重新取。帖子、时间线、长评这些列表由数据层取时按名单拿掉（`BlockedUsersSource`），
   游标仍按原始页推进；某人的个人时间线、「我的帖子」不过滤。
-- 「显示 Dollars」默认关闭。`PreferencesRepository` 保存选择，`appFeatures` 在专注模式下隐藏入口并保留选择。点对方头像打开用户卡。消息只给 UID，打开资料时由 `UserRepository` 经公开的 `/user/{uid}` 解析用户名，再取 v0 和 p1 资料并核对 UID。主页和生涯沿用资料里的用户名，轮询消息时不查主页。长按在输入框插入 `@昵称 `，不会自动发送。网页使用普通消息文本，不能据此推断会送达提及通知。
+- 「显示 Dollars」默认关闭。`PreferencesRepository` 保存选择，`appFeatures` 在专注模式下隐藏入口并保留选择。点对方头像打开用户卡。消息只给 UID，打开资料时由 `UserRepository` 经公开的 `/user/{uid}` 解析用户名，再取 v0 和 p1 资料并核对 UID。主页和生涯沿用资料里的用户名，轮询消息时不查主页。长按在输入框插入 `@昵称 `，不会自动发送。增强模式发送时把选定的用户编码成 `[user=UID]昵称[/user]`。普通模式发纯文本，不能据此推断会送达提及通知。
 - Dollars 消息可能带有 `[quote=编号][/quote]` 空引用。`BBCodeText` 在分块前跳过空引用，保留前后正文与表情的连续排版。原文和非空引用照常保留。
 - Dollars 消息中的 UID 可以是数字或十进制字符串。「Bangumi娘」使用 UID `0`，保留头像、昵称和正文，和普通消息一起去重并推进游标。零号头像没有用户资料和提及操作。负数、缺失或无法解析的 UID 仍按整批异常处理。
-- Dollars 公共聊天室走网页 Cookie。进入时校验账号，前台可见时每 1.5 秒请求 `GET /dollars?since_id=…`。首批传 `0`，之后传最近一条消息的 Unix 秒减一。空响应为 JSON `null`。同秒可能追加消息，编号也可能复用，以编号、用户、时间和正文的 SHA-256 摘要去重，按时间稳定排序。懒列表使用同一个定长摘要保存行状态，避免把原文写入存档。历史记录仅在内存保留最近 500 条。
-  `msg` 默认直接送入 BBCode 阅读器，仅 `is_html` 为真时复用网页正文转换。发送前重新核验账号，`POST /dollars?ajax=1` 只提交 `message` 字段。客户端只提交一次，回读发现新增的本人同文消息才清空输入。超时或中断同样只回读，未确认时保留输入。公开发言与短信的草稿、主题和未读计数相互独立。
+- 原站公共聊天室使用网页 Cookie。进入时校验账号，可见期间每 1.5 秒请求 `GET /dollars?since_id=…`。首批传 0，后续传最后一条的 Unix 秒减一。空响应为 JSON `null`。仅 `is_html` 为真时转换网页正文。按原站编号、用户、时间和正文的 SHA-256 摘要区分同秒同号消息。
+- 用户选择连接 Re:Dollars 后，前台每 3 秒向 `rd.ry.mk/api/v1/messages` 请求增量，每十轮更新最近一页，失败退回原站并延迟重连。`since_db_id`、`before_id`、引用和回应使用组件记录号，原站编号只用于合并。历史默认在内存保留 500 条，可以主动向前加载至约 2,000 条。搜索、收藏定位和媒体筛选限当前已加载消息。引用与搜索摘要隐藏剧透。
+- 公开发言始终核验网页账号后只提交一次 `POST /dollars?ajax=1` 的 `message` 字段。发送前保存待确认内容与同文旧消息的摘要。结果不明只回读，发现新增的本人同文记录才清除待确认状态。仅明确拒绝可手动重发。按账号分别记录草稿、已读与翻阅位置、收藏标记、屏蔽和聊天室内提醒，与私信隔离。
+- 回应须单独提供组件令牌，经 `/auth/me` 核对 UID，仅在本次聊天室内保留。图片与语音点击发送后才上传至 `up.ry.mk` 公开托管，正文使用 `[img]` 或 `[audio]`。语音仅在点播时从这两个 HTTPS 主机无凭据读取，禁止跳转，最多 4 MiB，无法播放时可自行打开链接。条目卡只读本账号本地收藏与进度。组件和托管请求不得附带 Bangumi 的网页凭据或 OAuth 令牌。
 - 短信（开放接口没有）全部走网页，以网页为准。读页面（列表、会话）不先开账号页：每个网页都写着登录的是谁（`CHOBITS_UID`），
   是当前账号就用；不是、或页面回跳转，再开账号页确认（失效照常丢掉会话、要账号密码登录）。打开会话网页就算读过，读完重读未读短信。
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`

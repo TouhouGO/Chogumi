@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -32,22 +33,52 @@ class DollarsPageTest {
     val compose = createComposeRule()
 
     private val sent = mutableIntStateOf(0)
+    private val reply = androidx.compose.runtime.mutableStateOf<Long?>(null)
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
 
-    private fun show(message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false)) {
-        val history = DollarsHistory().merge(listOf(message))
+
+    @Test
+    fun 提供带筛选的消息搜索() {
+        show()
+        compose.onNodeWithContentDescription("查找消息").performClick()
+        compose.onNodeWithText("提及我").assertExists()
+    }
+
+    @Test
+    fun 回复使用组件编号且提及按选择的账号编码() {
+        val row = DollarsMessage("12345678", 7, "海盐", null, 100, "周末再看", false, roomId = 33)
+        show(row, connected = true)
+        compose.onNodeWithText("周末再看").performClick()
+        compose.onNodeWithText("回复").performClick()
+        compose.onNodeWithContentDescription("海盐").performTouchInput { longClick() }
+        compose.onNodeWithText("@海盐 ").performTextInput("好")
+        compose.onNodeWithContentDescription("发送").performClick()
+        assertEquals(listOf("[quote=33][/quote][user=7]海盐[/user] 好"), outgoing)
+    }
+
+    private fun show(
+        message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false),
+        connected: Boolean = false,
+        rows: List<DollarsMessage> = listOf(message),
+    ) {
+        val history = DollarsHistory(connected = connected).merge(rows)
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
-                        DollarsState(Load.Ready(history), sent = sent.intValue),
+                        DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42,
+                            notes = RoomNotes(enhanced = connected, reply = reply.value)),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
                         onBack = {},
                         onUserClick = { profiles += it },
                         onRetry = {},
-                        onSend = { outgoing += it },
+                        onSubject = {},
+                        event = {
+                            if (it is ChatEvent.Send) outgoing += it.text
+                            if (it is ChatEvent.Edit) reply.value = it.change(RoomNotes(reply = reply.value)).reply
+                        },
                     )
                 }
             }

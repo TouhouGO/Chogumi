@@ -501,7 +501,7 @@ internal fun appEntries(
             )
         }
         entry<Route.Dollars> {
-            DollarsScreen(isLoggedIn = isLoggedIn, onLogin = toLogin, onBack = goBack, onUserClick = toUser)
+            DollarsScreen(isLoggedIn = isLoggedIn, onLogin = toLogin, onBack = goBack, onUserClick = toUser, onSubject = toSubject)
         }
         // ---- 站内短信 ----
         entry<Route.PmConversation> {
