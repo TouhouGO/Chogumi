@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -57,15 +59,26 @@ class DollarsScreenshotTest {
     private fun capture(width: Int, height: Int, fontScale: Float, prefix: String) {
         val failures = FailureNotices()
         val users = mapOf(42 to "林夏", 12 to "白羽", 31 to "青柠", 53 to "海盐")
+        val earlier = listOf(
+            12 to "刚到家，准备开播。", 31 to "等等我，我还在片头。",
+            42 to "这集的片头换了？", 53 to "是！多了海边那段。", 53 to "车站也变了。",
+            31 to "有没有人注意到最后一排？", 12 to "我回去看了一眼。",
+            42 to "右边的窗户有倒影。", 31 to "我还以为是灯光呢。",
+            12 to "我把第一集也翻出来了。", 53 to "这个细节也太隐蔽了。",
+            42 to "快进到片尾前两分钟。", 31 to "看到了！", 12 to "下一集什么时候更新？",
+        ).mapIndexed { i, (uid, body) ->
+            DollarsMessage("old$i", uid, users.getValue(uid), null, 1_699_999_100L + i * 60, body, uid == 42, roomId = 101L + i)
+        }
         val rows = listOf(
             12 to "还有人一起看吗？",
             31 to "我刚看完第六集。",
-            53 to "片尾等一等，还有一小段。",
+            31 to "片尾等一等，还有一小段。",
             42 to "这个镜头好像在第一集出现过。",
             12 to "是开场时那个车站吧？",
             42 to "[quote=5][/quote]是同一站，连电线杆都没变。",
             53 to "这次车上多了一个人。",
-            31 to "[quote=6][/quote][user=42]林夏[/user] 你看最右边那扇窗。",
+            53 to "而且站牌的字也变了。",
+            31 to "[quote=108][/quote][user=42]林夏[/user] 你看最右边那扇窗。",
             12 to "[mask]橙色背包里面藏着一封信。[/mask]",
             42 to "我先追上进度，明天接着聊。 https://bgm.tv/subject/123",
         ).mapIndexed { index, (uid, body) ->
@@ -74,8 +87,8 @@ class DollarsScreenshotTest {
         }
 
         val state = DollarsState(
-            Load.Ready(DollarsHistory(connected = true).merge(rows)),
-            viewer = 42, loaded = true, notes = RoomNotes(enhanced = true),
+            Load.Ready(DollarsHistory(connected = true).merge(earlier + rows)),
+            viewer = 42, loaded = true, notes = RoomNotes(enhanced = true, reply = 7L, draft = "我再去看一眼"),
             progress = mapOf(123 to UserCollectionBo(
                 123, SubjectType.ANIME, CollectionType.DOING, epStatus = 6,
                 subject = SubjectBo(123, SubjectType.ANIME, "海风来信", "", eps = 12),
@@ -103,6 +116,11 @@ class DollarsScreenshotTest {
             compose.waitForIdle()
             val bitmap = compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
             saveScreenshot(FOLDER, "$prefix-${if (night) "dark" else "light"}", bitmap)
+        }
+        if (width == 448) {
+            compose.onNodeWithText("右边的窗户有倒影。", substring = true).performClick()
+            compose.waitForIdle()
+            saveScreenshot(FOLDER, "$prefix-return", compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap())
         }
     }
 

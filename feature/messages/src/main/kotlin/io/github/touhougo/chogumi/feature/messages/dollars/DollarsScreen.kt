@@ -151,6 +151,7 @@ internal fun DollarsPage(
         subtitle = stringResource(R.string.dollars_public),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = { RoomNavigation(state, rows, reader) },
         actions = {
             IconButton(onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
             IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), stringResource(R.string.dollars_settings)) }
@@ -158,13 +159,12 @@ internal fun DollarsPage(
         bottomBar = {
             if (history != null) {
                 Column {
-                    RoomStatus(state, rows, reader, event)
+                    RoomReturn(rows, reader)
+                    RoomStatus(state, event)
                     val target = state.notes.reply?.let { history.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
                     val mask = state.notes.masked
                     if (state.notes.reply != null) {
-                        RoomStrip(target?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) } ?: stringResource(R.string.dollars_reply_unavailable), stringResource(R.string.cancel)) {
-                            edit { it.copy(reply = null) }
-                        }
+                        RoomReplyPreview(target, reader::jump) { edit { it.copy(reply = null) } }
                     }
                     if (mask) RoomStrip(stringResource(R.string.dollars_spoiler_warning), stringResource(R.string.cancel)) { edit { it.copy(masked = false) } }
                     media.Preview()

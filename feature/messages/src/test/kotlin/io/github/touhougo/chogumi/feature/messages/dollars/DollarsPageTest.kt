@@ -3,7 +3,10 @@ package io.github.touhougo.chogumi.feature.messages.dollars
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -55,6 +58,56 @@ class DollarsPageTest {
         compose.onNodeWithText("@海盐 ").performTextInput("好")
         compose.onNodeWithContentDescription("发送").performClick()
         assertEquals(listOf("[quote=33][/quote][user=7]海盐[/user] 好"), outgoing)
+    }
+
+    @Test
+    fun 同一个人连发只显示组尾头像() {
+        val a = DollarsMessage("1", 7, "青柠", null, 120, "刚看完", false)
+        show(rows = listOf(a, a.copy(id = "2", timestamp = 170, body = "还有片尾")))
+        compose.onAllNodesWithContentDescription("青柠").assertCountEquals(1)
+        compose.onNodeWithText("刚看完").assertIsDisplayed()
+        compose.onNodeWithText("还有片尾").assertIsDisplayed()
+    }
+
+    @Test
+    fun 两次引用跳转仍能逐级回到出发消息() {
+        val rows = (1..55).map { i ->
+            val parent = when (i) { 55 -> 29L; 29 -> 4L; else -> null }
+            DollarsMessage(
+                "$i", i, "成员$i", null, 100L + i, "第 $i 条发言", false, roomId = i.toLong(), parent = parent,
+            )
+        }
+        show(connected = true, rows = rows)
+        fun top(index: Int) = compose.onNodeWithText("第 $index 条发言").fetchSemanticsNode().boundsInRoot.top
+        val start = top(55)
+        compose.onNodeWithText("第 29 条发言", substring = true).performClick()
+        val middle = top(29)
+        compose.onNodeWithText("第 4 条发言", substring = true).performClick()
+        compose.onNodeWithText("第 4 条发言").assertIsDisplayed()
+        compose.onNodeWithText("回到刚才").performClick()
+        assertEquals(middle, top(29), 1f)
+        compose.onNodeWithText("回到刚才").performClick()
+        assertEquals(start, top(55), 1f)
+    }
+
+    @Test
+    fun 出发消息消失后按另一条可见消息的偏移返回() {
+        val reader = RoomReader()
+        val other = RoomPosition("other", -72)
+        reader.rememberOrigin(listOf(RoomPosition("source", 3), other))
+        reader.rememberOrigin(listOf(RoomPosition("hidden", 8)))
+        assertEquals(other, reader.takeOrigin(setOf("other")))
+        assertEquals(0, reader.depth)
+    }
+
+    @Test
+    fun 跨日长间隔未读线和匿名消息都要分组() {
+        val first = DollarsMessage("a", 7, "青柠", null, 86_390, "今晚", false)
+        val rows = listOf(first, first.copy(timestamp = 86_420), first.copy(timestamp = 86_601),
+            first.copy(timestamp = 86_602), first.copy(timestamp = 86_603, uid = 0), first.copy(timestamp = 86_604, uid = 0))
+        val lines = roomLines(rows, rows[3].key, java.time.ZoneOffset.UTC)
+        assertEquals(listOf(true, true, false, false, false, false), lines.map { it.day })
+        assertEquals(true, lines.all { it.starts && it.ends })
     }
 
     private fun show(

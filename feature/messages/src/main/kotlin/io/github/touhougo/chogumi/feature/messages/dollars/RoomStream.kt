@@ -1,10 +1,7 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,91 +9,71 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.github.touhougo.chogumi.core.foundation.valueOrNull
+import io.github.touhougo.chogumi.core.foundation.displayZone
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import io.github.touhougo.chogumi.core.model.displayNameOf
 import io.github.touhougo.chogumi.core.res.R
-import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
-import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
-import io.github.touhougo.chogumi.core.ui.composables.MetaText
-import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
+import io.github.touhougo.chogumi.core.ui.composables.LocalNow
+import io.github.touhougo.chogumi.core.ui.composables.PressArea
 import io.github.touhougo.chogumi.core.ui.composables.SubjectPoster
-import io.github.touhougo.chogumi.core.ui.composables.relativeTimeText
-import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
-import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
-import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
-import io.github.touhougo.chogumi.feature.messages.chat.ChatBody
-import io.github.touhougo.chogumi.feature.messages.chat.RunGap
-import kotlin.math.roundToInt
+import io.github.touhougo.chogumi.core.ui.composables.formatPastDate
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
-private fun RoomSubject(id: Int, collection: UserCollectionBo?, open: () -> Unit) {
+internal fun RoomSubject(id: Int, collection: UserCollectionBo?, open: () -> Unit) {
     val subject = collection?.subject
-    Row(
-        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = open).padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (subject?.coverUrl != null) SubjectPoster(url = subject.coverUrl, modifier = Modifier.width(40.dp))
-        Column {
-            Text(subject?.let { displayNameOf(it) } ?: stringResource(R.string.dollars_subject, id),
-                style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val total = subject?.totalEpisodes?.takeIf { it > 0 } ?: subject?.eps?.takeIf { it > 0 }
-            val label = if (collection != null && collection.subjectType in listOf(SubjectType.ANIME, SubjectType.REAL)) {
-                stringResource(R.string.dollars_progress, collection.epStatus.toString() + (total?.let { " / $it" } ?: ""))
-            } else stringResource(R.string.dollars_view_subject)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    PressArea(onClick = open, role = Role.Button, shape = MaterialTheme.shapes.small) {
+        Row(
+            modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), MaterialTheme.shapes.small)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (subject?.coverUrl != null) SubjectPoster(url = subject.coverUrl, modifier = Modifier.width(40.dp))
+            Column {
+                Text(subject?.let { displayNameOf(it) } ?: stringResource(R.string.dollars_subject, id),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val total = subject?.totalEpisodes?.takeIf { it > 0 } ?: subject?.eps?.takeIf { it > 0 }
+                val label = if (collection != null && collection.subjectType in listOf(SubjectType.ANIME, SubjectType.REAL)) {
+                    stringResource(R.string.dollars_progress, collection.epStatus.toString() + (total?.let { " / $it" } ?: ""))
+                } else stringResource(R.string.dollars_view_subject)
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
-    }
-}
-
-internal class RoomReader {
-    var target by mutableStateOf<String?>(null)
-    var returning by mutableStateOf<String?>(null)
-    var highlighted by mutableStateOf<String?>(null)
-    var bottom by mutableStateOf(true)
-    var edge by mutableStateOf<String?>(null)
-    var first by mutableStateOf<String?>(null)
-    fun jump(key: String) {
-        returning = edge
-        target = key
     }
 }
 
@@ -112,8 +89,7 @@ internal fun RoomStrip(text: String, label: String, action: () -> Unit) {
 }
 
 @Composable
-internal fun RoomStatus(state: DollarsState, rows: List<DollarsMessage>, reader: RoomReader, event: (ChatEvent) -> Unit) {
-    val history = state.history.valueOrNull() ?: return
+internal fun RoomStatus(state: DollarsState, event: (ChatEvent) -> Unit) {
     if (!state.connected && state.notes.enhanced == true) {
         RoomStrip(stringResource(R.string.dollars_offline), stringResource(R.string.dollars_reconnect)) { event(ChatEvent.Check) }
     }
@@ -127,24 +103,46 @@ internal fun RoomStatus(state: DollarsState, rows: List<DollarsMessage>, reader:
             TextButton(onClick = { event(ChatEvent.Dismiss) }) { Text(stringResource(R.string.dollars_dismiss_receipt)) }
         }
     }
-    val end = rows.lastOrNull()?.key ?: return
-    if (reader.returning != null || !reader.bottom) {
-        val unread = rows.drop(rows.indexOfFirst { it.key == state.notes.read } + 1).filterNot { it.mine }
-        val mentions = unread.filter { it.addressedTo(state.viewer, history) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
-            reader.returning?.let { key ->
-                TextButton(onClick = { reader.target = key; reader.returning = null }) { Text(stringResource(R.string.dollars_return_point)) }
-            }
-            if (mentions.isNotEmpty() && state.notes.alerts != 2) {
-                TextButton(onClick = { reader.jump(mentions.first().key) }) { Text(stringResource(R.string.dollars_mention_count, mentions.size)) }
-            }
-            if (!reader.bottom) {
-                TextButton(onClick = { reader.returning = null; reader.target = end }) {
-                    Text(if (unread.isEmpty() || state.notes.alerts != 0) stringResource(R.string.dollars_latest) else stringResource(R.string.dollars_unread, unread.size))
-                }
-            }
-        }
+}
+
+internal data class RoomLine(
+    val message: DollarsMessage,
+    val parent: DollarsMessage?,
+    val starts: Boolean,
+    val ends: Boolean,
+    val day: Boolean,
+    val time: String,
+) {
+    val body = message.subject?.let { id ->
+        val link = "https://bgm.tv/subject/$id"
+        val prefix = message.displayBody.removeSuffix(link)
+        if (prefix.lastOrNull()?.isWhitespace() == true || prefix.isEmpty()) prefix.trimEnd() else message.displayBody
+    } ?: message.displayBody
+    val hasFooter = message.subject != null || message.audioUrl != null || message.reactions.isNotEmpty()
+}
+
+// 同一作者的连续发言共用昵称与头像。跨日、超过三分钟、遇到未读线就分组。
+internal fun roomLines(rows: List<DollarsMessage>, first: String?, zone: ZoneId): List<RoomLine> {
+    val parents = rows.mapNotNull { row -> row.roomId?.let { it to row } }.toMap()
+    val times = rows.map { Instant.ofEpochSecond(it.timestamp).atZone(zone) }
+    fun day(i: Int) = i == 0 || times[i].toLocalDate() != times[i - 1].toLocalDate()
+    fun starts(i: Int) = day(i) || rows[i].key == first || rows[i].uid <= 0 || rows[i].uid != rows[i - 1].uid ||
+        rows[i].timestamp - rows[i - 1].timestamp > 180
+    return rows.mapIndexed { i, row ->
+        RoomLine(row, row.replyTo?.let(parents::get), starts(i), i == rows.lastIndex || starts(i + 1), day(i), times[i].format(clock))
     }
+}
+
+private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
+@Composable
+private fun DayLabel(epochMillis: Long) {
+    val locale = LocalConfiguration.current.locales[0]
+    Text(
+        formatPastDate(epochMillis, LocalNow.current.value, locale),
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -171,12 +169,11 @@ internal fun RoomStream(
     var priorSent by remember { mutableIntStateOf(state.sent) }
     LaunchedEffect(list) {
         if (initial >= 0) reader.first = rows.getOrNull(initial + 1)?.key
-        snapshotFlow { Triple(list.canScrollBackward, list.firstVisibleItemIndex, list.isScrollInProgress) }
+        snapshotFlow { Triple(list.canScrollBackward, list.firstVisibleItemIndex, list.isScrollInProgress || reader.target != null) }
             .collect { (back, index, moving) ->
                 reader.bottom = !back
-                reader.edge = currentRows.asReversed().getOrNull(index)?.key
                 if (!moving) {
-                    val edge = reader.edge
+                    val edge = currentRows.asReversed().getOrNull(index)?.key
                     if (!back) {
                         val key = currentRows.lastOrNull()?.key
                         event(ChatEvent.Edit { it.copy(read = key, anchor = null) })
@@ -184,9 +181,10 @@ internal fun RoomStream(
                 }
             }
     }
-    val wasPinned = reader.bottom
+    val wasPinned = reader.bottom && reader.depth == 0 && reader.target == null
     LaunchedEffect(last, state.sent) {
         if (priorSent != state.sent || wasPinned && (initialized || start == 0) && !list.isScrollInProgress) {
+            if (priorSent != state.sent) reader.reset()
             list.scrollToItem(0)
             event(ChatEvent.Edit { it.copy(read = last, anchor = null) })
         }
@@ -194,88 +192,34 @@ internal fun RoomStream(
         priorSent = state.sent
     }
     LaunchedEffect(reader.target) {
-        val key = reader.target ?: return@LaunchedEffect
-        val index = rows.asReversed().indexOfFirst { it.key == key }
-        if (index >= 0) {
-            list.scrollToItem(index)
-            reader.highlighted = key
-        }
-        if (key == reader.target) reader.target = null
+        reader.target?.let { reader.move(it, list, rows) }
     }
     LaunchedEffect(reader.highlighted) {
-        delay(1_600)
+        if (reader.highlighted == null) return@LaunchedEffect
+        delay(1_450)
         reader.highlighted = null
     }
-    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
-        items(rows.asReversed(), key = { it.key }) { row ->
+    val zone = displayZone()
+    val lines = remember(rows, reader.first, zone) { roomLines(rows, reader.first, zone).asReversed() }
+    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow), contentPadding = PaddingValues(bottom = 8.dp)) {
+        items(lines, key = { it.message.key }) { line ->
+            val row = line.message
+            if (line.day) DayLabel(row.timestamp * 1000)
             if (reader.first == row.key) {
-                HorizontalDivider()
-                Text(stringResource(R.string.dollars_new_messages), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
-            }
-            val parent = row.replyTo?.let(history::resolve)?.takeUnless { it.uid in state.notes.blocked }
-            val highlight = reader.highlighted == row.key || row.addressedTo(state.viewer, history)
-            val canReply = state.connected && row.roomId != null
-            BubbleRowFrame(
-                mine = row.mine, top = RunGap,
-                avatar = {
-                    val tap = if (row.userKey == null) Modifier else Modifier.clip(CircleShape).combinedClickable(
-                        role = Role.Button, onClick = { onAuthor(row) },
-                        onLongClickLabel = stringResource(R.string.dollars_mention, row.name),
-                        onLongClick = { onMention(row) },
-                    )
-                    Box(tap) { CircleAvatar(row.avatar, row.name, AvatarSize) }
-                },
-            ) {
-                MetaText(
-                    parts = listOfNotNull(row.name.takeUnless { row.mine }, relativeTimeText(row.timestamp * 1000),
-                        if (row.key in state.notes.saved) stringResource(R.string.dollars_saved_label) else null),
-                    style = ReaderTypography.meta,
-                    color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp),
+                Text(
+                    stringResource(R.string.dollars_new_messages),
+                    Modifier.fillMaxWidth().padding(top = 10.dp).background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(vertical = 5.dp),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                 )
-                val threshold = with(LocalDensity.current) { 48.dp.toPx() }
-                var shift by remember { mutableStateOf(0f) }
-                val swipe = if (!canReply) Modifier else Modifier.pointerInput(row.key, threshold) {
-                    detectHorizontalDragGestures(
-                        onDragCancel = { shift = 0f },
-                        onDragEnd = { if (shift >= threshold) onReply(row); shift = 0f },
-                    ) { _, dx -> shift = (shift + dx).coerceIn(0f, threshold * 1.5f) }
-                }
-                val mark = if (highlight) Modifier.background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large).padding(2.dp) else Modifier
-                BubbleFrame(
-                    mine = row.mine,
-                    modifier = Modifier.offset { IntOffset(shift.roundToInt(), 0) }.then(swipe).then(mark)
-                        .combinedClickable(onLongClick = { onActions(row) }, onClick = { onActions(row) }),
-                ) {
-                    Column {
-                        if (row.replyTo != null) {
-                            Text(
-                                parent?.let { "┃ ${it.name}　${it.preview}" } ?: stringResource(R.string.dollars_parent_unavailable),
-                                modifier = Modifier.clickable(enabled = parent != null) { parent?.let { reader.jump(it.key) } }.padding(bottom = 4.dp),
-                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (row.displayBody.isNotBlank()) ChatBody(row.displayBody, onUserClick)
-                        row.subject?.let { id ->
-                            val requested = id in state.progress
-                            LaunchedEffect(id, requested) { if (!requested) event(ChatEvent.Subject(id)) }
-                            RoomSubject(id, state.progress[id]) { onSubject(id) }
-                        }
-                        row.audioUrl?.let { onAudio(it) }
-                    }
-                }
-                if (row.reactions.isNotEmpty()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        row.reactions.values.groupingBy { it }.eachCount().forEach { (emoji, count) ->
-                            SelectableChip(selected = row.reactions[state.viewer] == emoji,
-                                onClick = {
-                                    if (state.authorized && canReply) event(ChatEvent.Reaction(requireNotNull(row.roomId), emoji))
-                                    else onActions(row)
-                                }, label = "$emoji $count")
-                        }
-                    }
-                }
+            }
+            val lit = reader.highlighted == row.key
+            val fill by animateColorAsState(
+                if (lit) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
+            )
+            Box(Modifier.fillMaxWidth().background(fill)) {
+                RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onActions)
             }
         }
         if (state.connected && !history.oldestReached && rows.size < 2_000) {
