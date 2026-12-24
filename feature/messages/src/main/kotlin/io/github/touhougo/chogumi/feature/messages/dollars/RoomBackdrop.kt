@@ -39,20 +39,22 @@ internal fun Modifier.roomBackdrop(): Modifier {
         val cell = 68.dp.toPx()
         val rows = (size.height / cell).toInt() + 1
         val columns = (size.width / cell).toInt() + 1
-        onDrawBehind { clipRect {
-            drawRect(wash)
-            for (row in 0..rows) for (col in 0..columns) {
-                val i = (row * 3 + col + (row / 3)) % icons.size
-                val side = (if (i % 2 == 0) 24.dp else 18.dp).toPx()
-                val x = (col + if (row % 2 == 0) 0.18f else 0.68f) * cell
-                val y = (row + if (col % 2 == 0) 0.22f else 0.42f) * cell
-                withTransform({
-                    translate(x, y)
-                    rotate(if (i % 3 == 0) 18f else -18f, Offset(side / 2, side / 2))
-                }) {
-                    with(icons[i]) { draw(Size(side, side), colorFilter = ink) }
+        onDrawBehind {
+            clipRect {
+                drawRect(wash)
+                for (row in 0..rows) for (col in 0..columns) {
+                    val i = (row * 3 + col + (row / 3)) % icons.size
+                    val side = (if (i % 2 == 0) 24.dp else 18.dp).toPx()
+                    val x = (col + if (row % 2 == 0) 0.18f else 0.68f) * cell
+                    val y = (row + if (col % 2 == 0) 0.22f else 0.42f) * cell
+                    withTransform({
+                        translate(x, y)
+                        rotate(if (i % 3 == 0) 18f else -18f, Offset(side / 2, side / 2))
+                    }) {
+                        with(icons[i]) { draw(Size(side, side), colorFilter = ink) }
+                    }
                 }
             }
-        } }
+        }
     }
 }

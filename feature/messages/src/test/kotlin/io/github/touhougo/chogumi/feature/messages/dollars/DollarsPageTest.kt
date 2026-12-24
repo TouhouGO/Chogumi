@@ -24,6 +24,7 @@ import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +85,16 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 未读线要在第一条未读消息上方() {
+        val before = DollarsMessage("first", 9, "海盐", null, 100, "刚看完", false)
+        val after = before.copy(id = "next", timestamp = 160, body = "有片尾")
+        show(rows = listOf(before, after), read = before.key)
+        val line = compose.onNodeWithText("以下是新消息").fetchSemanticsNode().boundsInRoot
+        assertTrue(compose.onNodeWithText("刚看完").fetchSemanticsNode().boundsInRoot.bottom <= line.top)
+        assertTrue(line.bottom <= compose.onNodeWithText("有片尾").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
     fun 同一个人连发只显示组尾头像() {
         val a = DollarsMessage("1", 7, "青柠", null, 120, "刚看完", false)
         show(rows = listOf(a, a.copy(id = "2", timestamp = 170, body = "还有片尾")))
@@ -137,6 +148,7 @@ class DollarsPageTest {
         message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false),
         connected: Boolean = false,
         rows: List<DollarsMessage> = listOf(message),
+        read: String? = null,
     ) {
         val history = DollarsHistory(connected = connected).merge(rows)
         compose.setContent {
@@ -144,7 +156,7 @@ class DollarsPageTest {
                 PageSheetTestHost {
                     DollarsPage(
                         DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42,
-                            notes = RoomNotes(enhanced = connected, reply = reply.value)),
+                            notes = RoomNotes(enhanced = connected, reply = reply.value, read = read)),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
                         onBack = {},

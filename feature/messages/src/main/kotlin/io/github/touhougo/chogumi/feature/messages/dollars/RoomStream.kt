@@ -207,22 +207,25 @@ internal fun RoomStream(
     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().roomBackdrop(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(lines, key = { it.message.key }) { line ->
             val row = line.message
-            if (line.day) DayLabel(row.timestamp * 1000)
-            if (reader.first == row.key) {
-                Text(
-                    stringResource(R.string.dollars_new_messages),
-                    Modifier.fillMaxWidth().padding(top = 10.dp).background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(vertical = 5.dp),
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+            // 倒序列表会反转同一 item 的多个直接子项，日期和未读线须与消息共用一个布局。
+            Column {
+                if (line.day) DayLabel(row.timestamp * 1000)
+                if (reader.first == row.key) {
+                    Text(
+                        stringResource(R.string.dollars_new_messages),
+                        Modifier.fillMaxWidth().padding(top = 10.dp).background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(vertical = 5.dp),
+                        textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                val lit = reader.highlighted == row.key
+                val fill by animateColorAsState(
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (lit) 0.16f else 0f),
+                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
                 )
-            }
-            val lit = reader.highlighted == row.key
-            val fill by animateColorAsState(
-                MaterialTheme.colorScheme.primary.copy(alpha = if (lit) 0.16f else 0f),
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
-            )
-            Box(Modifier.fillMaxWidth().background(fill)) {
-                RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onActions)
+                Box(Modifier.fillMaxWidth().background(fill)) {
+                    RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onActions)
+                }
             }
         }
         if (state.connected && !history.oldestReached && rows.size < 2_000) {
