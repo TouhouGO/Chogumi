@@ -2,6 +2,8 @@ package io.github.touhougo.chogumi.core.model
 
 import java.security.MessageDigest
 
+data class DollarsReaction(val code: String, val nickname: String = "", val avatar: String? = null)
+
 /** id 是原站编号。roomId 是 Re:Dollars 的记录号，回复、回应只能使用后者。 */
 data class DollarsMessage(
     val id: String,
@@ -13,29 +15,35 @@ data class DollarsMessage(
     val mine: Boolean,
     val roomId: Long? = null,
     val parent: Long? = null,
-    val reactions: Map<Int, String> = emptyMap(),
+    val reactions: Map<Int, DollarsReaction> = emptyMap(),
     val removed: Boolean = false,
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest("$timestamp:$uid:${id.length}:$id:$body".toByteArray()).toHexString()
     val name: String get() = userDisplayNameOf(username = "", nickname = nickname, uid = uid)
     val userKey: String? get() = userKeyOrNull(username = null, uid = uid)
-    val replyTo = parent ?: quote.find(body)?.groupValues?.get(1)?.toLongOrNull()
-    val content = body.replaceFirst(quote, "").trim()
-    val masked = content.contains("[mask]", ignoreCase = true)
+    val replyTo = parent ?: quotedId(body)
+    val content = contentOf(body)
+    val masked = hasMask(content)
     val media = attachment.containsMatchIn(content)
     val audioUrl = if (masked) null else audio.find(content)?.groupValues?.get(1)
     val displayBody = if (audioUrl == null) content else content.replaceFirst(audio, "").trim()
     val subject = if (masked) null else subjectLink.find(content)?.groupValues?.get(1)?.toIntOrNull()
-    val preview: String get() = when {
-        removed -> "消息已移除"
-        masked -> "[剧透内容已隐藏]"
-        else -> userTag.replace(attachment.replace(content, "[媒体]")) { "@" + it.groupValues[1] }.take(160)
-    }
+    val preview: String get() = if (removed) "消息已移除" else previewOf(content)
 
     fun mentions(viewer: Int): Boolean = viewer > 0 && content.contains("[user=$viewer]", ignoreCase = true)
 
     companion object {
+        fun quotedId(body: String) = quote.find(body)?.groupValues?.get(1)?.toLongOrNull()
+        fun pendingPreview(wire: String): String = previewOf(contentOf(wire))
+
+        private fun contentOf(body: String) = body.replaceFirst(quote, "").trim()
+
+        private fun hasMask(content: String) = content.contains("[mask]", ignoreCase = true)
+
+        private fun previewOf(content: String) = if (hasMask(content)) "[剧透内容已隐藏]"
+            else userTag.replace(attachment.replace(content, "[媒体]")) { "@" + it.groupValues[1] }.take(160)
+
         private val userTag = Regex("""\[user=[^\]]+]([\s\S]*?)\[/user]""", RegexOption.IGNORE_CASE)
         private val quote = Regex("""^\s*\[quote=(\d+)]\[/quote]""", RegexOption.IGNORE_CASE)
         private val audio = Regex("""\[audio](https://[^\s\[\]]+)\[/audio]""", RegexOption.IGNORE_CASE)
@@ -96,5 +104,5 @@ data class DollarsHistory(
         if (it.matchesPost(wire)) it.key else null
     }
 
-    fun confirms(seen: Set<String>, wire: String) = messages.any { it.matchesPost(wire) && it.key !in seen }
+    fun confirmation(seen: Set<String>, wire: String) = messages.firstOrNull { it.matchesPost(wire) && it.key !in seen }?.key
 }

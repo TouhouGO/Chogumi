@@ -1788,6 +1788,7 @@
     <string name="dollars_view_subject">View subject and progress</string>
     <string name="dollars_offline">Re:Dollars is offline. Using Bangumi.</string>
     <string name="dollars_reconnect">Reconnect</string>
+    <string name="dollars_sending">Sending…</string>
     <string name="dollars_rejected">Not sent</string>
     <string name="dollars_unconfirmed">Unconfirmed</string>
     <string name="dollars_resend">Send again</string>
@@ -1824,7 +1825,9 @@
     <string name="dollars_using_site">Using Bangumi</string>
     <string name="dollars_privacy">Service and privacy</string>
     <string name="dollars_disconnect">Remove authorization</string>
-    <string name="dollars_grant">Enable reactions</string>
+    <string name="dollars_reaction_access">Reaction access</string>
+    <string name="dollars_authorized">Authorized for this chat session</string>
+    <string name="dollars_grant">Only reacting requires verification</string>
     <string name="dollars_alerts">In-chat alerts</string>
     <string name="dollars_direct">Replies and mentions</string>
     <string name="dollars_muted">Muted</string>

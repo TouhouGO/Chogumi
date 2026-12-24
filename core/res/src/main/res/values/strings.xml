@@ -1787,6 +1787,7 @@
     <string name="dollars_view_subject">查看条目与进度</string>
     <string name="dollars_offline">组件暂时离线，使用原站收发</string>
     <string name="dollars_reconnect">重连</string>
+    <string name="dollars_sending">发送中…</string>
     <string name="dollars_rejected">未发出</string>
     <string name="dollars_unconfirmed">尚未确认</string>
     <string name="dollars_resend">重新发送</string>
@@ -1823,7 +1824,9 @@
     <string name="dollars_using_site">当前使用 Bangumi 原站</string>
     <string name="dollars_privacy">服务与隐私</string>
     <string name="dollars_disconnect">解除组件授权</string>
-    <string name="dollars_grant">授权回应功能</string>
+    <string name="dollars_reaction_access">贴贴授权</string>
+    <string name="dollars_authorized">已授权，本次聊天室内有效</string>
+    <string name="dollars_grant">查看免授权，贴贴需验证</string>
     <string name="dollars_alerts">聊天室内提醒</string>
     <string name="dollars_direct">回复与提及</string>
     <string name="dollars_muted">静音</string>

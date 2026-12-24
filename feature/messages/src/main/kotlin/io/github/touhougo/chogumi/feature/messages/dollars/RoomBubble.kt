@@ -3,7 +3,6 @@ package io.github.touhougo.chogumi.feature.messages.dollars
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,14 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,19 +48,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.github.touhougo.chogumi.core.common.bbcode.SmileyCatalog
+import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import io.github.touhougo.chogumi.core.model.DollarsMessage
-import io.github.touhougo.chogumi.core.reader.SmileyImage
 import io.github.touhougo.chogumi.core.reader.bodyGestures
 import io.github.touhougo.chogumi.core.reader.reactionPickerAnchor
 import io.github.touhougo.chogumi.core.reader.rememberReactionPickerState
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
-import io.github.touhougo.chogumi.core.ui.composables.ReactionChipFace
-import io.github.touhougo.chogumi.core.ui.composables.ReactionChipGeometry
-import io.github.touhougo.chogumi.core.ui.composables.reactionChipContainer
-import io.github.touhougo.chogumi.core.ui.composables.reactionChipContent
 import io.github.touhougo.chogumi.core.ui.theme.isDark
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
@@ -217,32 +210,57 @@ private fun TimedContent(
 }
 
 @Composable
-private fun RoomReactions(row: DollarsMessage, viewer: Int, react: (String) -> Unit) {
-    val groups = remember(row.reactions) { row.reactions.values.groupingBy { it }.eachCount() }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ReactionChipGeometry.Spacing)) {
-        groups.forEach { (emoji, count) ->
-            val mine = row.reactions[viewer] == emoji
-            ReactionChipFace(
-                container = reactionChipContainer(mine),
-                content = reactionChipContent(mine),
-                rowModifier = Modifier.toggleable(value = mine, role = Role.Button) { react(emoji) },
-            ) {
-                val code = SmileyCatalog.detect(emoji)
-                if (code != null) SmileyImage(code, ReactionChipGeometry.Smiley)
-                else Text(emoji, style = MaterialTheme.typography.bodyMedium)
-                Text(count.toString(), style = MaterialTheme.typography.labelMedium)
+private fun ownBubbleColor() = lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
+
+/** 待核对也沿用气泡的引用与时间布局，回执到达只需将发送状态换成时间。 */
+@Composable
+internal fun OutgoingBubble(
+    post: RoomPost,
+    active: Boolean,
+    hasQuote: Boolean,
+    parent: DollarsMessage?,
+    event: (ChatEvent) -> Unit,
+    jump: (String) -> Unit,
+) {
+    BubbleRowFrame(mine = true, avatar = null, top = 8.dp) {
+        BubbleFrame(mine = true, container = ownBubbleColor(),
+            shape = MaterialTheme.shapes.large.copy(bottomEnd = MaterialTheme.shapes.small.bottomEnd)) {
+            Column(horizontalAlignment = Alignment.End) {
+                val retry = post.seen == null
+                val status = when {
+                    active -> R.string.dollars_sending
+                    retry -> R.string.dollars_rejected
+                    else -> R.string.dollars_unconfirmed
+                }
+                TimedContent(author = {}, body = {}, quote = {
+                    if (hasQuote) Quote(parent, jump)
+                }, content = {
+                    Text(remember(post.wire) { DollarsMessage.pendingPreview(post.wire) },
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }, time = {
+                    Text(stringResource(status), style = MaterialTheme.typography.labelSmall,
+                        color = if (active) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                })
+                if (!active) {
+                    Row {
+                        TextButton(onClick = { event(if (retry) ChatEvent.Retry(post.id) else ChatEvent.Check) }) {
+                            Text(stringResource(if (retry) R.string.dollars_resend else R.string.dollars_check_receipt))
+                        }
+                        TextButton(onClick = { event(ChatEvent.Dismiss(post.id)) }) { Text(stringResource(R.string.dollars_dismiss_receipt)) }
+                    }
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RoomBubble(
     line: RoomLine, state: DollarsState, reader: RoomReader, event: (ChatEvent) -> Unit,
     onUserClick: (String) -> Unit, onSubject: (Int) -> Unit, onAudio: @Composable (String) -> Unit,
     onAuthor: (DollarsMessage) -> Unit, onMention: (DollarsMessage) -> Unit,
     onReply: (DollarsMessage) -> Unit, onAuthorize: () -> Unit,
+    onShowUsers: (String) -> Unit,
 ) {
     val row = line.message
     val picker = rememberReactionPickerState()
@@ -290,7 +308,7 @@ internal fun RoomBubble(
             )
             BubbleFrame(
                 mine = row.mine, shape = shape,
-                container = if (row.mine) lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
+                container = if (row.mine) ownBubbleColor()
                     else MaterialTheme.colorScheme.raisedContainer,
                 modifier = Modifier.offset { IntOffset(shift.roundToInt(), 0) }.then(swipe)
                     .bodyGestures(
@@ -319,7 +337,7 @@ internal fun RoomBubble(
                             RoomSubject(id, state.progress[id]) { onSubject(id) }
                         }
                         row.audioUrl?.let { onAudio(it) }
-                        if (row.reactions.isNotEmpty()) RoomReactions(row, state.viewer, react ?: { picker.openForAnchor() })
+                        if (row.reactions.isNotEmpty()) RoomReactions(row, state.viewer, react, onShowUsers)
                     }
                 }, time = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -34,7 +34,7 @@ internal fun RoomActions(
     val other = row.uid > 0 && !row.mine
     val saved = row.key in state.notes.saved
     var blocking by remember(row.key) { mutableStateOf(false) }
-    val current = row.reactions[state.viewer]
+    val current = row.reactions[state.viewer]?.code
     val message = buildList {
         if (react != null) {
             add(ReactionMenuAction(stringResource(R.string.reply), R.drawable.reply_24) { onReply(row) })

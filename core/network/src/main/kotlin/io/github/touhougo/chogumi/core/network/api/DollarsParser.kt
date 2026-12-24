@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.core.network.api
 
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
+import io.github.touhougo.chogumi.core.network.model.web.DollarsReactionRow
 import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -36,7 +37,7 @@ internal fun dollarsRowsOf(body: String, component: Boolean = false): List<Dolla
             val r = item as? JsonObject ?: return@mapNotNull null
             val user = r.scalar("user_id")?.toIntOrNull() ?: return@mapNotNull null
             val emoji = r.scalar("emoji")?.takeIf { value -> value.length in 1..40 } ?: return@mapNotNull null
-            user to emoji
+            user to DollarsReactionRow(emoji, r.scalar("nickname").orEmpty(), r.scalar("avatar").orEmpty())
         }.toMap()
         DollarsRow(
             id, obj.scalar("uid")?.toIntOrNull()?.takeIf { n -> n >= 0 } ?: invalidRoom(),

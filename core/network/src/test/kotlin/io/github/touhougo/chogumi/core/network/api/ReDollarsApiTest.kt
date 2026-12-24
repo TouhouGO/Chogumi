@@ -26,7 +26,7 @@ class ReDollarsApiTest {
                 "/api/v1/messages" -> {
                     assertNull(req.headers[HttpHeaders.Authorization])
                     assertEquals("55", req.url.parameters["before_id"])
-                    respond("""[{"id":33,"bangumi_id":"00123","uid":"0","timestamp":"22","message":"[quote=4][/quote]好","reply_to_id":4,"reactions":[{"emoji":"👀","user_id":42},{"emoji":"(bgm63)","user_id":32}]}]""")
+                    respond("""[{"id":33,"bangumi_id":"00123","uid":"0","timestamp":"22","message":"[quote=4][/quote]好","reply_to_id":4,"reactions":[{"emoji":"👀","user_id":42},{"emoji":"(bgm63)","user_id":"32","nickname":"青柠","avatar":"000/32.jpg"}]}]""")
                 }
                 "/api/v1/auth/me" -> {
                     assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
@@ -42,8 +42,10 @@ class ReDollarsApiTest {
             assertEquals(33L, row.roomId)
             assertEquals(0, row.uid)
             assertEquals(4L, row.replyTo)
-            assertEquals("👀", row.reactions[42])
-            assertEquals("(bgm63)", row.reactions[32])
+            assertEquals("👀", row.reactions[42]?.code)
+            assertEquals("(bgm63)", row.reactions[32]?.code)
+            assertEquals("青柠", row.reactions[32]?.nickname)
+            assertEquals("000/32.jpg", row.reactions[32]?.avatar)
             assertEquals("昵称", api.authorize("fixture", 42))
             assertFailsWith<FailureException> { api.authorize("fixture", 7) }
         }

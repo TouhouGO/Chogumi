@@ -40,6 +40,7 @@ internal fun ChatInput(
     hint: String,
     enabled: Boolean,
     send: Gated<() -> Unit>,
+    sendEnabled: Boolean = true,
     maxLength: Int? = null,
     focus: FocusRequester = remember { FocusRequester() },
     hasAttachment: Boolean = false,
@@ -95,7 +96,7 @@ internal fun ChatInput(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 navigation?.invoke()
-                FilledIconButton(onClick = send.action, enabled = enabled && !over && (body.text.isNotBlank() || hasAttachment)) {
+                FilledIconButton(onClick = send.action, enabled = enabled && sendEnabled && !over && (body.text.isNotBlank() || hasAttachment)) {
                     Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
                 }
             }

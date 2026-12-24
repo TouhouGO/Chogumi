@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -33,6 +34,7 @@ import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.model.DollarsReaction
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.testing.VisualCapture
@@ -88,8 +90,8 @@ class DollarsScreenshotTest {
         ).mapIndexed { index, (uid, body) ->
             DollarsMessage(index.toString(), uid, users.getValue(uid), null, 1_700_000_000L + index * 50,
                 body, uid == 42, roomId = index.toLong() + 1, reactions = when (index) {
-                    5 -> mapOf(53 to "(bgm67)", 31 to "(bgm67)")
-                    7 -> mapOf(42 to "(bgm63)")
+                    5 -> mapOf(53 to DollarsReaction("(bgm67)", "海盐"), 31 to DollarsReaction("(bgm67)", "青柠"), 42 to DollarsReaction("(bgm38)", "林夏"))
+                    7 -> mapOf(42 to DollarsReaction("(bgm63)", "林夏"))
                     else -> emptyMap()
                 })
         }
@@ -130,6 +132,22 @@ class DollarsScreenshotTest {
             }
         }
         captureThemes("")
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        captureThemes("-settings")
+        compose.onNodeWithText("贴贴授权").performClick()
+        captureThemes("-access")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("我的收藏").performClick()
+        captureThemes("-saved")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("服务与隐私").performClick()
+        captureThemes("-privacy")
+        compose.onNodeWithText("连接 Re:Dollars").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("bgm67").performTouchInput { longClick() }
+        captureThemes("-users")
+        compose.onNodeWithContentDescription("关闭").performTouchInput { click(topCenter + androidx.compose.ui.geometry.Offset(0f, height / 4f)) }
+        compose.waitForIdle()
         if (width == 448) {
             compose.onNodeWithText("右边的窗户有倒影。", substring = true).performClick()
             compose.waitForIdle()

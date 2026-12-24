@@ -464,7 +464,7 @@ private fun ReactionChip(reaction: CommentReactionBo, onToggle: ((CommentReactio
  * 一颗 chip 的手势：点 = 贴上或取消（开关语义，读屏读出选中与否），长按 = 看谁贴了。不能贴时（[onToggle] 为 null）点与长按都是看名单。
  * 长按由 chip 自己吃掉，不会再弹出楼层的长按菜单。
  */
-private fun Modifier.reactionChipGestures(
+fun Modifier.reactionChipGestures(
     selected: Boolean,
     onToggle: (() -> Unit)?,
     onShowUsers: () -> Unit,

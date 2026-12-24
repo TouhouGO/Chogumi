@@ -60,7 +60,7 @@ class DollarsMessageTest {
         assertEquals("Bangumi娘", bot.name)
         assertEquals(listOf(author, bot), next.messages)
         assertEquals(100L, next.since)
-        assertFalse(next.confirms(previous.seenPosts("通知"), "通知"))
+        assertFalse(next.confirmation(previous.seenPosts("通知"), "通知") != null)
     }
 
     @Test

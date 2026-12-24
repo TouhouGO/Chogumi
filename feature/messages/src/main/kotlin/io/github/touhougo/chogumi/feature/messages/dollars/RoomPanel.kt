@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -25,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,7 +45,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SheetTitleRow
 
 @Composable
 internal fun RoomPanel(
-    panel: Panel,
+    root: Panel,
     state: DollarsState,
     rows: List<DollarsMessage>,
     media: RoomMedia,
@@ -50,25 +54,42 @@ internal fun RoomPanel(
     open: (Panel?) -> Unit,
     onJump: (DollarsMessage) -> Unit,
 ) {
+    var panel by remember(root) { mutableStateOf(root) }
+    var closing by remember(root) { mutableStateOf(false) }
     var query by remember(panel) { mutableStateOf("") }
-    var filter by remember(panel) { mutableIntStateOf(when (panel) { Panel.Saved -> 2; Panel.Media -> 3; else -> 0 }) }
+    val initialFilter = when (panel) {
+        Panel.Search -> 0
+        Panel.Saved -> 2
+        Panel.Media -> 3
+        else -> null
+    }
     val notes = state.notes
     fun edit(change: (RoomNotes) -> RoomNotes) = event(ChatEvent.Edit(change))
     fun dismiss() {
         if (panel == Panel.Consent && notes.enhanced == null) edit { it.copy(enhanced = false) }
         open(null)
     }
-    PageModalSheet(onDismiss = ::dismiss, fullHeight = panel == Panel.Search, growsWithContent = true, snackbar = snackbar) {
+    PageModalSheet(onDismiss = ::dismiss, fullHeight = initialFilter != null, growsWithContent = true, hideRequested = closing, snackbar = snackbar) {
+        val nested = root != panel
+        BackHandler(enabled = nested) { panel = root }
         val title = when (panel) {
-            Panel.Consent -> stringResource(R.string.dollars_connect)
+            Panel.Consent -> stringResource(if (nested) R.string.dollars_privacy else R.string.dollars_connect)
             Panel.Authorize -> stringResource(R.string.dollars_authorize)
             Panel.Options -> stringResource(R.string.dollars_settings)
             Panel.Attach -> stringResource(R.string.dollars_add)
             Panel.Blocked -> stringResource(R.string.dollars_blocked)
             else -> stringResource(R.string.dollars_search)
         }
-        SheetTitleRow(title = title)
-        if (panel == Panel.Search || panel == Panel.Media || panel == Panel.Saved) {
+        SheetTitleRow(title = {
+            if (nested) {
+                IconButton(onClick = { panel = root }) { Icon(painterResource(R.drawable.arrow_back_24), stringResource(R.string.back)) }
+            }
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }, trailing = {
+            IconButton(onClick = { closing = true }) { Icon(painterResource(R.drawable.close_24), stringResource(R.string.close)) }
+        })
+        if (initialFilter != null) {
+            var filter by remember(panel) { mutableIntStateOf(initialFilter) }
             val history = state.history.valueOrNull() ?: return@PageModalSheet
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 FormTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
@@ -106,37 +127,28 @@ internal fun RoomPanel(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (panel) {
+                Panel.Search, Panel.Saved, Panel.Media -> Unit
                 Panel.Consent -> {
                     Text(stringResource(R.string.dollars_public_notice))
                     Text(stringResource(R.string.dollars_service_notice))
-                    Button(onClick = { edit { it.copy(enhanced = true) }; open(null) }) { Text(stringResource(R.string.dollars_connect)) }
-                    TextButton(onClick = { edit { it.copy(enhanced = false) }; open(null) }) { Text(stringResource(R.string.dollars_basic)) }
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = { edit { it.copy(enhanced = true) }; closing = true }) { Text(stringResource(R.string.dollars_connect)) }
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { edit { it.copy(enhanced = false) }; closing = true }) { Text(stringResource(R.string.dollars_basic)) }
                 }
-                Panel.Authorize -> {
+                Panel.Authorize -> if (state.authorized) {
+                    Text(stringResource(R.string.dollars_authorized))
+                    Button(onClick = { event(ChatEvent.Logout); if (nested) panel = root else closing = true }) {
+                        Text(stringResource(R.string.dollars_disconnect))
+                    }
+                } else {
                     Text(stringResource(R.string.dollars_token_hint))
                     SecretTextField(value = query, onValueChange = { query = it }, label = stringResource(R.string.dollars_token),
                         showLabel = stringResource(R.string.dollars_show_token), hideLabel = stringResource(R.string.dollars_hide_token))
-                    Button(enabled = query.isNotBlank() && !state.working, onClick = { event(ChatEvent.Login(query)); open(null) }) { Text(stringResource(R.string.dollars_verify)) }
+                    Button(modifier = Modifier.fillMaxWidth(), enabled = query.isNotBlank() && !state.working, onClick = { event(ChatEvent.Login(query)); closing = true }) { Text(stringResource(R.string.dollars_verify)) }
                 }
-                Panel.Options -> {
-                    Text(if (state.connected) stringResource(R.string.dollars_connected) else stringResource(R.string.dollars_using_site))
-                    TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_privacy)) }
-                    if (state.connected) {
-                        TextButton(onClick = { if (state.authorized) event(ChatEvent.Logout) else open(Panel.Authorize) }) {
-                            Text(if (state.authorized) stringResource(R.string.dollars_disconnect) else stringResource(R.string.dollars_grant))
-                        }
-                    }
-                    HorizontalDivider()
-                    Text(stringResource(R.string.dollars_alerts))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(stringResource(R.string.all), stringResource(R.string.dollars_direct), stringResource(R.string.dollars_muted)).forEachIndexed { i, title ->
-                            SelectableChip(selected = notes.alerts == i, onClick = { edit { it.copy(alerts = i) } }, label = title)
-                        }
-                    }
-                    TextButton(onClick = { open(Panel.Saved) }) { Text(stringResource(R.string.dollars_my_saved)) }
-                    TextButton(onClick = { open(Panel.Media) }) { Text(stringResource(R.string.dollars_media_title)) }
-                    TextButton(onClick = { open(Panel.Blocked) }) { Text(stringResource(R.string.dollars_blocked_count, notes.blocked.size)) }
-                }
+                Panel.Options -> RoomSettings(state,
+                    onAlert = { level -> edit { it.copy(alerts = level) } },
+                    open = { panel = it },
+                )
                 Panel.Blocked -> {
                     if (notes.blocked.isEmpty()) EmptyLine(stringResource(R.string.dollars_none_blocked))
                     notes.blocked.forEach { id ->

@@ -137,7 +137,7 @@ internal fun DollarsPage(
         }
     }
     var submitted by remember { mutableStateOf<SubmittedDraft?>(null) }
-    LaunchedEffect(state.persisted, state.sending) {
+    LaunchedEffect(state.persisted, state.failedSubmission) {
         val draft = submitted ?: return@LaunchedEffect
         if (draft.id === state.persisted) {
             if (draft.body == body.text.toString()) {
@@ -146,12 +146,13 @@ internal fun DollarsPage(
             }
             if (draft.file != null && draft.file === media.bytes) media.clear()
             submitted = null
-        } else if (!state.sending) {
+        } else if (draft.id === state.failedSubmission) {
             submitted = null
         }
     }
     PageScaffold(
         title = stringResource(R.string.dollars_title),
+        collapseTopBar = false,
         subtitle = stringResource(R.string.dollars_public),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -179,10 +180,11 @@ internal fun DollarsPage(
                     }
                     ChatInput(
                         body, stringResource(R.string.dollars_hint),
-                        enabled = !state.sending && !media.recording, focus = focus, hasAttachment = media.bytes != null,
+                        enabled = !media.recording, sendEnabled = !state.sending && submitted == null,
+                        focus = focus, hasAttachment = media.bytes != null,
                         send = gate.guard {
                             when {
-                                state.notes.pending != null -> event(ChatEvent.Check)
+                                submitted != null -> Unit
                                 state.notes.reply != null && (target == null || !state.connected) -> panel = Panel.Options
                                 media.bytes != null && !state.connected -> panel = Panel.Options
                                 else -> {
@@ -219,7 +221,7 @@ internal fun DollarsPage(
             when (val load = state.history) {
                 Load.Pending -> ChatSkeleton(Modifier.fillMaxSize())
                 is Load.Failed -> RetryError(load.failure, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true)
-                is Load.Ready -> if (rows.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
+                is Load.Ready -> if (rows.isEmpty() && state.notes.outbox.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
                     RoomStream(state, rows, load.value, reader, event, onUserClick, onSubject,
                         onAudio = { media.Voice(it, voice) }, onAuthor = { card.open(it.uid) }, onMention = ::mention, onReply = ::reply,
                         onAuthorize = { panel = Panel.Authorize })

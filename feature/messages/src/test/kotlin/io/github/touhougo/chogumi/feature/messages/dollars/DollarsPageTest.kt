@@ -3,10 +3,16 @@ package io.github.touhougo.chogumi.feature.messages.dollars
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
+import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -33,6 +39,7 @@ import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.model.DollarsReaction
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
@@ -49,12 +56,90 @@ class DollarsPageTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val sending = androidx.compose.runtime.mutableStateOf(false)
     private val sent = mutableIntStateOf(0)
     private val persisted = androidx.compose.runtime.mutableStateOf<SubmissionId?>(null)
     private var submitted: SubmissionId? = null
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
     private val reactions = mutableListOf<Pair<Long, String>>()
+
+    @Test
+    fun 点击发送后输入焦点保留且可以连续编辑() {
+        show()
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick().performTextInput("我先说")
+        val send = compose.onNodeWithContentDescription("发送")
+        send.performTouchInput { click() }
+        sending.value = true
+        field.assertIsEnabled().assertIsFocused()
+        send.assertIsNotEnabled()
+        field.performTextInput("还有下文")
+        persisted.value = requireNotNull(submitted)
+        sending.value = false
+        field.assertIsFocused()
+        compose.onNodeWithText("我先说还有下文").assertExists()
+        send.performClick()
+        assertEquals(listOf("我先说", "我先说还有下文"), outgoing)
+    }
+
+    @Test
+    fun 回执未到也能点引用且待核对不拦截下一条发言() {
+        val previous = DollarsMessage("p", 42, "海盐", null, 123, "别跳片尾", true, roomId = 321)
+        val post = RoomPost("[quote=321][/quote]看到了", seen = emptySet())
+        show(previous, connected = true, outbox = listOf(post))
+        compose.onNodeWithText("尚未确认").assertIsDisplayed()
+        compose.onNodeWithText("重新发送").assertDoesNotExist()
+        compose.onNode(hasText("海盐") and hasText("别跳片尾")).performClick()
+        compose.onNodeWithContentDescription("回到刚才").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("有彩蛋")
+        compose.onNodeWithContentDescription("发送").performClick()
+        assertEquals(listOf("有彩蛋"), outgoing)
+    }
+
+    @Test
+    fun 查看贴贴无需授权_按原码区分名单且能访问主页() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33,
+            reactions = mapOf(31 to DollarsReaction("(bgm63)"), 53 to DollarsReaction("(bgm67)", "薄荷"))), connected = true)
+        compose.onNodeWithContentDescription("bgm63").performTouchInput { longClick() }
+        compose.onNodeWithText("#31").assertIsDisplayed()
+        compose.onNodeWithText("薄荷").assertDoesNotExist()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        compose.onNodeWithText("组件独立授权").assertDoesNotExist()
+        compose.onNodeWithText("#31").performClick()
+        assertEquals(listOf("31"), profiles)
+        assertTrue(reactions.isEmpty())
+    }
+
+    @Test
+    fun 设置入口整行可点且保留提醒选择() {
+        show(connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        compose.onNodeWithText("我的收藏").assertWidthIsAtLeast(300.dp).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("静音").performClick().assertIsSelected()
+        compose.onNodeWithText("我的收藏").performTouchInput { click(Offset(width - 12f, center.y)) }
+        compose.onNodeWithText("已加载的消息中没有匹配结果").assertIsDisplayed()
+    }
+
+    @Test
+    fun 引用定位先经过中间帧再抵达原消息() {
+        val rows = (1..50).map { i ->
+            DollarsMessage("$i", i, "成员$i", null, 100L + i, "发言$i", false,
+                roomId = i.toLong(), parent = if (i == 50) 20L else null)
+        }
+        show(connected = true, rows = rows)
+        val start = compose.onNodeWithText("发言46").fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("发言20", substring = true).performClick()
+            compose.mainClock.advanceTimeBy(64)
+            val moving = compose.onNodeWithText("发言46").fetchSemanticsNode().boundsInRoot.top
+            assertTrue("原消息应先向下移动", moving > start)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText("发言20").assertIsDisplayed()
+    }
 
     @Test
     fun 长按气泡显示共用贴贴_点击向组件发带括号的表情码() {
@@ -75,7 +160,7 @@ class DollarsPageTest {
     @Test
     fun 收到同款贴贴显示一张图和人数_点已选格用原码取消() {
         show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33,
-            reactions = mapOf(42 to "(bgm63)", 31 to "(bgm63)", 53 to "👀")), connected = true, authorized = true)
+            reactions = mapOf(42 to DollarsReaction("(bgm63)"), 31 to DollarsReaction("(bgm63)"), 53 to DollarsReaction("👀"))), connected = true, authorized = true)
         compose.onNodeWithText("(bgm63)").assertDoesNotExist()
         compose.onNodeWithContentDescription("bgm63").assertIsDisplayed().assertIsOn()
         compose.onNodeWithText("2").assertIsDisplayed()
@@ -83,6 +168,17 @@ class DollarsPageTest {
         compose.onNodeWithText("周末再看").performTouchInput { longClick() }
         compose.onNode(hasContentDescription("bgm63") and hasAnyAncestor(isPopup())).assertIsSelected().performClick()
         assertEquals(listOf(33L to "(bgm63)"), reactions)
+    }
+
+    @Test
+    fun 点击贴贴只触发一次发送_长按查看昵称不发送() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33,
+            reactions = mapOf(53 to DollarsReaction("(bgm67)", "薄荷"))), connected = true, authorized = true)
+        val chip = compose.onNodeWithContentDescription("bgm67")
+        chip.performTouchInput { click() }
+        chip.performTouchInput { longClick() }
+        compose.onNodeWithText("薄荷").assertIsDisplayed()
+        assertEquals(listOf(33L to "(bgm67)"), reactions)
     }
 
     @Test
@@ -306,14 +402,15 @@ class DollarsPageTest {
         rows: List<DollarsMessage> = listOf(message),
         read: String? = null,
         photo: RoomMedia? = null,
+        outbox: List<RoomPost> = emptyList(),
     ) {
         val history = DollarsHistory(connected = connected).merge(rows)
-        val notes = androidx.compose.runtime.mutableStateOf(RoomNotes(enhanced = connected, read = read))
+        val notes = androidx.compose.runtime.mutableStateOf(RoomNotes(enhanced = connected, read = read, outbox = outbox))
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
-                        DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42, persisted = persisted.value,
+                        DollarsState(Load.Ready(history), sent = sent.intValue, sending = sending.value, viewer = 42, persisted = persisted.value,
                             notes = notes.value, authorized = authorized),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},

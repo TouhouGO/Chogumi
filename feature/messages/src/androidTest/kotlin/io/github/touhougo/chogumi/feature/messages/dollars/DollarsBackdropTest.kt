@@ -32,7 +32,7 @@ class DollarsBackdropTest {
     val compose = createComposeRule()
 
     @Test
-    fun 顶栏收起和展开时聊天背景留在原位() {
+    fun 滚动消息时顶栏和聊天背景都留在原位() {
         // 只有右侧短消息，屏幕中部左侧只会出现背景，不含文字、头像和日期。
         val rows = List(100) { DollarsMessage("$it", 42, "小野", null, 100L + it, "第$it 条", true) }
         val state = DollarsState(Load.Ready(DollarsHistory(rows)), viewer = 42, loaded = true, notes = RoomNotes(enhanced = false))
@@ -52,11 +52,13 @@ class DollarsBackdropTest {
             }
         }
         val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("第", substring = true)))
-        stream.performTouchInput { swipeDown() }
         val expanded = stream.fetchSemanticsNode().boundsInRoot.top
         val background = sample()
+        stream.performTouchInput { swipeDown() }
+        compose.onNode(hasText("第99 条")).assertDoesNotExist()
+        assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
         stream.performTouchInput { swipeUp() }
-        assertTrue(stream.fetchSemanticsNode().boundsInRoot.top < expanded)
+        assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
         val moved = sample()
         assertEquals(0, background.indices.count { background[it] != moved[it] })
         stream.performTouchInput { swipeDown() }

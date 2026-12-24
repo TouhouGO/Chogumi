@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
+import io.github.touhougo.chogumi.core.ui.theme.AppMotion
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
@@ -74,31 +75,45 @@ internal class RoomReader {
         return null
     }
 
-    suspend fun move(action: RoomMove, list: LazyListState, rows: List<DollarsMessage>) {
-        val keys = rows.asReversed().map { it.key }
+    suspend fun move(action: RoomMove, list: LazyListState, motion: AppMotion, currentKeys: () -> List<String>) {
+        val keys = currentKeys()
+        fun visible(key: String) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+        // 等滚动到目标附近才有真实行高。其间列表也可能因新消息或回执换位，落点始终按键校准。
+        suspend fun scroll(key: String, offset: Int?) {
+            val index = keys.indexOf(key)
+            if (index < 0) return
+            val layout = list.layoutInfo
+            val height = layout.viewportSize.height
+            val estimate = visible(key)?.size ?: layout.visibleItemsInfo.map { it.size }.average().toInt()
+            motion.scrollToItem(list, index, offset ?: (estimate - height) / 2)
+            val now = currentKeys().indexOf(key)
+            if (now < 0) return
+            val item = visible(key)
+            val actual = offset ?: ((item?.size ?: estimate) - list.layoutInfo.viewportSize.height) / 2
+            if (now != index || item != null && -item.offset != actual && list.canScrollForward && list.canScrollBackward) {
+                motion.scrollToItem(list, now, actual)
+            }
+        }
         try {
             when (action) {
                 RoomMove.Latest -> {
                     stops.clear()
                     highlighted = null
-                    list.scrollToItem(0)
+                    motion.scrollToItem(list, 0)
                 }
                 RoomMove.Return -> {
                     val origin = takeOrigin(keys.toSet()) ?: return
                     highlighted = null
-                    list.scrollToItem(keys.indexOf(origin.key), origin.offset)
+                    scroll(origin.key, origin.offset)
                 }
                 is RoomMove.Find -> {
-                    val index = keys.indexOf(action.key)
-                    if (index < 0) return
+                    if (action.key !in keys) return
                     rememberOrigin(list.layoutInfo.visibleItemsInfo.mapNotNull { item ->
                         (item.key as? String)?.let { RoomPosition(it, -item.offset) }
                     }.sortedByDescending { it.key == action.source })
-                    val height = list.layoutInfo.viewportSize.height
-                    list.scrollToItem(index, -height / 2)
-                    val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == action.key }?.size
-                    if (size != null) list.scrollToItem(index, (size - height) / 2)
-                    highlighted = action.key
+                    highlighted = null
+                    scroll(action.key, null)
+                    if (visible(action.key) != null) highlighted = action.key
                 }
             }
         } finally {

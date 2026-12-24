@@ -16,9 +16,11 @@ import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.model.DollarsReaction
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import io.github.touhougo.chogumi.core.network.api.ReDollarsApi
 import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
+import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -33,6 +35,29 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+/** seen 为空指针表示尚未提交或已明确拒绝。写入回读基线之后即使进程退出，也只能核对，不能自动重发。 */
+data class RoomPost(val wire: String, val id: String = UUID.randomUUID().toString(), val seen: Set<String>? = null) {
+    fun encode() = buildJsonObject {
+        put("id", id)
+        put("wire", wire)
+        seen?.let { keys -> put("seen", JsonArray(keys.map { JsonPrimitive(it) })) }
+    }
+}
+
+private fun JsonObject.seenKeys() = (this["seen"] as? JsonArray)?.map { it.jsonPrimitive.content }?.toSet()
+
+private fun JsonObject.outbox(): List<RoomPost> {
+    val posts = this["outbox"] as? JsonArray
+    if (posts != null) return posts.map { element ->
+        val post = element as JsonObject
+        RoomPost(post.getValue("wire").jsonPrimitive.content, post.getValue("id").jsonPrimitive.content, post.seenKeys())
+    }
+    // 单条待核对记录也属于当前账号。迁移时保留「结果未知」和「可重试」的区别。
+    val pending = this["pending"]?.jsonPrimitive?.content ?: return emptyList()
+    val rejected = this["rejected"]?.jsonPrimitive?.booleanOrNull == true
+    return listOf(RoomPost(pending, seen = if (rejected) null else seenKeys().orEmpty()))
+}
+
 data class RoomNotes(
     val enhanced: Boolean? = null,
     val draft: String = "",
@@ -42,9 +67,7 @@ data class RoomNotes(
     val alerts: Int = 1,
     val reply: Long? = null,
     val masked: Boolean = false,
-    val pending: String? = null,
-    val seen: Set<String> = emptySet(),
-    val rejected: Boolean = false,
+    val outbox: List<RoomPost> = emptyList(),
     val anchor: String? = null,
     val mentions: Map<String, Int> = emptyMap(),
 ) {
@@ -66,9 +89,7 @@ data class RoomNotes(
         put("alerts", alerts)
         reply?.let { put("reply", it) }
         put("masked", masked)
-        pending?.let { put("pending", it) }
-        put("seen", JsonArray(seen.map { JsonPrimitive(it) }))
-        put("rejected", rejected)
+        put("outbox", JsonArray(outbox.map(RoomPost::encode)))
     }.toString()
 
     companion object {
@@ -83,9 +104,7 @@ data class RoomNotes(
                 o["alerts"]?.jsonPrimitive?.intOrNull?.coerceIn(0, 2) ?: 1,
                 o["reply"]?.jsonPrimitive?.longOrNull,
                 o["masked"]?.jsonPrimitive?.booleanOrNull ?: false,
-                o["pending"]?.jsonPrimitive?.content,
-                (o["seen"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet(),
-                o["rejected"]?.jsonPrimitive?.booleanOrNull ?: false,
+                o.outbox(),
                 o["anchor"]?.jsonPrimitive?.content,
                 (o["mentions"] as? JsonObject).orEmpty().mapNotNull { (name, id) ->
                     id.jsonPrimitive.intOrNull?.let { name to it }
@@ -105,7 +124,9 @@ internal fun DollarsRow.toRoomMessage(viewer: Int): DollarsMessage {
     }
     return DollarsMessage(
         siteId, uid, nickname, BgmWeb.dollarsAvatar(avatar), timestamp, body, uid == viewer,
-        roomId, replyTo, reactions, removed,
+        roomId, replyTo, reactions.mapValues { (_, reaction) ->
+            DollarsReaction(reaction.code, reaction.nickname, BgmWeb.dollarsAvatar(reaction.avatar))
+        }, removed,
     )
 }
 

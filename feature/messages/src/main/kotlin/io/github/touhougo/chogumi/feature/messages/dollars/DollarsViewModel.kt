@@ -5,6 +5,7 @@ import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.DollarsRoom
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
+import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.foundation.Outcome
@@ -28,6 +29,8 @@ internal class SubmissionId
 internal data class DollarsState(
     val history: Load<DollarsHistory> = Load.Pending,
     val sending: Boolean = false,
+    val activePosts: Set<String> = emptySet(),
+    val failedSubmission: SubmissionId? = null,
     val sent: Int = 0,
     val persisted: SubmissionId? = null,
     val notes: RoomNotes = RoomNotes(),
@@ -52,11 +55,26 @@ internal sealed interface ChatEvent {
     data object Logout : ChatEvent
     data object Older : ChatEvent
     data object Check : ChatEvent
-    data object Retry : ChatEvent
-    data object Dismiss : ChatEvent
+    class Retry(val id: String) : ChatEvent
+    class Dismiss(val id: String) : ChatEvent
 }
 
-internal fun RoomNotes.clearReceipt() = copy(pending = null, seen = emptySet(), rejected = false)
+/** 一条回读只认领一次。即使两条同文同时等待，也要把已认领的键记进另一条的回读基线。 */
+internal fun RoomNotes.reconciled(history: DollarsHistory): RoomNotes {
+    if (outbox.isEmpty()) return this
+    val claimed = mutableMapOf<String, MutableSet<String>>()
+    val remaining = outbox.filter { post ->
+        val seen = post.seen ?: return@filter true
+        val used = claimed.getOrPut(post.wire) { mutableSetOf() }
+        val key = history.confirmation(seen + used, post.wire) ?: return@filter true
+        used.add(key)
+        false
+    }
+    if (remaining.size == outbox.size) return this
+    return copy(outbox = remaining.map { post ->
+        if (post.seen == null) post else post.copy(seen = post.seen.orEmpty() + claimed[post.wire].orEmpty())
+    })
+}
 
 internal fun DollarsMessage.addressedTo(viewer: Int, history: DollarsHistory) =
     !mine && (mentions(viewer) || replyTo?.let { history.resolve(it)?.mine } == true)
@@ -73,6 +91,10 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         val notes = transform(before)
         if (before == notes) return
         updateState { it.copy(notes = notes) }
+        saveCurrent()
+    }
+
+    private fun saveCurrent() {
         viewModelScope.launch {
             withContext(NonCancellable) { storage.withLock { persist(currentState.notes) } }
         }
@@ -84,23 +106,19 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         return result is Outcome.Success
     }
 
-    // 先把待核对内容写入存储。写入期间其他编辑可能已经发生，完成时只合并本次提交负责的字段。
-    private suspend fun prepare(wire: String, seen: Set<String>, original: RoomNotes, id: SubmissionId?): Boolean =
-        storage.withLock {
-            fun RoomNotes.staged(): RoomNotes {
-                val next = copy(pending = wire, seen = seen, rejected = false)
-                if (id == null) return next
-                return next.copy(
-                    draft = if (draft == original.draft) "" else draft,
-                    reply = if (reply == original.reply) null else reply,
-                    masked = masked && !original.masked,
-                    mentions = if (mentions == original.mentions) emptyMap() else mentions,
-                )
-            }
-            if (!persist(currentState.notes.staged())) return@withLock false
-            updateState { it.copy(notes = it.notes.staged(), persisted = id ?: it.persisted) }
-            true
-        }
+    // 只有本地写入和附件上传占用本次提交。前一条网络请求等多久都不能阻止下一条入队。
+    private suspend fun prepare(post: RoomPost, original: RoomNotes, id: SubmissionId) = storage.withLock {
+        fun RoomNotes.staged() = copy(
+            outbox = outbox + post,
+            draft = if (draft == original.draft) "" else draft,
+            reply = if (reply == original.reply) null else reply,
+            masked = masked && !original.masked,
+            mentions = if (mentions == original.mentions) emptyMap() else mentions,
+        )
+        if (!persist(currentState.notes.staged())) return@withLock false
+        updateState { it.copy(notes = it.notes.staged(), persisted = id, sending = false, activePosts = it.activePosts + post.id) }
+        true
+    }
 
     suspend fun watch() {
         updateState { it.copy(progress = emptyMap()) }
@@ -147,13 +165,12 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
             is Outcome.Success -> {
                 if (useService && currentState.notes.enhanced != true) return null
                 val next = batch.value.copy(connected = batch.value.connected || site && previous.connected)
-                updateState { it.copy(history = Load.Ready(next)) }
-                val notes = currentState.notes
-                val pending = notes.pending
-                if (!notes.rejected && pending != null && next.confirms(notes.seen, pending)) {
-                    change { it.clearReceipt() }
-                    updateState { it.copy(sent = it.sent + 1) }
-                }
+                val before = currentState.notes
+                val after = before.reconciled(next)
+                val count = before.outbox.size - after.outbox.size
+                // 回执和气泡同帧替换，不能让本地待发和已确认消息同时出现。
+                updateState { it.copy(history = Load.Ready(next), notes = after, sent = it.sent + count) }
+                if (count > 0) saveCurrent()
             }
         }
         return null
@@ -178,8 +195,15 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                 }
             }
             is ChatEvent.Send -> send(event.text, event.file, event.audio, id = event.id)
-            ChatEvent.Retry -> currentState.notes.takeIf { it.rejected }?.pending?.let { send(it, id = null) }
-            ChatEvent.Dismiss -> if (!currentState.sending) change { it.clearReceipt() }
+            is ChatEvent.Retry -> {
+                val post = currentState.notes.outbox.firstOrNull { it.id == event.id } ?: return
+                if (post.seen != null || post.id in currentState.activePosts) return
+                updateState { it.copy(activePosts = it.activePosts + post.id) }
+                viewModelScope.launch { deliver(post) }
+            }
+            is ChatEvent.Dismiss -> if (event.id !in currentState.activePosts) {
+                change { notes -> notes.copy(outbox = notes.outbox.filterNot { it.id == event.id }) }
+            }
             ChatEvent.Logout -> {
                 room.disconnect()
                 updateState { it.copy(authorized = false) }
@@ -224,13 +248,15 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         return room.voice(address).valueOrNull()?.takeIf { currentState.connected }
     }
 
-    fun send(text: String, file: ByteArray? = null, audio: Boolean = false, id: SubmissionId? = SubmissionId()) {
+    fun send(text: String, file: ByteArray? = null, audio: Boolean = false, id: SubmissionId = SubmissionId()) {
         val state = currentState
-        if (state.sending || state.history !is Load.Ready || text.isBlank() && file == null) return
-        if (state.notes.pending != null && id != null || file != null && !state.connected) return
+        if (state.sending || state.history !is Load.Ready || text.isBlank() && file == null || file != null && !state.connected) {
+            updateState { it.copy(failedSubmission = id) }
+            return
+        }
         updateState { it.copy(sending = true) }
         viewModelScope.launch {
-            try {
+            val post = try {
                 val tag = if (file != null) {
                     when (val upload = room.upload(file, audio)) {
                         is Outcome.Success -> upload.value
@@ -240,24 +266,40 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                         }
                     }
                 } else ""
-                val wire = listOf(text.trim(), tag).filter(String::isNotBlank).joinToString("\n")
-                queue.withLock {
-                    val history = currentState.history.valueOrNull() ?: return@withLock
-                    val seen = history.seenPosts(wire)
-                    if (!prepare(wire, seen, state.notes, id)) return@withLock
-                    val result = room.post(wire)
-                    if (result is Outcome.Failed && !result.failure.mayHaveReachedServer()) {
-                        change { it.copy(rejected = true) }
-                        failures.post(result.failure)
-                        return@withLock
-                    }
-                    if (read(site = true) == Failure.SessionChanged || currentState.notes.pending == null) return@withLock
-                    delay(1_500)
-                    read(refresh = true)
-                }
+                val entry = RoomPost(listOf(text.trim(), tag).filter(String::isNotBlank).joinToString("\n"))
+                if (!prepare(entry, state.notes, id)) return@launch
+                entry
             } finally {
-                updateState { it.copy(sending = false) }
+                if (currentState.persisted !== id) updateState { it.copy(sending = false, failedSubmission = id) }
             }
+            deliver(post)
+        }
+    }
+
+    // 串行提交，每次都使用上一条回读之后的历史。只有明确失败的记录可以由用户再次提交。
+    private suspend fun deliver(post: RoomPost) {
+        try {
+            queue.withLock {
+                val history = currentState.history.valueOrNull() ?: return@withLock
+                val tracked = post.copy(seen = history.seenPosts(post.wire))
+                fun RoomNotes.replacePost(next: RoomPost) = copy(outbox = outbox.map { if (it.id == post.id) next else it })
+                val ready = storage.withLock {
+                    val saved = persist(currentState.notes.replacePost(tracked))
+                    if (saved) updateState { it.copy(notes = it.notes.replacePost(tracked)) }
+                    saved
+                }
+                if (!ready) return@withLock
+                val result = room.post(post.wire)
+                if (result is Outcome.Failed && !result.failure.mayHaveReachedServer()) {
+                    change { it.replacePost(post) }
+                    failures.post(result.failure)
+                    return@withLock
+                }
+                // 核对不明的结果交给前台轮询。不能为了等回执把下一条也堵在锁外。
+                read(site = true)
+            }
+        } finally {
+            updateState { it.copy(activePosts = it.activePosts - post.id) }
         }
     }
 }

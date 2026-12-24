@@ -1,6 +1,7 @@
 package io.github.touhougo.chogumi.core.data.repository
 
 import io.github.touhougo.chogumi.core.model.DollarsHistory
+import io.github.touhougo.chogumi.core.network.model.web.DollarsReactionRow
 import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,7 +9,7 @@ import org.junit.Test
 
 class DollarsRepositoryTest {
     private val site = DollarsRow("post_00123", 42, "小野", "", 100, "[quote=8][/quote]好", false)
-    private val component = site.copy(id = "00123", roomId = 9, replyTo = 8, reactions = mapOf(5 to "👍"))
+    private val component = site.copy(id = "00123", roomId = 9, replyTo = 8, reactions = mapOf(5 to DollarsReactionRow("(bgm67)", "青柠", "00/5.jpg")))
 
     @Test
     fun 原站回读和组件轮询只显示一次回复且保留回应与阅读键() {
@@ -17,6 +18,9 @@ class DollarsRepositoryTest {
         val local = DollarsHistory().merge(listOf(reply))
         val both = local.merge(listOf(enriched))
         assertEquals(1, both.messages.size)
+        val reaction = requireNotNull(both.messages.single().reactions[5])
+        assertEquals("青柠", reaction.nickname)
+        assertTrue(reaction.avatar.orEmpty().endsWith("/pic/user/m/00/5.jpg"))
         assertEquals(enriched, both.resolve(9))
         assertEquals(reply.key, both.messages.single().key)
         assertEquals(both, both.merge(listOf(reply, enriched)))
@@ -34,9 +38,9 @@ class DollarsRepositoryTest {
         val enriched = component.copy(message = wire).toRoomMessage(42)
         val empty = DollarsHistory()
         val first = empty.merge(listOf(reply))
-        assertTrue(first.confirms(empty.seenPosts(wire), wire))
+        assertTrue(first.confirmation(empty.seenPosts(wire), wire) != null)
         val next = first.merge(listOf(enriched))
         assertEquals(listOf(enriched), next.messages)
-        assertTrue(!next.confirms(first.seenPosts(wire), wire))
+        assertTrue(next.confirmation(first.seenPosts(wire), wire) == null)
     }
 }

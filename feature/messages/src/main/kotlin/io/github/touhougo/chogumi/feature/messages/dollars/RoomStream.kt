@@ -23,7 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,6 +53,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import io.github.touhougo.chogumi.core.ui.theme.LocalAppMotion
 import kotlinx.coroutines.delay
 
 @Composable
@@ -95,16 +96,6 @@ internal fun RoomStrip(text: String, label: String, action: () -> Unit) {
 internal fun RoomStatus(state: DollarsState, event: (ChatEvent) -> Unit) {
     if (!state.connected && state.notes.enhanced == true) {
         RoomStrip(stringResource(R.string.dollars_offline), stringResource(R.string.dollars_reconnect)) { event(ChatEvent.Check) }
-    }
-    if (!state.sending && state.notes.pending != null) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
-            val rejected = state.notes.rejected
-            Text(if (rejected) stringResource(R.string.dollars_rejected) else stringResource(R.string.dollars_unconfirmed), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { event(if (rejected) ChatEvent.Retry else ChatEvent.Check) }) {
-                Text(if (rejected) stringResource(R.string.dollars_resend) else stringResource(R.string.dollars_check_receipt))
-            }
-            TextButton(onClick = { event(ChatEvent.Dismiss) }) { Text(stringResource(R.string.dollars_dismiss_receipt)) }
-        }
     }
 }
 
@@ -164,19 +155,26 @@ internal fun RoomStream(
     onAuthorize: () -> Unit,
 ) {
     val initial = remember { rows.indexOfFirst { it.key == state.notes.read } }
-    val start = remember { rows.lastIndex - state.notes.resumeIndex(rows) }
+    val outbox = state.notes.outbox
+    val start = remember {
+        val index = rows.lastIndex - state.notes.resumeIndex(rows)
+        if (index <= 0) 0 else index + outbox.size
+    }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
-    val last = rows.last().key
+    val last = rows.lastOrNull()?.key
+    val keys = remember(rows, outbox) { outbox.asReversed().map { it.id } + rows.asReversed().map { it.key } }
+    val currentKeys by rememberUpdatedState(keys)
     val currentRows by rememberUpdatedState(rows)
     var initialized by remember { mutableStateOf(false) }
-    var priorSent by remember { mutableIntStateOf(state.sent) }
+    var previousSubmission by remember { mutableStateOf(state.persisted) }
     LaunchedEffect(list) {
         if (initial >= 0) reader.first = rows.getOrNull(initial + 1)?.key
         snapshotFlow { Triple(list.canScrollBackward, list.firstVisibleItemIndex, list.isScrollInProgress || reader.target != null) }
             .collect { (back, index, moving) ->
                 reader.bottom = !back
                 if (!moving) {
-                    val edge = currentRows.asReversed().getOrNull(index)?.key
+                    val offset = currentKeys.size - currentRows.size
+                    val edge = currentRows.asReversed().getOrNull((index - offset).coerceAtLeast(0))?.key
                     if (!back) {
                         val key = currentRows.lastOrNull()?.key
                         event(ChatEvent.Edit { it.copy(read = key, anchor = null) })
@@ -185,17 +183,27 @@ internal fun RoomStream(
             }
     }
     val wasPinned = reader.bottom && reader.depth == 0 && reader.target == null
-    LaunchedEffect(last, state.sent) {
-        if (priorSent != state.sent || wasPinned && (initialized || start == 0) && !list.isScrollInProgress) {
-            if (priorSent != state.sent) reader.reset()
+    LaunchedEffect(last, state.persisted, state.sent) {
+        val submitted = previousSubmission !== state.persisted
+        if (submitted || wasPinned && (initialized || start == 0) && !list.isScrollInProgress) {
+            if (submitted) reader.reset()
             list.scrollToItem(0)
             event(ChatEvent.Edit { it.copy(read = last, anchor = null) })
         }
         initialized = true
-        priorSent = state.sent
+        previousSubmission = state.persisted
     }
+    val motion = LocalAppMotion.current
     LaunchedEffect(reader.target) {
-        reader.target?.let { reader.move(it, list, rows) }
+        reader.target?.let { reader.move(it, list, motion) { currentKeys } }
+    }
+    var reactionKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf("") }
+    reactionKey?.let { key ->
+        val row = rows.firstOrNull { it.key == key && it.reactions.isNotEmpty() }
+        if (row != null) {
+            RoomReactionUsers(row, state.viewer, selected, { selected = it }, { reactionKey = null }, onUserClick)
+        } else LaunchedEffect(key) { reactionKey = null }
     }
     LaunchedEffect(reader.highlighted) {
         if (reader.highlighted == null) return@LaunchedEffect
@@ -205,6 +213,11 @@ internal fun RoomStream(
     val zone = displayZone()
     val lines = remember(rows, reader.first, zone) { roomLines(rows, reader.first, zone).asReversed() }
     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+        items(outbox.asReversed(), key = { it.id }) { post ->
+            val quoted = DollarsMessage.quotedId(post.wire)
+            val parent = quoted?.let(history::resolve)?.takeUnless { it.uid in state.notes.blocked }
+            OutgoingBubble(post, post.id in state.activePosts, quoted != null, parent, event) { reader.follow(post.id, it) }
+        }
         items(lines, key = { it.message.key }) { line ->
             val row = line.message
             // 倒序列表会反转同一 item 的多个直接子项，日期和未读线须与消息共用一个布局。
@@ -224,7 +237,10 @@ internal fun RoomStream(
                     animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
                 )
                 Box(Modifier.fillMaxWidth().background(fill)) {
-                    RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onAuthorize)
+                    RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onAuthorize) { code ->
+                        reactionKey = row.key
+                        selected = code
+                    }
                 }
             }
         }
