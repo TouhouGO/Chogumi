@@ -36,11 +36,19 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** seen 为空指针表示尚未提交或已明确拒绝。写入回读基线之后即使进程退出，也只能核对，不能自动重发。 */
-data class RoomPost(val wire: String, val id: String = UUID.randomUUID().toString(), val seen: Set<String>? = null) {
+data class RoomPost(
+    val wire: String,
+    val id: String = UUID.randomUUID().toString(),
+    val seen: Set<String>? = null,
+    val fromSecond: Long? = null,
+    val afterRoomId: Long? = null,
+) {
     fun encode() = buildJsonObject {
         put("id", id)
         put("wire", wire)
         seen?.let { keys -> put("seen", JsonArray(keys.map { JsonPrimitive(it) })) }
+        fromSecond?.let { put("fromSecond", it) }
+        afterRoomId?.let { put("afterRoomId", it) }
     }
 }
 
@@ -50,7 +58,10 @@ private fun JsonObject.outbox(): List<RoomPost> {
     val posts = this["outbox"] as? JsonArray
     if (posts != null) return posts.map { element ->
         val post = element as JsonObject
-        RoomPost(post.getValue("wire").jsonPrimitive.content, post.getValue("id").jsonPrimitive.content, post.seenKeys())
+        RoomPost(
+            post.getValue("wire").jsonPrimitive.content, post.getValue("id").jsonPrimitive.content, post.seenKeys(),
+            post["fromSecond"]?.jsonPrimitive?.longOrNull, post["afterRoomId"]?.jsonPrimitive?.longOrNull,
+        )
     }
     // 单条待核对记录也属于当前账号。迁移时保留「结果未知」和「可重试」的区别。
     val pending = this["pending"]?.jsonPrimitive?.content ?: return emptyList()

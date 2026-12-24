@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
@@ -386,6 +387,23 @@ class DollarsPageTest {
         compose.onNodeWithText("有人到了站台").assertDoesNotExist()
         compose.onNodeWithText("剧透内容，点按查看").performClick()
         compose.onNodeWithText("有人到了站台").assertIsDisplayed()
+    }
+
+    @Test
+    fun 展开的剧透滚出列表再回来仍然展开_同文的另一条仍遮挡() {
+        val row = DollarsMessage("last", 7, "海盐", null, 201, "[mask]站台上多了一个人[/mask]", false)
+        show(rows = listOf(row.copy(id = "first", timestamp = 99)) + timeline() + row)
+        val list = compose.onNode(hasScrollToIndexAction())
+        val hidden = compose.onNodeWithText("剧透内容，点按查看")
+        val revealed = compose.onNodeWithText("站台上多了一个人")
+        hidden.performClick()
+        revealed.assertIsDisplayed()
+        list.performScrollToIndex(81)
+        hidden.assertIsDisplayed()
+        revealed.assertDoesNotExist()
+        list.performScrollToIndex(0)
+        revealed.assertIsDisplayed()
+        hidden.assertDoesNotExist()
     }
 
     @Test

@@ -104,5 +104,10 @@ data class DollarsHistory(
         if (it.matchesPost(wire)) it.key else null
     }
 
-    fun confirmation(seen: Set<String>, wire: String) = messages.firstOrNull { it.matchesPost(wire) && it.key !in seen }?.key
+    fun confirmation(seen: Set<String>, wire: String, fromSecond: Long? = null, afterRoomId: Long? = null) =
+        messages.firstOrNull { row ->
+            (fromSecond == null || row.timestamp >= fromSecond) &&
+                (afterRoomId == null || row.roomId == null || row.roomId > afterRoomId) &&
+                row.matchesPost(wire) && row.key !in seen
+        }?.key
 }

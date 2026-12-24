@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +44,8 @@ internal fun RoomBody(body: String, onUserClick: (String) -> Unit) {
         ChatBody(ast, onUserClick)
         return
     }
-    var open by remember(body) { mutableStateOf(false) }
+    // 外层懒列表按消息键保存这一行。相同正文的另一条发言也要独立折叠。
+    var open by rememberSaveable { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.medium
     PressArea(onClick = { open = !open }, role = Role.Button, shape = shape) {
         if (open) {

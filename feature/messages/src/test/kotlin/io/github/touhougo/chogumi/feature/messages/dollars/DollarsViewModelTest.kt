@@ -202,6 +202,74 @@ class DollarsViewModelTest {
     }
 
     @Test
+    fun 旧版待核对记录翻页前补记服务端进度_允许原站同秒新消息() {
+        val notes = RoomNotes.decode("""{"pending":"好","seen":["known"],"rejected":false}""")
+        val first = DollarsHistory().merge(listOf(message("另一条", 20, mine = false).copy(roomId = 50)))
+        val restored = RoomNotes.decode(notes.beforePaging(first).encode())
+        val old = first.merge(listOf(message("好", 10), message("好", 20).copy(roomId = 49)), older = true)
+        assertEquals(restored, restored.reconciled(old))
+        assertEquals(setOf("known"), restored.outbox.single().seen)
+        val receipt = message("好", 20).copy(id = "new")
+        assertTrue(restored.reconciled(old.merge(listOf(receipt))).outbox.isEmpty())
+    }
+
+    @Test
+    fun 查找消息翻到自己的同文旧帖不能确认待发_下次轮询和重开仍然如此() = runBlocking {
+        val main = TestMain()
+        main.install()
+        val recent = message("刚才", 200, mine = false).copy(roomId = 100)
+        val earlier = listOf(message("好", 100).copy(roomId = 97), message("好", 200).copy(id = "98", roomId = 98))
+        val receipt = message("好", 200).copy(id = "101", roomId = 101)
+        var saved = RoomNotes(enhanced = true).encode()
+        var posts = 0
+        val room = object : DollarsRoom {
+            override val viewer = 42
+            override suspend fun collection(subjectId: Int) = Outcome.Success(null)
+            override suspend fun notes() = Outcome.Success(RoomNotes.decode(saved))
+            override suspend fun save(notes: RoomNotes): Outcome<Unit> {
+                saved = notes.encode()
+                return Outcome.Success(Unit)
+            }
+            override suspend fun authorize(token: String) = error("未授权")
+            override fun disconnect() = Unit
+            override suspend fun react(id: Long, emoji: String) = error("未授权")
+            override suspend fun voice(address: String) = error("未请求语音")
+            override suspend fun upload(bytes: ByteArray, audio: Boolean) = error("未上传")
+            override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) =
+                Outcome.Success(history.merge(if (older) earlier else listOf(recent), older).copy(connected = true))
+            override suspend fun read(previous: DollarsHistory) = Outcome.Success(previous)
+            override suspend fun post(message: String): Outcome<Unit> {
+                posts++
+                return Outcome.Failed(Failure.Timeout)
+            }
+        }
+        val model = DollarsViewModel(room)
+        try {
+            withTimeout(8_000) {
+                val watch = launch(main.dispatcher) { model.watch() }
+                model.uiState.first { it.connected }
+                watch.cancelAndJoin()
+                withContext(main.dispatcher) { model.send("好") }
+                val awaiting = model.uiState.first { it.notes.outbox.singleOrNull()?.seen != null && it.activePosts.isEmpty() }
+                val restored = RoomNotes.decode(saved)
+                assertEquals(awaiting.notes, restored)
+                withContext(main.dispatcher) { model.handle(ChatEvent.Older) }
+                val loaded = model.uiState.first { !it.working && it.history.valueOrNull()?.messages?.size == 3 }
+                assertEquals(0, loaded.sent, "翻阅旧记录不应确认新发言")
+                val history = requireNotNull(loaded.history.valueOrNull())
+                assertEquals(restored, restored.reconciled(history))
+                withContext(main.dispatcher) { model.handle(ChatEvent.Check) }
+                val checked = model.uiState.first { !it.working }
+                assertEquals(restored.outbox, checked.notes.outbox)
+                assertTrue(restored.reconciled(history.merge(listOf(receipt))).outbox.isEmpty())
+                assertEquals(1, posts)
+            }
+        } finally {
+            main.uninstall(listOf(model.viewModelScope))
+        }
+    }
+
+    @Test
     fun timeoutAndDoubleTapPostOnceAndOnlyConfirmNewOwnMessage() = runBlocking {
         val main = TestMain()
         main.install()

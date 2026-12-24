@@ -60,6 +60,18 @@ internal sealed interface ChatEvent {
     class Dismiss(val id: String) : ChatEvent
 }
 
+// 用发帖前服务端已有的最新时间和组件编号，不依赖本机时钟。原站允许同秒发言，仍要比较消息键。
+private fun RoomPost.tracked(history: DollarsHistory) = copy(
+    seen = seen.orEmpty() + history.seenPosts(wire),
+    fromSecond = fromSecond ?: history.messages.lastOrNull()?.timestamp,
+    afterRoomId = afterRoomId ?: history.cursor,
+)
+
+/** 翻页本身不产生回执。旧版待核对记录没有组件编号，在合并更早的消息前补记已有范围。 */
+internal fun RoomNotes.beforePaging(previous: DollarsHistory) = copy(outbox = outbox.map { post ->
+    if (post.seen == null || post.afterRoomId != null) post else post.tracked(previous)
+})
+
 /** 一条回读只认领一次。即使两条同文同时等待，也要把已认领的键记进另一条的回读基线。 */
 internal fun RoomNotes.reconciled(history: DollarsHistory): RoomNotes {
     if (outbox.isEmpty()) return this
@@ -67,7 +79,7 @@ internal fun RoomNotes.reconciled(history: DollarsHistory): RoomNotes {
     val remaining = outbox.filter { post ->
         val seen = post.seen ?: return@filter true
         val used = claimed.getOrPut(post.wire) { mutableSetOf() }
-        val key = history.confirmation(seen + used, post.wire) ?: return@filter true
+        val key = history.confirmation(seen + used, post.wire, post.fromSecond, post.afterRoomId) ?: return@filter true
         used.add(key)
         false
     }
@@ -167,11 +179,11 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                 if (useService && currentState.notes.enhanced != true) return null
                 val next = batch.value.copy(connected = batch.value.connected || site && previous.connected)
                 val before = currentState.notes
-                val after = before.reconciled(next)
+                val after = if (older) before.beforePaging(previous) else before.reconciled(next)
                 val count = before.outbox.size - after.outbox.size
                 // 回执和气泡同帧替换，不能让本地待发和已确认消息同时出现。
                 updateState { it.copy(history = Load.Ready(next), notes = after, sent = it.sent + count) }
-                if (count > 0) saveCurrent()
+                if (after != before) saveCurrent()
             }
         }
         return null
@@ -282,7 +294,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         try {
             queue.withLock {
                 val history = currentState.history.valueOrNull() ?: return@withLock
-                val tracked = post.copy(seen = history.seenPosts(post.wire))
+                val tracked = post.tracked(history)
                 fun RoomNotes.replacePost(next: RoomPost) = copy(outbox = outbox.map { if (it.id == post.id) next else it })
                 val ready = storage.withLock {
                     val saved = persist(currentState.notes.replacePost(tracked))
