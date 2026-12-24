@@ -1,5 +1,7 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import android.graphics.Bitmap
+import androidx.test.core.app.ApplicationProvider
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,8 @@ class DollarsPageTest {
     val compose = createComposeRule()
 
     private val sent = mutableIntStateOf(0)
+    private val persisted = androidx.compose.runtime.mutableStateOf<SubmissionId?>(null)
+    private var submitted: SubmissionId? = null
     private val reply = androidx.compose.runtime.mutableStateOf<Long?>(null)
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
@@ -144,27 +148,68 @@ class DollarsPageTest {
         assertEquals(true, lines.all { it.starts && it.ends })
     }
 
+    @Test
+    fun 存储完成只清本次提交的图片() {
+        val media = RoomMedia(ApplicationProvider.getApplicationContext())
+        show(connected = true, photo = media)
+        compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), byteArrayOf(1, 2, 3)) }
+        compose.onNodeWithContentDescription("发送").performClick()
+        val first = requireNotNull(submitted)
+        persisted.value = first
+        compose.waitForIdle()
+        assertEquals(null, media.bytes)
+        compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), byteArrayOf(4, 5, 6)) }
+        compose.onNodeWithContentDescription("发送").performClick()
+        val next = byteArrayOf(7, 8, 9)
+        compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), next) }
+        persisted.value = requireNotNull(submitted)
+        compose.waitForIdle()
+        assertTrue(media.bytes === next)
+    }
+
+    @Test
+    fun 上一条回执晚到不能清掉下一条图片() {
+        val media = RoomMedia(ApplicationProvider.getApplicationContext())
+        show(connected = true, photo = media)
+        compose.onNodeWithText("公开发言…").performTextInput("相同文字")
+        compose.onNodeWithContentDescription("发送").performClick()
+        persisted.value = requireNotNull(submitted)
+        compose.onNodeWithText("公开发言…").performTextInput("相同文字")
+        val next = byteArrayOf(4, 5, 6)
+        compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), next) }
+        compose.waitForIdle()
+        sent.intValue++
+        compose.onNodeWithText("相同文字").assertIsDisplayed()
+        compose.waitForIdle()
+        assertTrue(media.bytes === next)
+    }
+
     private fun show(
         message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false),
         connected: Boolean = false,
         rows: List<DollarsMessage> = listOf(message),
         read: String? = null,
+        photo: RoomMedia? = null,
     ) {
         val history = DollarsHistory(connected = connected).merge(rows)
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
-                        DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42,
+                        DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42, persisted = persisted.value,
                             notes = RoomNotes(enhanced = connected, reply = reply.value, read = read)),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
+                        media = photo ?: rememberRoomMedia {},
                         onBack = {},
                         onUserClick = { profiles += it },
                         onRetry = {},
                         onSubject = {},
                         event = {
-                            if (it is ChatEvent.Send) outgoing += it.text
+                            if (it is ChatEvent.Send) {
+                                submitted = it.id
+                                outgoing += it.text
+                            }
                             if (it is ChatEvent.Edit) reply.value = it.change(RoomNotes(reply = reply.value)).reply
                         },
                     )
@@ -191,7 +236,7 @@ class DollarsPageTest {
     }
 
     @Test
-    fun 长按只插入昵称_只在发送确认后清空输入() {
+    fun 长按只插入昵称_只在本次消息存储成功后清空输入() {
         show()
         compose.onNodeWithText("公共聊天室，所有人可见").assertExists()
         val send = compose.onNodeWithContentDescription("发送")
@@ -203,7 +248,7 @@ class DollarsPageTest {
         send.performClick()
         assertEquals(listOf("@小野 周六\n\n好呀"), outgoing)
         compose.onNodeWithText(outgoing.single()).assertExists()
-        sent.intValue++
+        persisted.value = submitted
         send.assertIsNotEnabled()
         compose.onNodeWithText("公开发言…").assertExists()
     }

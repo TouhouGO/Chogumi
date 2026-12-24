@@ -77,6 +77,8 @@ fun DollarsScreen(
     DollarsPage(state, model.failures, rememberLoginGate(isLoggedIn, onLogin), onBack, onUserClick, { attempt++ }, onSubject, model::handle, model::voice)
 }
 
+private class SubmittedDraft(val id: SubmissionId, val body: String, val file: ByteArray?)
+
 internal enum class Panel { Options, Search, Actions, Attach, Authorize, Consent, Blocked, Saved, Media }
 
 @Composable
@@ -90,6 +92,7 @@ internal fun DollarsPage(
     onSubject: (Int) -> Unit,
     event: (ChatEvent) -> Unit,
     voice: suspend (String) -> ByteArray? = { null },
+    media: RoomMedia = rememberRoomMedia(event),
 ) {
     val snackbar = remember { SnackbarHostState() }
     FailureNoticeEffect(failures, snackbar)
@@ -103,7 +106,6 @@ internal fun DollarsPage(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val body = remember(state.loaded) { TextFieldState(state.notes.draft) }
-    val media = rememberRoomMedia(event)
     val reader = remember { RoomReader() }
     var mentionIds by remember(state.loaded) { mutableStateOf(state.notes.mentions) }
     fun edit(action: (RoomNotes) -> RoomNotes) = event(ChatEvent.Edit(action))
@@ -135,15 +137,18 @@ internal fun DollarsPage(
             snapshotFlow { body.text.toString() }.collect { draft -> edit { it.copy(draft = draft) } }
         }
     }
-    var sent by remember { mutableIntStateOf(state.sent) }
-    var submitted by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.sent, state.notes.pending) {
-        if (state.sent != sent || state.notes.pending != null) {
-            if (submitted != null && submitted == body.text.toString()) body.clearText()
+    var submitted by remember { mutableStateOf<SubmittedDraft?>(null) }
+    LaunchedEffect(state.persisted, state.sending) {
+        val draft = submitted ?: return@LaunchedEffect
+        if (draft.id === state.persisted) {
+            if (draft.body == body.text.toString()) {
+                body.clearText()
+                mentionIds = emptyMap()
+            }
+            if (draft.file != null && draft.file === media.bytes) media.clear()
             submitted = null
-            media.clear()
-            if (body.text.isEmpty()) mentionIds = emptyMap()
-            sent = state.sent
+        } else if (!state.sending) {
+            submitted = null
         }
     }
     PageScaffold(
@@ -184,9 +189,10 @@ internal fun DollarsPage(
                                 else -> {
                                     val raw = typed.trim().let { if (state.connected) encodeMentions(it, mentionIds) else it }
                                     val text = if (mask && raw.isNotBlank()) "[mask]$raw[/mask]" else raw
-                                    submitted = typed
                                     val quote = target?.let { "[quote=${it.roomId}][/quote]" }.orEmpty()
-                                    event(ChatEvent.Send(quote + text, media.bytes, media.audio))
+                                    val submission = ChatEvent.Send(quote + text, media.bytes, media.audio)
+                                    submitted = SubmittedDraft(submission.id, typed, submission.file)
+                                    event(submission)
                                 }
                             }
                         },

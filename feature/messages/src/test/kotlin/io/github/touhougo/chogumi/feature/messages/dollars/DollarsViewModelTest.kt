@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -48,6 +49,67 @@ class DollarsViewModelTest {
         assertEquals(500, many.messages.size)
         assertEquals(102L, many.messages.first().timestamp)
         assertEquals(600L, many.since)
+    }
+
+    @Test
+    fun 保存待发记录失败不会提前清草稿或覆盖保存期间的编辑() = runBlocking {
+        val main = TestMain()
+        main.install()
+        val storing = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var posts = 0
+        val room = object : DollarsRoom {
+            override val viewer = 42
+            override suspend fun collection(subjectId: Int) = Outcome.Success(null)
+            override suspend fun notes() = Outcome.Success(RoomNotes())
+            override suspend fun save(notes: RoomNotes): Outcome<Unit> {
+                if (notes.pending == null) return Outcome.Success(Unit)
+                storing.complete(Unit)
+                resume.await()
+                return Outcome.Failed(Failure.Storage)
+            }
+            override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
+            override suspend fun authorize(token: String) = error("未授权")
+            override fun disconnect() = Unit
+            override suspend fun react(id: Long, emoji: String) = error("未授权")
+            override suspend fun voice(address: String) = error("未请求语音")
+            override suspend fun upload(bytes: ByteArray, audio: Boolean) = error("未授权")
+
+            override suspend fun read(previous: DollarsHistory) = Outcome.Success(previous)
+            override suspend fun post(message: String): Outcome<Unit> {
+                posts++
+                return Outcome.Success(Unit)
+            }
+        }
+        val model = DollarsViewModel(room)
+        try {
+            withTimeout(10_000) {
+                withContext(main.dispatcher) {
+                    model.watch()
+                    model.handle(ChatEvent.Edit { it.copy(enhanced = false, draft = "试发", reply = 14L) })
+                }
+                val watcher = launch(main.dispatcher) { model.watch() }
+                model.uiState.first { it.history.valueOrNull() != null }
+                watcher.cancelAndJoin()
+                withContext(main.dispatcher) { model.send("试发") }
+                storing.await()
+                val waiting = model.uiState.value.notes
+                withContext(main.dispatcher) { model.handle(ChatEvent.Edit { it.copy(alerts = 2) }) }
+                resume.complete(Unit)
+                val settled = model.uiState.first { !it.sending }
+                assertEquals(null, settled.persisted)
+                val after = settled.notes
+                assertEquals(null, waiting.pending)
+                assertEquals("试发", waiting.draft)
+                assertEquals(14L, after.reply)
+                assertEquals("试发", after.draft)
+                assertEquals(2, after.alerts)
+                assertEquals(0, posts)
+            }
+        } finally {
+            resume.complete(Unit)
+            main.uninstall(listOf(model.viewModelScope))
+        }
     }
 
     @Test
@@ -93,7 +155,8 @@ class DollarsViewModelTest {
                     model.send("正文")
                     model.send("正文")
                 }
-                model.uiState.first { it.sent == 1 && !it.sending }
+                val completed = model.uiState.first { it.sent == 1 && !it.sending }
+                assertTrue(completed.persisted != null)
                 assertEquals(1, posts)
                 assertEquals(2, reads)
             }

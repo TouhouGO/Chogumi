@@ -114,11 +114,15 @@ internal class RoomMedia(private val context: Context) {
                 check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output))
                 bitmap to output.toByteArray()
             }
-            clear()
-            photo = pair.first
-            bytes = pair.second
+            attachPhoto(pair.first, pair.second)
         }
         if (result is Outcome.Failed) error = R.string.dollars_image_failed
+    }
+
+    fun attachPhoto(bitmap: Bitmap, data: ByteArray) {
+        clear()
+        photo = bitmap
+        bytes = data
     }
 
     @Suppress("DEPRECATION")

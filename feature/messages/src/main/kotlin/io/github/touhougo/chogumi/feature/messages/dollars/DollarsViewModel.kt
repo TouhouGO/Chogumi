@@ -22,10 +22,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** 仅标识本次提交，状态中不持有附件或编辑框。重试和回执都不生成新的清稿信号。 */
+internal class SubmissionId
+
 internal data class DollarsState(
     val history: Load<DollarsHistory> = Load.Pending,
     val sending: Boolean = false,
     val sent: Int = 0,
+    val persisted: SubmissionId? = null,
     val notes: RoomNotes = RoomNotes(),
     val loaded: Boolean = false,
     val viewer: Int = 0,
@@ -42,7 +46,9 @@ internal sealed interface ChatEvent {
     class Subject(val id: Int) : ChatEvent
     class Login(val token: String) : ChatEvent
     class Reaction(val id: Long, val emoji: String) : ChatEvent
-    class Send(val text: String, val file: ByteArray? = null, val audio: Boolean = false) : ChatEvent
+    class Send(val text: String, val file: ByteArray? = null, val audio: Boolean = false) : ChatEvent {
+        val id = SubmissionId()
+    }
     data object Logout : ChatEvent
     data object Older : ChatEvent
     data object Check : ChatEvent
@@ -68,15 +74,33 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         if (before == notes) return
         updateState { it.copy(notes = notes) }
         viewModelScope.launch {
-            withContext(NonCancellable) { persist() }
+            withContext(NonCancellable) { storage.withLock { persist(currentState.notes) } }
         }
     }
 
-    private suspend fun persist(): Boolean = storage.withLock {
-        val result = room.save(currentState.notes)
+    private suspend fun persist(notes: RoomNotes): Boolean {
+        val result = room.save(notes)
         if (result is Outcome.Failed) failures.post(result.failure)
-        result is Outcome.Success
+        return result is Outcome.Success
     }
+
+    // 先把待核对内容写入存储。写入期间其他编辑可能已经发生，完成时只合并本次提交负责的字段。
+    private suspend fun prepare(wire: String, seen: Set<String>, original: RoomNotes, id: SubmissionId?): Boolean =
+        storage.withLock {
+            fun RoomNotes.staged(): RoomNotes {
+                val next = copy(pending = wire, seen = seen, rejected = false)
+                if (id == null) return next
+                return next.copy(
+                    draft = if (draft == original.draft) "" else draft,
+                    reply = if (reply == original.reply) null else reply,
+                    masked = masked && !original.masked,
+                    mentions = if (mentions == original.mentions) emptyMap() else mentions,
+                )
+            }
+            if (!persist(currentState.notes.staged())) return@withLock false
+            updateState { it.copy(notes = it.notes.staged(), persisted = id ?: it.persisted) }
+            true
+        }
 
     suspend fun watch() {
         updateState { it.copy(progress = emptyMap()) }
@@ -155,8 +179,8 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                     if (entry != null) updateState { it.copy(progress = it.progress + (event.id to entry)) }
                 }
             }
-            is ChatEvent.Send -> send(event.text, event.file, event.audio)
-            ChatEvent.Retry -> currentState.notes.takeIf { it.rejected }?.pending?.let { send(it, retry = true) }
+            is ChatEvent.Send -> send(event.text, event.file, event.audio, id = event.id)
+            ChatEvent.Retry -> currentState.notes.takeIf { it.rejected }?.pending?.let { send(it, id = null) }
             ChatEvent.Dismiss -> if (!currentState.sending) change { it.clearReceipt() }
             ChatEvent.Logout -> {
                 room.disconnect()
@@ -202,10 +226,10 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         return room.voice(address).valueOrNull()?.takeIf { currentState.connected }
     }
 
-    fun send(text: String, file: ByteArray? = null, audio: Boolean = false, retry: Boolean = false) {
+    fun send(text: String, file: ByteArray? = null, audio: Boolean = false, id: SubmissionId? = SubmissionId()) {
         val state = currentState
         if (state.sending || state.history !is Load.Ready || text.isBlank() && file == null) return
-        if (state.notes.pending != null && !retry || file != null && !state.connected) return
+        if (state.notes.pending != null && id != null || file != null && !state.connected) return
         updateState { it.copy(sending = true) }
         viewModelScope.launch {
             try {
@@ -222,13 +246,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                 queue.withLock {
                     val history = currentState.history.valueOrNull() ?: return@withLock
                     val seen = history.messages.filter { it.mine && it.body.trim() == wire }.map { it.key }.toSet()
-                    val notes = currentState.notes
-                    val pending = notes.copy(pending = wire, seen = seen, rejected = false)
-                    updateState { it.copy(notes = if (retry) pending else pending.copy(draft = "", reply = null, masked = false, mentions = emptyMap())) }
-                    if (!persist()) {
-                        change { notes }
-                        return@withLock
-                    }
+                    if (!prepare(wire, seen, state.notes, id)) return@withLock
                     val result = room.post(wire)
                     if (result is Outcome.Failed && !result.failure.mayHaveReachedServer()) {
                         change { it.copy(rejected = true) }
