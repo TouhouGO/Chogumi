@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -58,7 +63,6 @@ import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleGap
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
-import io.github.touhougo.chogumi.feature.messages.chat.RunGap
 import java.text.BreakIterator
 import kotlin.math.roundToInt
 
@@ -67,7 +71,8 @@ import kotlin.math.roundToInt
 private fun DollarsMessage.authorInk(): Color {
     val palette = MaterialTheme.colorScheme
     if (mine || uid <= 0) return palette.primary
-    val hue = (uid * 137L % 360).toFloat()
+    val angle = (uid * 137L % 360).toFloat()
+    val hue = if (angle in 40f..92f) 19f else angle
     return Color.hsl(hue, 0.62f, when {
         palette.isDark() -> 0.78f
         hue in 42f..186f -> 0.245f
@@ -81,83 +86,124 @@ private fun RoomPortrait(row: DollarsMessage) {
         CircleAvatar(row.avatar, row.name, AvatarSize)
         return
     }
-    val ink = row.authorInk()
+    val author = row.authorInk()
+    val ink = if (MaterialTheme.colorScheme.isDark()) lerp(author, Color.Black, 0.49f) else author
     val name = row.name
     val glyph = remember(name) {
         val boundary = BreakIterator.getCharacterInstance().apply { setText(name) }.next()
         name.take(boundary.coerceAtLeast(0))
     }
     Box(
-        Modifier.size(AvatarSize).background(ink.copy(alpha = 0.15f), CircleShape)
+        Modifier.size(AvatarSize).background(
+            Brush.verticalGradient(listOf(lerp(ink, Color.White, 0.34f), ink)), CircleShape,
+        )
             .clearAndSetSemantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        Text(glyph, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(glyph, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Quote(
-    parent: DollarsMessage?,
-    jump: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    composing: Boolean = false,
-) {
+private fun Quote(parent: DollarsMessage?, jump: (String) -> Unit) {
     val accent = parent?.authorInk() ?: MaterialTheme.colorScheme.primary
-    val summary = parent?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) }
+    val shape = MaterialTheme.shapes.small
+    val symbol = painterResource(R.drawable.format_quote_24)
     PressArea(
-        onClick = parent?.let { { jump(it.key) } }, role = Role.Button, onClickLabel = summary,
-        modifier = modifier, shape = MaterialTheme.shapes.small,
-    ) {
-        Column(
-            (if (composing) Modifier.fillMaxWidth() else Modifier).background(accent.copy(alpha = 0.08f), MaterialTheme.shapes.small).drawBehind {
-                val thickness = 3.dp.toPx()
-                drawRoundRect(accent, size = Size(thickness, size.height), cornerRadius = CornerRadius(thickness / 2))
-            }.padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            if (parent != null) {
-                Text(parent.name, style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        onClick = parent?.let { { jump(it.key) } }, role = Role.Button,
+        onClickLabel = parent?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) },
+        shape = shape,
+        modifier = Modifier.background(accent.copy(alpha = 0.105f), shape).drawBehind {
+            val thickness = 3.dp.toPx()
+            drawRoundRect(accent, size = Size(thickness, size.height), cornerRadius = CornerRadius(thickness / 2))
+            val side = 16.dp.toPx()
+            translate(size.width - side - 4.dp.toPx(), 2.dp.toPx()) {
+                with(symbol) { draw(Size(side, side), colorFilter = ColorFilter.tint(accent)) }
             }
-            Text(
-                parent?.preview ?: stringResource(if (composing) R.string.dollars_reply_unavailable else R.string.dollars_parent_unavailable),
-                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        },
+    ) {
+        Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+            if (parent != null) {
+                Text(parent.name, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.labelLargeEmphasized, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(parent?.preview ?: stringResource(R.string.dollars_parent_unavailable),
+                modifier = if (parent == null) Modifier.padding(end = 16.dp) else Modifier,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RoomReplyPreview(parent: DollarsMessage?, jump: (String) -> Unit, cancel: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.reply_24), stringResource(R.string.reply), tint = MaterialTheme.colorScheme.primary)
-        Quote(parent, jump, Modifier.weight(1f), composing = true)
-        IconButton(onClick = cancel) { Icon(painterResource(R.drawable.close_24), stringResource(R.string.cancel)) }
+        PressArea(
+            onClick = parent?.let { { jump(it.key) } }, role = Role.Button, shape = MaterialTheme.shapes.small,
+            modifier = Modifier.weight(1f),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.reply_24), contentDescription = null, tint = accent)
+                Column(
+                    Modifier.padding(start = 14.dp).drawBehind {
+                        val thickness = 3.dp.toPx()
+                        drawRoundRect(accent, size = Size(thickness, size.height), cornerRadius = CornerRadius(thickness / 2))
+                    }.padding(start = 10.dp),
+                ) {
+                    Text(parent?.let { stringResource(R.string.composer_reply_floor, it.name) } ?: stringResource(R.string.reply),
+                        style = MaterialTheme.typography.labelLargeEmphasized, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(parent?.preview ?: stringResource(R.string.dollars_reply_unavailable),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        IconButton(onClick = cancel) {
+            Icon(painterResource(R.drawable.close_24), stringResource(R.string.dollars_cancel_reply), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
-/** 给短消息的行尾留时间。富文本或长消息占满行时，时间另起一行，避免压在正文上。 */
+/** 先量正文、附件与时间，再把引用至少铺到它们的右边界。富文本只量一次，不查询固有尺寸。 */
 @Composable
-private fun TimedContent(header: @Composable () -> Unit, content: @Composable () -> Unit, time: @Composable () -> Unit) {
+private fun TimedContent(
+    author: @Composable () -> Unit,
+    quote: @Composable () -> Unit,
+    body: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+    time: @Composable () -> Unit,
+) {
     Layout(content = {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { header() }
+        Box { author() }
+        Box(propagateMinConstraints = true) { quote() }
+        Box { body() }
         Box { content() }
         Box { time() }
     }) { children, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val heading = children[0].measure(loose)
-        val main = children[1].measure(loose)
-        val stamp = children[2].measure(loose)
+        val authorLabel = children[0].measure(loose)
+        val text = children[2].measure(loose)
+        val main = children[3].measure(loose)
+        val stamp = children[4].measure(loose)
         val gap = 8.dp.roundToPx()
         val joined = main.width + gap + stamp.width
         val fits = joined <= constraints.maxWidth
-        val width = maxOf(heading.width, if (fits) joined else maxOf(main.width, stamp.width), constraints.minWidth)
-        val top = if (heading.height == 0) 0 else heading.height + 4.dp.roundToPx()
+        val lower = maxOf(authorLabel.width, text.width, if (fits) joined else maxOf(main.width, stamp.width), constraints.minWidth)
+        val quoted = children[1].measure(loose.copy(minWidth = lower))
+        val width = maxOf(lower, quoted.width)
+        val spacing = 4.dp.roundToPx()
+        val above = listOf(authorLabel, quoted, text).filter { it.height > 0 }
+        val top = above.sumOf { it.height + spacing }
         val height = top + if (fits) maxOf(main.height, stamp.height) else main.height + stamp.height
         layout(width, height) {
-            heading.placeRelative(0, 0)
+            var y = 0
+            for (child in above) {
+                child.placeRelative(0, y)
+                y += child.height + spacing
+            }
             main.placeRelative(0, top)
             stamp.placeRelative(width - stamp.width, height - stamp.height)
         }
@@ -182,6 +228,7 @@ private fun RoomReactions(row: DollarsMessage, viewer: Int, react: (String) -> U
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RoomBubble(
     line: RoomLine, state: DollarsState, reader: RoomReader, event: (ChatEvent) -> Unit,
@@ -201,7 +248,7 @@ internal fun RoomBubble(
         ) { _, dx -> shift = (shift + dx).coerceIn(0f, threshold * 1.5f) }
     }
     BubbleRowFrame(
-        mine = row.mine, top = if (line.starts) RunGap else BubbleGap, avatarAtBottom = true,
+        mine = row.mine, top = if (line.starts) 8.dp else BubbleGap, avatarAtBottom = true,
         avatar = if (!line.ends) null else ({
             val tap = if (row.userKey == null) Modifier else Modifier.clip(CircleShape).combinedClickable(
                 role = Role.Button, onClick = { onAuthor(row) },
@@ -227,16 +274,19 @@ internal fun RoomBubble(
             )
             BubbleFrame(
                 mine = row.mine, shape = shape,
-                container = if (row.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.raisedContainer,
+                container = if (row.mine) lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
+                    else MaterialTheme.colorScheme.raisedContainer,
                 modifier = Modifier.offset { IntOffset(shift.roundToInt(), 0) }.then(swipe)
                     .combinedClickable(onLongClick = { onActions(row) }, onClick = { onActions(row) }),
             ) {
-                TimedContent(header = {
+                TimedContent(author = {
                     if (!row.mine && line.starts) {
-                        Text(row.name, style = MaterialTheme.typography.labelLarge, color = row.authorInk(),
+                        Text(row.name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (row.replyTo != null) Quote(line.parent, { reader.follow(row.key, it) })
+                }, quote = {
+                    if (row.replyTo != null) Quote(line.parent) { reader.follow(row.key, it) }
+                }, body = {
                     if (line.hasFooter && line.body.isNotBlank()) RoomBody(line.body, onUserClick)
                 }, content = {
                     if (!line.hasFooter) RoomBody(line.body, onUserClick)

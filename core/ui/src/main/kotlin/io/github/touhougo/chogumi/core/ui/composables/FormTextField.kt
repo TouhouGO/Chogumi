@@ -1,6 +1,9 @@
 package io.github.touhougo.chogumi.core.ui.composables
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -98,30 +101,55 @@ fun FormTextField(
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
     inputTransformation: InputTransformation? = null,
     inDialog: Boolean = false,
+    header: (@Composable () -> Unit)? = null,
+    inputModifier: Modifier = Modifier,
     supportingText: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    TextField(
-        state = state,
-        leadingIcon = leadingIcon,
-        modifier = modifier.formFieldRing(interactionSource, isError),
-        enabled = enabled,
-        textStyle = textStyle,
-        label = label?.let { { Text(it) } },
-        placeholder = placeholder?.let { { Text(it) } },
-        trailingIcon = trailingIcon,
-        supportingText = supportingText,
-        isError = isError,
-        keyboardOptions = keyboardOptions,
-        onKeyboardAction = onKeyboardAction,
-        lineLimits = lineLimits,
-        inputTransformation = inputTransformation,
-        interactionSource = interactionSource,
-        shape = MaterialTheme.shapes.large,
-        colors = formFieldColors(inDialog),
-    )
+    val colors = formFieldColors(inDialog)
+    val field: @Composable (Modifier) -> Unit = { placement ->
+        TextField(
+            state = state,
+            leadingIcon = leadingIcon,
+            modifier = placement.then(inputModifier),
+            enabled = enabled,
+            textStyle = textStyle,
+            label = label?.let { { Text(it) } },
+            placeholder = placeholder?.let { { Text(it) } },
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
+            inputTransformation = inputTransformation,
+            interactionSource = interactionSource,
+            shape = MaterialTheme.shapes.large,
+            colors = if (header == null) colors else colors.copy(
+                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent, errorContainerColor = Color.Transparent,
+            ),
+        )
+    }
+    val frame = modifier.formFieldRing(interactionSource, isError)
+    if (header == null) {
+        field(frame)
+    } else {
+        // 附加上下文和输入区共享同一个底色与焦点轮廓，焦点请求仍绑定内部输入框。
+        val focused by interactionSource.collectIsFocusedAsState()
+        val fill = when {
+            !enabled -> colors.disabledContainerColor
+            isError -> colors.errorContainerColor
+            focused -> colors.focusedContainerColor
+            else -> colors.unfocusedContainerColor
+        }
+        Column(frame.background(fill, MaterialTheme.shapes.large)) {
+            header()
+            field(Modifier.fillMaxWidth())
+        }
+    }
 }
 
 /** 聚焦（或出错）时四周的一圈描边：目标色改透明度淡入，不从 `Color.Transparent`（透明黑）插值。 */

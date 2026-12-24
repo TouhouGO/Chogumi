@@ -44,6 +44,9 @@ internal fun ChatInput(
     focus: FocusRequester = remember { FocusRequester() },
     hasAttachment: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    navigation: (@Composable () -> Unit)? = null,
+    besideSend: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var smileys by remember { mutableStateOf(false) }
@@ -53,11 +56,13 @@ internal fun ChatInput(
         Row(
             modifier = Modifier.padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (header == null) Alignment.CenterVertically else Alignment.Bottom,
         ) {
             FormTextField(
                 state = body,
-                modifier = Modifier.weight(1f).focusRequester(focus),
+                modifier = Modifier.weight(1f),
+                inputModifier = Modifier.focusRequester(focus),
+                header = header,
                 placeholder = hint,
                 enabled = enabled,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
@@ -83,8 +88,16 @@ internal fun ChatInput(
                 },
                 trailingIcon = trailing,
             )
-            FilledIconButton(onClick = send.action, enabled = enabled && !over && (body.text.isNotBlank() || hasAttachment)) {
-                Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
+            besideSend?.invoke()
+            Column(
+                modifier = if (header == null) Modifier else Modifier.padding(bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                navigation?.invoke()
+                FilledIconButton(onClick = send.action, enabled = enabled && !over && (body.text.isNotBlank() || hasAttachment)) {
+                    Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
+                }
             }
         }
         if (over) Text(stringResource(R.string.text_length_count, body.text.length, maxLength))

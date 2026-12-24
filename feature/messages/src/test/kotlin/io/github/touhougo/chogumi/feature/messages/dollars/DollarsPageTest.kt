@@ -61,6 +61,21 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 回复预览点明对象_取消保留已输入的文字() {
+        val post = DollarsMessage("r", 7, "海盐", null, 123, "别跳片尾", false, roomId = 321)
+        show(post, connected = true)
+        compose.onNodeWithText("别跳片尾").performClick()
+        compose.onNodeWithText("回复").performClick()
+        compose.onNodeWithText("回复 海盐", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("公开发言…").performTextInput("再看一遍")
+        compose.onNodeWithContentDescription("取消回复").performClick()
+        compose.onNodeWithText("回复 海盐", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("再看一遍").assertIsDisplayed()
+        compose.onNodeWithContentDescription("发送").performClick()
+        assertEquals(listOf("再看一遍"), outgoing)
+    }
+
+    @Test
     fun 整条剧透主动点开前不显示正文() {
         show(DollarsMessage("abc", 7, "海盐", null, 100, "[mask]有人到了站台[/mask]", false))
         compose.onNodeWithText("有人到了站台").assertDoesNotExist()
@@ -92,9 +107,9 @@ class DollarsPageTest {
         val middle = top(29)
         compose.onNodeWithText("第 4 条发言", substring = true).performClick()
         compose.onNodeWithText("第 4 条发言").assertIsDisplayed()
-        compose.onNodeWithText("回到刚才").performClick()
+        compose.onNodeWithContentDescription("回到刚才").performClick()
         assertEquals(middle, top(29), 1f)
-        compose.onNodeWithText("回到刚才").performClick()
+        compose.onNodeWithContentDescription("回到刚才").performClick()
         assertEquals(start, top(55), 1f)
     }
 

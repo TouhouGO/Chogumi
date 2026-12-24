@@ -1851,6 +1851,7 @@
     <string name="dollars_cancel_load">Cancel download</string>
     <string name="dollars_stop">Stop playback</string>
     <string name="dollars_reply_to">Reply to %1$s　%2$s</string>
+    <string name="dollars_cancel_reply">Cancel reply</string>
     <string name="dollars_reply_unavailable">Quoted message unavailable</string>
     <string name="dollars_spoiler_hidden">Spoiler, tap to reveal</string>
     <string name="dollars_spoiler_warning">Spoiler tagged. Other clients may show the text.</string>

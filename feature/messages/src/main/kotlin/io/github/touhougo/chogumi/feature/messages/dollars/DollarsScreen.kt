@@ -159,13 +159,9 @@ internal fun DollarsPage(
         bottomBar = {
             if (history != null) {
                 Column {
-                    RoomReturn(rows, reader)
                     RoomStatus(state, event)
                     val target = state.notes.reply?.let { history.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
                     val mask = state.notes.masked
-                    if (state.notes.reply != null) {
-                        RoomReplyPreview(target, reader::jump) { edit { it.copy(reply = null) } }
-                    }
                     if (mask) RoomStrip(stringResource(R.string.dollars_spoiler_warning), stringResource(R.string.cancel)) { edit { it.copy(masked = false) } }
                     media.Preview()
                     val typed = body.text.toString()
@@ -193,6 +189,17 @@ internal fun DollarsPage(
                                     event(ChatEvent.Send(quote + text, media.bytes, media.audio))
                                 }
                             }
+                        },
+                        header = {
+                            if (state.notes.reply != null) {
+                                RoomReplyPreview(target, reader::jump) { edit { it.copy(reply = null) } }
+                            }
+                        },
+                        besideSend = {
+                            if (state.notes.reply == null && reader.depth > 0) RoomReturn(reader)
+                        },
+                        navigation = {
+                            if (state.notes.reply != null && reader.depth > 0) RoomReturn(reader)
                         },
                         trailing = {
                             IconButton(onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add)) }

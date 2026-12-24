@@ -2,17 +2,15 @@ package io.github.touhougo.chogumi.feature.messages.dollars
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
@@ -43,7 +45,6 @@ internal sealed interface RoomMove {
 internal class RoomReader {
     private val stops = mutableStateListOf<List<RoomPosition>>()
     val depth get() = stops.size
-    val origin get() = stops.lastOrNull()?.firstOrNull()?.key
     var target by mutableStateOf<RoomMove?>(null)
         private set
     var highlighted by mutableStateOf<String?>(null)
@@ -106,29 +107,17 @@ internal class RoomReader {
     }
 }
 
-/** 跳转期间给返回入口独立留位，避免悬浮按钮挡住右侧消息或与引用草稿争抢点击。 */
+/** 一次点击沿引用返回一层，长按直达底部。回复时放在发送键上方，与预览共用同一行。 */
 @Composable
-internal fun RoomReturn(rows: List<DollarsMessage>, reader: RoomReader) {
-    if (reader.depth == 0) return
-    val origin = reader.origin
-    val preview = remember(rows, origin) { rows.lastOrNull { it.key == origin }?.preview }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = reader::back, modifier = Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(R.drawable.undo_24), contentDescription = null)
-                Text(stringResource(R.string.dollars_return_point))
-                if (reader.depth > 1) Badge { Text(reader.depth.toString()) }
-                if (!preview.isNullOrBlank()) {
-                    Text(preview, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        IconButton(onClick = reader::latest) {
-            Icon(painterResource(R.drawable.arrow_downward_24), stringResource(R.string.dollars_latest))
+internal fun RoomReturn(reader: RoomReader) {
+    BadgedBox(badge = { Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(reader.depth.toString()) } }) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.raisedContainer)
+                .combinedClickable(role = Role.Button, onClick = reader::back,
+                    onLongClick = reader::latest, onLongClickLabel = stringResource(R.string.dollars_latest)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.arrow_downward_24), stringResource(R.string.dollars_return_point), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

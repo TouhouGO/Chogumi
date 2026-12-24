@@ -29,7 +29,15 @@ import io.github.touhougo.chogumi.feature.messages.chat.ChatBody
 /** 只替换整条剧透的占位，部分遮罩仍由阅读器逐段处理。展开状态不进入摘要或引用。 */
 @Composable
 internal fun RoomBody(body: String, onUserClick: (String) -> Unit) {
-    val ast = remember(body) { BBCodeParser.parse(body) }
+    val ast = remember(body) {
+        val parsed = BBCodeParser.parse(body)
+        // 组件的提及只保存昵称。给聊天室正文补齐可见的 @，保留阅读器的用户链接。
+        BBCodeAst(parsed.nodes.map { node ->
+            if (node is BBCodeNode.User && (node.children.firstOrNull() as? BBCodeNode.Text)?.value?.startsWith('@') == false) {
+                node.copy(children = listOf(BBCodeNode.Text("@")) + node.children)
+            } else node
+        })
+    }
     val mask = ast.nodes.singleOrNull() as? BBCodeNode.Mask
     if (mask == null) {
         ChatBody(ast, onUserClick)

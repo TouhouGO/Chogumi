@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.displayZone
+import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.model.SubjectType
@@ -63,6 +66,7 @@ internal fun RoomSubject(id: Int, collection: UserCollectionBo?, open: () -> Uni
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (subject?.coverUrl != null) SubjectPoster(url = subject.coverUrl, modifier = Modifier.width(40.dp))
+            else Icon(painterResource(R.drawable.tv_24), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Column {
                 Text(subject?.let { displayNameOf(it) } ?: stringResource(R.string.dollars_subject, id),
                     style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -113,7 +117,7 @@ internal data class RoomLine(
     val time: String,
 ) {
     val body = message.subject?.let { id ->
-        val link = "https://bgm.tv/subject/$id"
+        val link = BgmWeb.subject(id)
         val prefix = message.displayBody.removeSuffix(link)
         if (prefix.lastOrNull()?.isWhitespace() == true || prefix.isEmpty()) prefix.trimEnd() else message.displayBody
     } ?: message.displayBody
@@ -200,7 +204,7 @@ internal fun RoomStream(
     }
     val zone = displayZone()
     val lines = remember(rows, reader.first, zone) { roomLines(rows, reader.first, zone).asReversed() }
-    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().roomBackdrop(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(lines, key = { it.message.key }) { line ->
             val row = line.message
             if (line.day) DayLabel(row.timestamp * 1000)
