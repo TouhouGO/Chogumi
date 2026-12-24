@@ -157,7 +157,7 @@ internal fun DollarsPage(
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
         actions = {
-            IconButton(enabled = history != null, onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
+            IconButton(enabled = state.canSearch, onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
             IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), stringResource(R.string.dollars_settings)) }
         },
         bottomBar = {

@@ -1,12 +1,15 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -43,26 +46,31 @@ class DollarsBackdropTest {
                 }
             }
         }
-        fun sample(): List<androidx.compose.ui.graphics.Color> {
-            val image = compose.onRoot().captureToImage().toPixelMap()
-            return buildList {
-                for (x in image.width / 12..image.width / 3 step 8) {
-                    for (y in image.height / 3..image.height * 2 / 3 step 8) add(image[x, y])
-                }
+        fun sample(image: PixelMap): List<Color> = buildList {
+            for (x in image.width / 12..image.width / 3 step 8) {
+                for (y in image.height / 3..image.height * 2 / 3 step 8) add(image[x, y])
             }
         }
         val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("第", substring = true)))
         val expanded = stream.fetchSemanticsNode().boundsInRoot.top
-        val background = sample()
+        fun pixels() = compose.onRoot().captureToImage().toPixelMap()
+        val initial = pixels()
+        val background = sample(initial)
         stream.performTouchInput { swipeDown() }
         compose.onNode(hasText("第99 条")).assertDoesNotExist()
         assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
         stream.performTouchInput { swipeUp() }
         assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
-        val moved = sample()
+        val moved = sample(pixels())
         assertEquals(0, background.indices.count { background[it] != moved[it] })
         stream.performTouchInput { swipeDown() }
         assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
-        assertTrue(background == sample())
+        val scrolled = pixels()
+        assertTrue(background == sample(scrolled))
+        // 导航占据的高度也属于墙纸。只取短气泡和按钮都碰不到的左侧空白。
+        val latest = compose.onNodeWithContentDescription("回到最新").fetchSemanticsNode().boundsInRoot
+        val y = latest.center.y.toInt()
+        val strip = initial.width / 12..initial.width / 6
+        assertEquals("回到最新两侧的墙纸被覆盖", 0, strip.count { initial[it, y] != scrolled[it, y] })
     }
 }

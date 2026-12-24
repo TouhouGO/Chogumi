@@ -41,8 +41,8 @@ internal fun Modifier.roomBackdrop(bars: PaddingValues): Modifier {
         val rows = (size.height / cell).toInt() + 1
         val columns = (size.width / cell).toInt() + 1
         onDrawBehind {
-            // 图案和渐变以整页为坐标系。顶栏收放、回复栏增高只改变可见范围。
-            clipRect(top = bars.calculateTopPadding().toPx(), bottom = size.height - bars.calculateBottomPadding().toPx()) {
+            // 背景铺到页面底边。底栏只为消息让位，导航、附件和输入框外侧透出同一张背景。
+            clipRect(top = bars.calculateTopPadding().toPx()) {
                 drawRect(wash)
                 for (row in 0..rows) for (col in 0..columns) {
                     val i = (row * 3 + col + (row / 3)) % icons.size

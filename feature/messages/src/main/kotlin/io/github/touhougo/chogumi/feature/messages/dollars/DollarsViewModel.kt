@@ -40,6 +40,7 @@ internal data class DollarsState(
     val working: Boolean = false,
     val progress: Map<Int, UserCollectionBo?> = emptyMap(),
 ) {
+    val canSearch get() = history.valueOrNull() != null
     val connected get() = notes.enhanced == true && history.valueOrNull()?.connected == true
 }
 

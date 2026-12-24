@@ -5,12 +5,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -22,7 +25,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +48,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SelectableChip
 import io.github.touhougo.chogumi.core.ui.composables.PageModalSheet
 import io.github.touhougo.chogumi.core.ui.composables.SheetTitleRow
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RoomPanel(
     root: Panel,
@@ -69,7 +75,14 @@ internal fun RoomPanel(
         if (panel == Panel.Consent && notes.enhanced == null) edit { it.copy(enhanced = false) }
         open(null)
     }
-    PageModalSheet(onDismiss = ::dismiss, fullHeight = initialFilter != null, growsWithContent = true, hideRequested = closing, snackbar = snackbar) {
+    // 长列表保留半屏和展开两档。实测能放下全部结果时按内容收短，打字时固定搜索框的位置。
+    val results = key(panel.name) { rememberLazyListState() }
+    val scrollable by remember(results) {
+        derivedStateOf { results.layoutInfo.totalItemsCount == 0 || results.canScrollBackward || results.canScrollForward }
+    }
+    val keyboardOpen = WindowInsets.isImeVisible
+    val fullHeight = initialFilter != null && state.canSearch && (keyboardOpen || scrollable)
+    PageModalSheet(onDismiss = ::dismiss, fullHeight = fullHeight, growsWithContent = true, hideRequested = closing, snackbar = snackbar) {
         val nested = root != panel
         BackHandler(enabled = nested) { panel = root }
         val title = when (panel) {
@@ -108,7 +121,11 @@ internal fun RoomPanel(
                     }
                     matches && (it.name.contains(query, true) || it.preview.contains(query, true) || !it.masked && it.content.contains(query, true))
                 }
-                LazyColumn(Modifier.heightIn(max = 560.dp)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = fullHeight),
+                    state = results,
+                    verticalArrangement = if (hits.isEmpty()) Arrangement.Center else Arrangement.Top,
+                ) {
                     if (hits.isEmpty()) item { EmptyLine(stringResource(R.string.dollars_no_matches)) }
                     items(hits, key = { it.key }) { row ->
                         Column(Modifier.fillMaxWidth().clickable { onJump(row) }.padding(vertical = 12.dp)) {
@@ -118,7 +135,11 @@ internal fun RoomPanel(
                         HorizontalDivider()
                     }
                     if (state.connected && !history.oldestReached && rows.size < 2_000) {
-                        item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working) { Text(stringResource(R.string.dollars_load_older)) } }
+                        item {
+                            TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.dollars_load_older))
+                            }
+                        }
                     }
                 }
             }

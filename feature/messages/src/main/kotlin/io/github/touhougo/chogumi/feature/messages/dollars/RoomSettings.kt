@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ private class Option(
     val label: String,
     val page: Panel,
     val detail: String? = null,
+    val enabled: Boolean = true,
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -36,9 +38,13 @@ private fun OptionGroup(options: List<Option>, open: (Panel) -> Unit) {
         options.forEachIndexed { index, option ->
             SegmentedItem(
                 index, options.size, onClick = { open(option.page) },
+                enabled = option.enabled,
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = MaterialTheme.colorScheme.raisedContainer,
-                leadingContent = { Icon(painterResource(option.icon), null, tint = MaterialTheme.colorScheme.primary) },
+                leadingContent = {
+                    val color = if (option.enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    Icon(painterResource(option.icon), null, tint = color)
+                },
                 supportingContent = option.detail?.let { { Text(it) } },
                 trailingContent = { Icon(painterResource(R.drawable.chevron_right_24), null) },
             ) { Text(option.label) }
@@ -51,8 +57,8 @@ internal fun RoomSettings(state: DollarsState, onAlert: (Int) -> Unit, open: (Pa
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         OptionGroup(
             listOf(
-                Option(R.drawable.bookmark_24, stringResource(R.string.dollars_my_saved), Panel.Saved),
-                Option(R.drawable.image_24, stringResource(R.string.dollars_media_title), Panel.Media),
+                Option(R.drawable.bookmark_24, stringResource(R.string.dollars_my_saved), Panel.Saved, enabled = state.canSearch),
+                Option(R.drawable.image_24, stringResource(R.string.dollars_media_title), Panel.Media, enabled = state.canSearch),
                 Option(R.drawable.block_24, stringResource(R.string.dollars_blocked_count, state.notes.blocked.size), Panel.Blocked),
             ), open,
         )

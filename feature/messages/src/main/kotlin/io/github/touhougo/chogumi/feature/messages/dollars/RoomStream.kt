@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -55,7 +56,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
 import io.github.touhougo.chogumi.core.ui.theme.LocalAppMotion
+import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import kotlinx.coroutines.delay
 
 @Composable
@@ -86,7 +89,9 @@ internal fun RoomSubject(id: Int, collection: UserCollectionBo?, open: () -> Uni
 @Composable
 internal fun RoomStrip(text: String, label: String, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = ChogumiDimens.ScreenPadding, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.shapes.large)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -228,8 +233,9 @@ internal fun RoomStream(
                 if (reader.first == row.key) {
                     Text(
                         stringResource(R.string.dollars_new_messages),
-                        Modifier.fillMaxWidth().padding(top = 10.dp).background(MaterialTheme.colorScheme.surfaceContainer)
-                            .padding(vertical = 5.dp),
+                        Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp)
+                            .background(MaterialTheme.colorScheme.raisedContainer, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                     )
                 }

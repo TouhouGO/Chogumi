@@ -40,6 +40,7 @@ import io.github.touhougo.chogumi.core.ui.composables.ExpandReveal
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
 import io.github.touhougo.chogumi.core.ui.composables.RollingText
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
+import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 
 /** 阅读动作只占输入区上方的一行。按实际可用宽度收起文字，保留图标、计数和读屏名称。 */
 @Composable
@@ -109,7 +110,7 @@ internal fun RoomNavigation(state: DollarsState, rows: List<DollarsMessage>, rea
             contentAlignment = Alignment.Center) {
             Row(
                 Modifier.widthIn(max = 144.dp * shown.slots).fillMaxWidth().heightIn(min = 48.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .background(MaterialTheme.colorScheme.raisedContainer, CircleShape)
                     .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

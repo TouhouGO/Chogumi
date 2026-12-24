@@ -23,6 +23,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -226,6 +228,73 @@ class DollarsPageTest {
         show()
         compose.onNodeWithContentDescription("查找消息").performClick()
         compose.onNodeWithText("提及我").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-w544dp-h1200dp")
+    fun 长列表展开后搜索结果用到面板底边() {
+        show(rows = timeline())
+        compose.onNodeWithContentDescription("查找消息").performClick()
+        compose.onNodeWithContentDescription("拖动条").performClick()
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+        val list = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("成员80")))
+            .getUnclippedBoundsInRoot()
+        assertTrue("面板已展开", list.top < screen.bottom / 2)
+        val gap = screen.bottom - list.bottom
+        assertTrue("搜索列表底部空隙 $gap", gap in 0.dp..48.dp)
+    }
+
+    @Test
+    fun 从设置查看空收藏时面板随内容收短() {
+        show(rows = timeline(), connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        compose.onNodeWithText("我的收藏").performClick()
+        compose.onNodeWithText("已加载的消息中没有匹配结果").assertIsDisplayed()
+        val bottom = compose.onNodeWithText("加载更早的消息").getUnclippedBoundsInRoot().bottom
+        val gap = compose.onRoot().getUnclippedBoundsInRoot().bottom - bottom
+        assertTrue("空收藏操作下方留白 $gap", gap in 0.dp..80.dp)
+    }
+
+    private fun showLoadingRoom(): androidx.compose.runtime.MutableState<Load<DollarsHistory>> {
+        val history = androidx.compose.runtime.mutableStateOf<Load<DollarsHistory>>(Load.Pending)
+        compose.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    DollarsPage(
+                        DollarsState(history.value, loaded = true, notes = RoomNotes(enhanced = true)),
+                        remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
+                    )
+                }
+            }
+        }
+        return history
+    }
+
+    @Test
+    fun 消息未就绪时从设置不能打开空白的搜索面板() {
+        val history = showLoadingRoom()
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        val saved = compose.onNodeWithText("我的收藏")
+        val media = compose.onNodeWithText("图片与语音")
+        saved.assertIsNotEnabled()
+        media.assertIsNotEnabled()
+        compose.onNodeWithText("服务与隐私").assertIsEnabled()
+        history.value = Load.Ready(DollarsHistory(timeline(), connected = true))
+        media.assertIsEnabled()
+        saved.assertIsEnabled().performClick()
+        compose.onNodeWithText("收藏").assertIsSelected()
+    }
+
+    @Test
+    fun 从收藏返回后可以继续打开媒体与设置() {
+        show(rows = timeline(), connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        compose.onNodeWithText("我的收藏").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("图片与语音").performClick()
+        compose.onNodeWithText("媒体").assertIsSelected()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("贴贴授权").assertIsDisplayed()
     }
 
     @Test
@@ -496,17 +565,7 @@ class DollarsPageTest {
 
     @Test
     fun 进场输入区保持原位且加载时不可发送() {
-        val history = androidx.compose.runtime.mutableStateOf<Load<DollarsHistory>>(Load.Pending)
-        compose.setContent {
-            ChogumiTheme {
-                PageSheetTestHost {
-                    DollarsPage(
-                        DollarsState(history.value, loaded = true, notes = RoomNotes(enhanced = true)),
-                        remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
-                    )
-                }
-            }
-        }
+        val history = showLoadingRoom()
         val send = compose.onNodeWithContentDescription("发送")
         val before = send.assertIsNotEnabled().fetchSemanticsNode().boundsInRoot
         compose.onNodeWithContentDescription("加载中…").assertIsDisplayed()

@@ -13,8 +13,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -33,6 +39,9 @@ import io.github.touhougo.chogumi.core.model.CollectionType
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
+import io.github.touhougo.chogumi.core.model.ThemeColorMode
+import io.github.touhougo.chogumi.core.model.ThemePreferences
+import io.github.touhougo.chogumi.core.model.ThemePreset
 import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.model.DollarsReaction
@@ -67,10 +76,11 @@ class DollarsScreenshotTest {
     fun `800dp浅深色`() = capture(width = 800, height = 820, fontScale = 1f, prefix = "800")
 
     private fun capture(width: Int, height: Int, fontScale: Float, prefix: String) {
+        val close = compose.onNode(hasContentDescription("关闭") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         val failures = FailureNotices()
         val users = mapOf(42 to "林夏", 12 to "白羽", 31 to "青柠", 53 to "海盐")
         val earlier = listOf(
-            12 to "刚到家，准备开播。", 31 to "等等我，我还在片头。",
+            12 to "刚到家，准备开播。", 31 to "[audio]https://up.ry.mk/sample.m4a[/audio]等等我，我还在片头。",
             42 to "这集的片头换了？", 53 to "是！多了海边那段。", 53 to "车站也变了。",
             31 to "有没有人注意到最后一排？", 12 to "我回去看了一眼。",
             42 to "右边的窗户有倒影。", 31 to "我还以为是灯光呢。",
@@ -131,7 +141,8 @@ class DollarsScreenshotTest {
                 fontScale = fontScale,
             )
             CompositionLocalProvider(LocalDensity provides fittedDensity) {
-                ChogumiTheme(darkTheme = dark) {
+                val theme = if (width == 544) ThemePreferences(ThemeColorMode.PRESET, preset = ThemePreset.PINE) else ThemePreferences()
+                ChogumiTheme(darkTheme = dark, themePreferences = theme) {
                     Box(Modifier.width(width.dp).height(height.dp).testTag(CAPTURE_TAG)) {
                         PageSheetTestHost {
                             key(normal) {
@@ -153,6 +164,9 @@ class DollarsScreenshotTest {
             }
         }
         captureThemes("-loading")
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        captureThemes("-loading-settings")
+        close.performClick()
         compose.runOnIdle { page = reading }
         captureThemes("-unread")
         compose.onNodeWithText("右边的窗户有倒影。", substring = true).performClick()
@@ -160,8 +174,26 @@ class DollarsScreenshotTest {
         compose.onNodeWithContentDescription("回到刚才").performClick()
         compose.runOnIdle {
             normal = true
-            page = state
+            page = state.copy(notes = RoomNotes(enhanced = true))
         }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(9)
+        captureThemes("-latest")
+        compose.onNodeWithContentDescription("回到最新").performClick()
+        compose.onNodeWithContentDescription("查找消息").performClick()
+        captureThemes("-search")
+        compose.onNodeWithContentDescription("拖动条").performClick()
+        captureThemes("-expanded")
+        compose.onNodeWithText("提及我").performClick()
+        captureThemes("-mentions")
+        compose.onNodeWithText("媒体").performClick()
+        captureThemes("-media")
+        close.performClick()
+        compose.onNodeWithContentDescription("添加到消息").performClick()
+        captureThemes("-attach")
+        close.performClick()
+        compose.runOnIdle { page = state.copy(notes = state.notes.copy(masked = true)) }
+        captureThemes("-masked")
+        compose.runOnIdle { page = state }
         captureThemes("")
         compose.onNodeWithContentDescription("聊天室设置").performClick()
         captureThemes("-settings")
