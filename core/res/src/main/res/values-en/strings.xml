@@ -1852,6 +1852,7 @@
     <string name="dollars_stop">Stop playback</string>
     <string name="dollars_reply_to">Reply to %1$s　%2$s</string>
     <string name="dollars_reply_unavailable">Quoted message unavailable</string>
+    <string name="dollars_spoiler_hidden">Spoiler, tap to reveal</string>
     <string name="dollars_spoiler_warning">Spoiler tagged. Other clients may show the text.</string>
     <string name="dollars_saved_filter">Saved</string>
     <string name="dollars_mention">Mention %1$s</string>

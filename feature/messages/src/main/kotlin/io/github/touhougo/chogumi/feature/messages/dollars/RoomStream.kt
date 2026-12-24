@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -215,7 +214,7 @@ internal fun RoomStream(
             }
             val lit = reader.highlighted == row.key
             val fill by animateColorAsState(
-                if (lit) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+                MaterialTheme.colorScheme.primary.copy(alpha = if (lit) 0.16f else 0f),
                 animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
             )
             Box(Modifier.fillMaxWidth().background(fill)) {

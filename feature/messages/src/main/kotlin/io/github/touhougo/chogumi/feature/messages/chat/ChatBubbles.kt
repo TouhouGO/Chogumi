@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.touhougo.chogumi.core.common.bbcode.BBCodeAst
 import io.github.touhougo.chogumi.core.common.bbcode.BBCodeParser
 import io.github.touhougo.chogumi.core.reader.BBCodeText
 import io.github.touhougo.chogumi.core.ui.common.ReaderTypography
@@ -78,5 +79,10 @@ internal const val BUBBLE_WIDTH_FRACTION = 0.8f
 @Composable
 internal fun ChatBody(body: String, onUserClick: (String) -> Unit) {
     val ast = remember(body) { BBCodeParser.parse(body) }
+    ChatBody(ast, onUserClick)
+}
+
+@Composable
+internal fun ChatBody(ast: BBCodeAst, onUserClick: (String) -> Unit) {
     BBCodeText(ast = ast, style = ReaderTypography.comment, onUserClick = onUserClick)
 }

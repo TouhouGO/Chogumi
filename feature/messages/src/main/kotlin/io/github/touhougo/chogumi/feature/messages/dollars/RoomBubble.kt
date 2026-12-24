@@ -58,7 +58,6 @@ import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleGap
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
-import io.github.touhougo.chogumi.feature.messages.chat.ChatBody
 import io.github.touhougo.chogumi.feature.messages.chat.RunGap
 import java.text.BreakIterator
 import kotlin.math.roundToInt
@@ -237,10 +236,10 @@ internal fun RoomBubble(
                         Text(row.name, style = MaterialTheme.typography.labelLarge, color = row.authorInk(),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (row.replyTo != null) Quote(line.parent, reader::jump)
-                    if (line.hasFooter && line.body.isNotBlank()) ChatBody(line.body, onUserClick)
+                    if (row.replyTo != null) Quote(line.parent, { reader.follow(row.key, it) })
+                    if (line.hasFooter && line.body.isNotBlank()) RoomBody(line.body, onUserClick)
                 }, content = {
-                    if (!line.hasFooter) ChatBody(line.body, onUserClick)
+                    if (!line.hasFooter) RoomBody(line.body, onUserClick)
                     else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.subject?.let { id ->
                             val requested = id in state.progress

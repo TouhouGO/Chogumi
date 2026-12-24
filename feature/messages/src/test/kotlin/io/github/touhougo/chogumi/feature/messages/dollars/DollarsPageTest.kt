@@ -61,6 +61,14 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 整条剧透主动点开前不显示正文() {
+        show(DollarsMessage("abc", 7, "海盐", null, 100, "[mask]有人到了站台[/mask]", false))
+        compose.onNodeWithText("有人到了站台").assertDoesNotExist()
+        compose.onNodeWithText("剧透内容，点按查看").performClick()
+        compose.onNodeWithText("有人到了站台").assertIsDisplayed()
+    }
+
+    @Test
     fun 同一个人连发只显示组尾头像() {
         val a = DollarsMessage("1", 7, "青柠", null, 120, "刚看完", false)
         show(rows = listOf(a, a.copy(id = "2", timestamp = 170, body = "还有片尾")))

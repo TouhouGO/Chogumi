@@ -35,7 +35,7 @@ import io.github.touhougo.chogumi.core.res.R
 internal data class RoomPosition(val key: String, val offset: Int)
 
 internal sealed interface RoomMove {
-    data class Find(val key: String) : RoomMove
+    data class Find(val key: String, val source: String? = null) : RoomMove
     data object Return : RoomMove
     data object Latest : RoomMove
 }
@@ -50,6 +50,7 @@ internal class RoomReader {
     var bottom by mutableStateOf(true)
     var first by mutableStateOf<String?>(null)
     fun jump(key: String) { target = RoomMove.Find(key) }
+    fun follow(source: String, key: String) { target = RoomMove.Find(key, source) }
     fun back() { target = RoomMove.Return }
     fun latest() { target = RoomMove.Latest }
 
@@ -91,7 +92,7 @@ internal class RoomReader {
                     if (index < 0) return
                     rememberOrigin(list.layoutInfo.visibleItemsInfo.mapNotNull { item ->
                         (item.key as? String)?.let { RoomPosition(it, -item.offset) }
-                    })
+                    }.sortedByDescending { it.key == action.source })
                     val height = list.layoutInfo.viewportSize.height
                     list.scrollToItem(index, -height / 2)
                     val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == action.key }?.size

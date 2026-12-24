@@ -1851,6 +1851,7 @@
     <string name="dollars_stop">停止播放</string>
     <string name="dollars_reply_to">回复 %1$s　%2$s</string>
     <string name="dollars_reply_unavailable">引用的原消息暂不可用</string>
+    <string name="dollars_spoiler_hidden">剧透内容，点按查看</string>
     <string name="dollars_spoiler_warning">已标记剧透，其他客户端可能显示原文</string>
     <string name="dollars_saved_filter">收藏</string>
     <string name="dollars_mention">提及 %1$s</string>
