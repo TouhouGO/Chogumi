@@ -40,6 +40,7 @@ ICONS: dict[str, tuple[str, bool]] = {
     "account_circle_filled": ("account_circle", True),
     "add": ("add", False),
     "add_link": ("add_link", False),
+    "alternate_email": ("alternate_email", False),
     "arrow_back": ("arrow_back", False),
     "arrow_downward": ("arrow_downward", False),
     "arrow_forward": ("arrow_forward", False),

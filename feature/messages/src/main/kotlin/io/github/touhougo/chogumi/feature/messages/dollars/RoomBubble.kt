@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 
 // 昵称和缺省头像共用按账号选定的辨识色，与阅读状态、会员身份无关。
 @Composable
-private fun DollarsMessage.authorInk(): Color {
+internal fun DollarsMessage.authorInk(): Color {
     val palette = MaterialTheme.colorScheme
     if (mine || uid <= 0) return palette.primary
     val angle = (uid * 137L % 360).toFloat()
@@ -81,7 +81,7 @@ private fun DollarsMessage.authorInk(): Color {
 }
 
 @Composable
-private fun RoomPortrait(row: DollarsMessage) {
+internal fun RoomPortrait(row: DollarsMessage) {
     if (!row.avatar.isNullOrBlank() || row.uid == 0) {
         CircleAvatar(row.avatar, row.name, AvatarSize)
         return

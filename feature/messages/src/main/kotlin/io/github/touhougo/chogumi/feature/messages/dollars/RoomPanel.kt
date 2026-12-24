@@ -28,12 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.touhougo.chogumi.core.common.bbcode.copyTextOf
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.res.R
-import io.github.touhougo.chogumi.core.ui.common.rememberTextCopier
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.FormTextField
 import io.github.touhougo.chogumi.core.ui.composables.SecretTextField
@@ -55,7 +53,6 @@ internal fun RoomPanel(
     onMention: (DollarsMessage) -> Unit,
     onReply: (DollarsMessage) -> Unit,
 ) {
-    val copy = rememberTextCopier()
     var query by remember(panel) { mutableStateOf("") }
     var filter by remember(panel) { mutableIntStateOf(when (panel) { Panel.Saved -> 2; Panel.Media -> 3; else -> 0 }) }
     val notes = state.notes
@@ -71,7 +68,10 @@ internal fun RoomPanel(
             Panel.Options -> stringResource(R.string.dollars_settings)
             Panel.Attach -> stringResource(R.string.dollars_add)
             Panel.Blocked -> stringResource(R.string.dollars_blocked)
-            Panel.Actions -> selected?.name.orEmpty()
+            Panel.Actions -> {
+                if (selected != null) RoomActions(selected, state, event, open, onReply, onMention)
+                return@PageModalSheet
+            }
             else -> stringResource(R.string.dollars_search)
         }
         SheetTitleRow(title = title)
@@ -159,32 +159,6 @@ internal fun RoomPanel(
                         Text(if (notes.masked) stringResource(R.string.dollars_unmask) else stringResource(R.string.dollars_mask))
                     }
                     if (!state.connected) TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_connect_media)) }
-                }
-                Panel.Actions -> selected?.let { row ->
-                    Text(row.preview, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val id = row.roomId
-                    if (id != null && state.connected) {
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            listOf("❤️", "👍", "😂", "✨", "👀", "😮").forEach { emoji ->
-                                TextButton(onClick = {
-                                    if (!state.authorized) open(Panel.Authorize)
-                                    else { event(ChatEvent.Reaction(id, emoji)); open(null) }
-                                }) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
-                            }
-                        }
-                        TextButton(onClick = { onReply(row) }) { Text(stringResource(R.string.reply)) }
-                    }
-                    if (row.uid > 0 && !row.mine) TextButton(onClick = { onMention(row) }) { Text(stringResource(R.string.dollars_mention, row.name)) }
-                    TextButton(onClick = { copy(copyTextOf(row.content)); open(null) }) { Text(stringResource(R.string.dollars_copy)) }
-                    val saved = row.key in notes.saved
-                    TextButton(onClick = {
-                        edit { it.copy(saved = if (saved) it.saved - row.key else it.saved + row.key) }
-                        open(null)
-                    }) { Text(if (saved) stringResource(R.string.dollars_unsave) else stringResource(R.string.dollars_saved)) }
-                    if (row.uid > 0 && !row.mine) TextButton(onClick = {
-                        edit { it.copy(blocked = it.blocked + row.uid, reply = it.reply.takeUnless { _ -> row.roomId == it.reply }) }
-                        open(null)
-                    }) { Text(stringResource(R.string.dollars_block)) }
                 }
             }
         }

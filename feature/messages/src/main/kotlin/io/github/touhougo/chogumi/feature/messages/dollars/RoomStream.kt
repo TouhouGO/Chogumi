@@ -204,7 +204,7 @@ internal fun RoomStream(
     }
     val zone = displayZone()
     val lines = remember(rows, reader.first, zone) { roomLines(rows, reader.first, zone).asReversed() }
-    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().roomBackdrop(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         items(lines, key = { it.message.key }) { line ->
             val row = line.message
             // 倒序列表会反转同一 item 的多个直接子项，日期和未读线须与消息共用一个布局。

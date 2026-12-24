@@ -149,10 +149,8 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                 val next = batch.value.copy(connected = batch.value.connected || site && previous.connected)
                 updateState { it.copy(history = Load.Ready(next)) }
                 val notes = currentState.notes
-                if (!notes.rejected && notes.pending != null && next.messages.any {
-                        it.mine && !it.removed && it.key !in notes.seen && it.body.trim() == notes.pending
-                    }
-                ) {
+                val pending = notes.pending
+                if (!notes.rejected && pending != null && next.confirms(notes.seen, pending)) {
                     change { it.clearReceipt() }
                     updateState { it.copy(sent = it.sent + 1) }
                 }
@@ -245,7 +243,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                 val wire = listOf(text.trim(), tag).filter(String::isNotBlank).joinToString("\n")
                 queue.withLock {
                     val history = currentState.history.valueOrNull() ?: return@withLock
-                    val seen = history.messages.filter { it.mine && it.body.trim() == wire }.map { it.key }.toSet()
+                    val seen = history.seenPosts(wire)
                     if (!prepare(wire, seen, state.notes, id)) return@withLock
                     val result = room.post(wire)
                     if (result is Outcome.Failed && !result.failure.mayHaveReachedServer()) {

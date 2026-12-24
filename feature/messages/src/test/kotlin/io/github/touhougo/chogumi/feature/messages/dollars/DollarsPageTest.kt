@@ -5,7 +5,12 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -41,7 +46,6 @@ class DollarsPageTest {
     private val sent = mutableIntStateOf(0)
     private val persisted = androidx.compose.runtime.mutableStateOf<SubmissionId?>(null)
     private var submitted: SubmissionId? = null
-    private val reply = androidx.compose.runtime.mutableStateOf<Long?>(null)
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
 
@@ -51,6 +55,33 @@ class DollarsPageTest {
         show()
         compose.onNodeWithContentDescription("查找消息").performClick()
         compose.onNodeWithText("提及我").assertExists()
+    }
+
+    @Test
+    fun 长按操作整行可点_点右边空白也能回复() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33), connected = true)
+        compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        listOf("回复", "提及 海盐", "复制文字", "收藏", "在聊天室屏蔽").forEach { label ->
+            compose.onNodeWithText(label).assertWidthIsAtLeast(320.dp).assertHeightIsAtLeast(48.dp)
+        }
+        compose.onNodeWithText("回复").performTouchInput { click(Offset(right - 10f, centerY)) }
+        compose.onNodeWithText("回复 海盐", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun 屏蔽需要确认_取消后仍可对原消息操作() {
+        val first = DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33)
+        show(connected = true, rows = listOf(first, first.copy(id = "6", body = "你好", roomId = 34)))
+        compose.onNodeWithText("周末再看").performClick()
+        compose.onNodeWithText("回复").performClick()
+        compose.onNodeWithText("你好").performTouchInput { longClick() }
+        compose.onNodeWithText("在聊天室屏蔽").performClick()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("复制文字").assertIsDisplayed()
+        compose.onNodeWithText("在聊天室屏蔽").performClick()
+        compose.onNodeWithText("确定").performClick()
+        compose.onNodeWithText("你好").assertDoesNotExist()
+        compose.onNodeWithContentDescription("取消回复").assertDoesNotExist()
     }
 
     @Test
@@ -192,12 +223,13 @@ class DollarsPageTest {
         photo: RoomMedia? = null,
     ) {
         val history = DollarsHistory(connected = connected).merge(rows)
+        val notes = androidx.compose.runtime.mutableStateOf(RoomNotes(enhanced = connected, read = read))
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
                         DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42, persisted = persisted.value,
-                            notes = RoomNotes(enhanced = connected, reply = reply.value, read = read)),
+                            notes = notes.value),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
                         media = photo ?: rememberRoomMedia {},
@@ -210,7 +242,7 @@ class DollarsPageTest {
                                 submitted = it.id
                                 outgoing += it.text
                             }
-                            if (it is ChatEvent.Edit) reply.value = it.change(RoomNotes(reply = reply.value)).reply
+                            if (it is ChatEvent.Edit) notes.value = it.change(notes.value)
                         },
                     )
                 }

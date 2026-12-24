@@ -13,7 +13,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -111,17 +114,24 @@ class DollarsScreenshotTest {
                 }
             }
         }
-        for (night in listOf(false, true)) {
-            compose.runOnIdle { dark = night }
-            compose.waitForIdle()
-            val bitmap = compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
-            saveScreenshot(FOLDER, "$prefix-${if (night) "dark" else "light"}", bitmap)
+        fun captureThemes(scene: String) {
+            for (night in listOf(false, true)) {
+                compose.runOnIdle { dark = night }
+                compose.waitForIdle()
+                val bitmap = compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
+                saveScreenshot(FOLDER, "$prefix$scene-${if (night) "dark" else "light"}", bitmap)
+            }
         }
+        captureThemes("")
         if (width == 448) {
             compose.onNodeWithText("右边的窗户有倒影。", substring = true).performClick()
             compose.waitForIdle()
             saveScreenshot(FOLDER, "$prefix-return", compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap())
+            compose.onNodeWithContentDescription("回到刚才").performClick()
+            compose.waitForIdle()
         }
+        compose.onNodeWithText("而且站牌的字也变了。").performTouchInput { longClick() }
+        captureThemes("-actions")
     }
 
     private companion object {

@@ -1,0 +1,66 @@
+package io.github.touhougo.chogumi.feature.messages.dollars
+
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.touhougo.chogumi.core.common.notice.FailureNotices
+import io.github.touhougo.chogumi.core.data.repository.RoomNotes
+import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.model.DollarsHistory
+import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
+import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DollarsBackdropTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun 顶栏收起和展开时聊天背景留在原位() {
+        // 只有右侧短消息，屏幕中部左侧只会出现背景，不含文字、头像和日期。
+        val rows = List(100) { DollarsMessage("$it", 42, "小野", null, 100L + it, "第$it 条", true) }
+        val state = DollarsState(Load.Ready(DollarsHistory(rows)), viewer = 42, loaded = true, notes = RoomNotes(enhanced = false))
+        compose.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    DollarsPage(state, remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {})
+                }
+            }
+        }
+        fun sample(): List<androidx.compose.ui.graphics.Color> {
+            val image = compose.onRoot().captureToImage().toPixelMap()
+            return buildList {
+                for (x in image.width / 12..image.width / 3 step 8) {
+                    for (y in image.height / 3..image.height * 2 / 3 step 8) add(image[x, y])
+                }
+            }
+        }
+        val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("第", substring = true)))
+        stream.performTouchInput { swipeDown() }
+        val expanded = stream.fetchSemanticsNode().boundsInRoot.top
+        val background = sample()
+        stream.performTouchInput { swipeUp() }
+        assertTrue(stream.fetchSemanticsNode().boundsInRoot.top < expanded)
+        val moved = sample()
+        assertEquals(0, background.indices.count { background[it] != moved[it] })
+        stream.performTouchInput { swipeDown() }
+        assertEquals(expanded, stream.fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(background == sample())
+    }
+}

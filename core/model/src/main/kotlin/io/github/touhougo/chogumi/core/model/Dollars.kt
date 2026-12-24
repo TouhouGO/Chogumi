@@ -90,8 +90,11 @@ data class DollarsHistory(
         return if (next == messages && deleted == deletedKeys) this else copy(messages = next, deletedKeys = deleted)
     }
 
-    fun confirms(previous: DollarsHistory, text: String): Boolean {
-        val known = previous.messages.mapTo(mutableSetOf()) { it.key }
-        return messages.any { it.mine && !it.removed && it.body.trim() == text.trim() && it.key !in known }
+    private fun DollarsMessage.matchesPost(wire: String) = mine && !removed && body.trim() == wire
+
+    fun seenPosts(wire: String): Set<String> = messages.mapNotNullTo(mutableSetOf()) {
+        if (it.matchesPost(wire)) it.key else null
     }
+
+    fun confirms(seen: Set<String>, wire: String) = messages.any { it.matchesPost(wire) && it.key !in seen }
 }

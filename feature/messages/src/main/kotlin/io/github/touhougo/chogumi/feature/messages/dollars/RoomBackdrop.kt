@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,7 +19,7 @@ import io.github.touhougo.chogumi.core.res.R
 
 // 聊天背景图案的间隔和旋转为本页设计决定。图案不随消息滚动，也不产生语义节点。
 @Composable
-internal fun Modifier.roomBackdrop(): Modifier {
+internal fun Modifier.roomBackdrop(bars: PaddingValues): Modifier {
     val palette = MaterialTheme.colorScheme
     val icons = listOf(
         painterResource(R.drawable.tv_24), painterResource(R.drawable.star_24),
@@ -40,7 +41,8 @@ internal fun Modifier.roomBackdrop(): Modifier {
         val rows = (size.height / cell).toInt() + 1
         val columns = (size.width / cell).toInt() + 1
         onDrawBehind {
-            clipRect {
+            // 图案和渐变以整页为坐标系。顶栏收放、回复栏增高只改变可见范围。
+            clipRect(top = bars.calculateTopPadding().toPx(), bottom = size.height - bars.calculateBottomPadding().toPx()) {
                 drawRect(wash)
                 for (row in 0..rows) for (col in 0..columns) {
                     val i = (row * 3 + col + (row / 3)) % icons.size

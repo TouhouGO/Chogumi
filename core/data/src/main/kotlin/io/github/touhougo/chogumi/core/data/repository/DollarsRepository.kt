@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.touhougo.chogumi.core.common.bbcode.bbcodeOfHtml
+import io.github.touhougo.chogumi.core.data.db.mapper.unescapeHtmlEntities
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.token.authenticatedOutcomeIn
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
@@ -94,6 +95,20 @@ data class RoomNotes(
     }
 }
 
+// 组件采集原站时只取编号中的数字并解一层实体。回读也在这里对齐，保留前导零、空引用和同秒不同正文。
+internal fun DollarsRow.toRoomMessage(viewer: Int): DollarsMessage {
+    val siteId = if (roomId == null) id.filter { it in '0'..'9' }.ifEmpty { id } else id
+    val body = when {
+        isHtml -> bbcodeOfHtml(message)
+        roomId == null -> message.replace("&nbsp;", " ").unescapeHtmlEntities()
+        else -> message
+    }
+    return DollarsMessage(
+        siteId, uid, nickname, BgmWeb.dollarsAvatar(avatar), timestamp, body, uid == viewer,
+        roomId, replyTo, reactions, removed,
+    )
+}
+
 interface DollarsRoom {
     val viewer: Int
     suspend fun collection(subjectId: Int): Outcome<UserCollectionBo?>
@@ -140,13 +155,7 @@ class DollarsRepository(
     }
 
     private suspend fun merge(history: DollarsHistory, rows: List<DollarsRow>, older: Boolean = false) = withContext(computation) {
-        history.merge(rows.map { row ->
-            DollarsMessage(
-                row.id, row.uid, row.nickname, BgmWeb.dollarsAvatar(row.avatar), row.timestamp,
-                if (row.isHtml) bbcodeOfHtml(row.message) else row.message, row.uid == viewer,
-                row.roomId, row.replyTo, row.reactions, row.removed,
-            )
-        }, older)
+        history.merge(rows.map { it.toRoomMessage(viewer) }, older)
     }
 
     override suspend fun read(previous: DollarsHistory) = tokens.authenticatedOutcomeIn(owner) { session, _ ->

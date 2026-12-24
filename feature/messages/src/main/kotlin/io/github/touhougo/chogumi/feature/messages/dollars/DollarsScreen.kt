@@ -101,7 +101,7 @@ internal fun DollarsPage(
         history?.messages.orEmpty().filter { !it.removed && it.uid !in state.notes.blocked }
     }
     var panel by remember { mutableStateOf<Panel?>(null) }
-    var selected by remember { mutableStateOf<DollarsMessage?>(null) }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
     val card = rememberUserCardState()
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -215,19 +215,25 @@ internal fun DollarsPage(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+        val page = if (rows.isEmpty()) Modifier else Modifier.roomBackdrop(padding)
+        Box(Modifier.fillMaxSize().then(page).padding(padding), contentAlignment = Alignment.Center) {
             when (val load = state.history) {
                 Load.Pending -> ChatSkeleton(Modifier.fillMaxSize())
                 is Load.Failed -> RetryError(load.failure, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true)
                 is Load.Ready -> if (rows.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
                     RoomStream(state, rows, load.value, reader, event, onUserClick, onSubject,
                         onAudio = { media.Voice(it, voice) }, onAuthor = { card.open(it.uid) }, onMention = ::mention, onReply = ::reply,
-                        onActions = { selected = it; panel = Panel.Actions })
+                        onActions = { selectedKey = it.key; panel = Panel.Actions })
                 }
             }
         }
     }
     panel?.let { page ->
+        val selected = if (page == Panel.Actions) rows.firstOrNull { it.key == selectedKey } else null
+        if (page == Panel.Actions && selected == null) {
+            LaunchedEffect(selectedKey) { panel = null }
+            return@let
+        }
         RoomPanel(page, state, rows, selected, media, snackbar, event, open = { panel = it },
             onJump = { reader.jump(it.key); panel = null }, onMention = ::mention, onReply = ::reply)
     }
