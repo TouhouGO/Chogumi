@@ -79,7 +79,7 @@ fun DollarsScreen(
 
 private class SubmittedDraft(val id: SubmissionId, val body: String, val file: ByteArray?)
 
-internal enum class Panel { Options, Search, Actions, Attach, Authorize, Consent, Blocked, Saved, Media }
+internal enum class Panel { Options, Search, Attach, Authorize, Consent, Blocked, Saved, Media }
 
 @Composable
 internal fun DollarsPage(
@@ -101,7 +101,6 @@ internal fun DollarsPage(
         history?.messages.orEmpty().filter { !it.removed && it.uid !in state.notes.blocked }
     }
     var panel by remember { mutableStateOf<Panel?>(null) }
-    var selectedKey by remember { mutableStateOf<String?>(null) }
     val card = rememberUserCardState()
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -223,19 +222,14 @@ internal fun DollarsPage(
                 is Load.Ready -> if (rows.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
                     RoomStream(state, rows, load.value, reader, event, onUserClick, onSubject,
                         onAudio = { media.Voice(it, voice) }, onAuthor = { card.open(it.uid) }, onMention = ::mention, onReply = ::reply,
-                        onActions = { selectedKey = it.key; panel = Panel.Actions })
+                        onAuthorize = { panel = Panel.Authorize })
                 }
             }
         }
     }
     panel?.let { page ->
-        val selected = if (page == Panel.Actions) rows.firstOrNull { it.key == selectedKey } else null
-        if (page == Panel.Actions && selected == null) {
-            LaunchedEffect(selectedKey) { panel = null }
-            return@let
-        }
-        RoomPanel(page, state, rows, selected, media, snackbar, event, open = { panel = it },
-            onJump = { reader.jump(it.key); panel = null }, onMention = ::mention, onReply = ::reply)
+        RoomPanel(page, state, rows, media, snackbar, event, open = { panel = it },
+            onJump = { reader.jump(it.key); panel = null })
     }
     val author = rows.lastOrNull { it.uid == card.openId } ?: return
     val key = author.userKey ?: return

@@ -1840,10 +1840,9 @@
     <string name="dollars_connect_media">连接组件以发送附件</string>
     <string name="dollars_copy">复制文字</string>
     <string name="dollars_unsave">取消收藏</string>
-    <string name="dollars_close_actions">关闭消息操作</string>
+    <string name="dollars_message_menu">消息操作</string>
     <string name="dollars_block_title">在聊天室屏蔽 %1$s？</string>
     <string name="dollars_block_detail">将隐藏这个人在聊天室的发言。可在聊天室设置中解除屏蔽。</string>
-    <string name="dollars_react">用 %1$s 回应</string>
     <string name="dollars_block">在聊天室屏蔽</string>
     <string name="dollars_photo">待发送图片</string>
     <string name="dollars_stop_recording">停止录音　%1$ds</string>

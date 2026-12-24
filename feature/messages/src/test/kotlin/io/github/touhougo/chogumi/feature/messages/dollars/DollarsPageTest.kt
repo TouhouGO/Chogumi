@@ -8,7 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -48,6 +54,55 @@ class DollarsPageTest {
     private var submitted: SubmissionId? = null
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
+    private val reactions = mutableListOf<Pair<Long, String>>()
+
+    @Test
+    fun 长按气泡显示共用贴贴_点击向组件发带括号的表情码() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33),
+            connected = true, authorized = true)
+        compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        compose.onNode(isPopup()).assertIsDisplayed()
+        for (code in listOf("bgm67", "bgm63", "bgm38", "bgm124", "bgm46", "bgm106")) {
+            compose.onNodeWithContentDescription(code).assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("bgm74").assertIsDisplayed()
+        compose.onNodeWithContentDescription("bgm67").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        assertEquals(listOf(33L to "(bgm67)"), reactions)
+        assertTrue(outgoing.isEmpty())
+    }
+
+    @Test
+    fun 收到同款贴贴显示一张图和人数_点已选格用原码取消() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33,
+            reactions = mapOf(42 to "(bgm63)", 31 to "(bgm63)", 53 to "👀")), connected = true, authorized = true)
+        compose.onNodeWithText("(bgm63)").assertDoesNotExist()
+        compose.onNodeWithContentDescription("bgm63").assertIsDisplayed().assertIsOn()
+        compose.onNodeWithText("2").assertIsDisplayed()
+        compose.onNodeWithText("👀").assertIsDisplayed()
+        compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        compose.onNode(hasContentDescription("bgm63") and hasAnyAncestor(isPopup())).assertIsSelected().performClick()
+        assertEquals(listOf(33L to "(bgm63)"), reactions)
+    }
+
+    @Test
+    fun 未授权的贴贴先请求授权() {
+        show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33), connected = true)
+        compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("bgm38").performClick()
+        compose.onNodeWithText("组件独立授权").assertIsDisplayed()
+        assertTrue(reactions.isEmpty())
+    }
+
+    @Test
+    fun 原站模式长按只有本地操作() {
+        show()
+        compose.onNodeWithText("你好").performTouchInput { longClick() }
+        compose.onNode(isPopup()).assertIsDisplayed()
+        compose.onNodeWithContentDescription("bgm67").assertDoesNotExist()
+        compose.onNodeWithText("回复").assertDoesNotExist()
+        compose.onNodeWithText("复制文字").assertIsDisplayed()
+    }
 
 
     @Test
@@ -61,11 +116,40 @@ class DollarsPageTest {
     fun 长按操作整行可点_点右边空白也能回复() {
         show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33), connected = true)
         compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        // 分组菜单和消息气泡分属两个窗口，所有操作要覆盖菜单的整行，包含文字右侧的留白。
+        val menu = compose.onNode(isPopup()).assertIsDisplayed().assertWidthIsEqualTo(280.dp)
+        val width = menu.getUnclippedBoundsInRoot().let { it.right - it.left }
+        val message = compose.onNodeWithText("周末再看").fetchSemanticsNode()
+        val popup = menu.fetchSemanticsNode()
+        val top = popup.positionOnScreen.y
+        val textTop = message.positionOnScreen.y
+        assertTrue("长按菜单遮住正文：菜单 $top 至 ${top + popup.size.height}，正文 $textTop 至 ${textTop + message.size.height}",
+            top + popup.size.height <= textTop || top >= textTop + message.size.height)
         listOf("回复", "提及 海盐", "复制文字", "收藏", "在聊天室屏蔽").forEach { label ->
-            compose.onNodeWithText(label).assertWidthIsAtLeast(320.dp).assertHeightIsAtLeast(48.dp)
+            compose.onNodeWithText(label).assertWidthIsEqualTo(width).assertHeightIsAtLeast(48.dp)
         }
         compose.onNodeWithText("回复").performTouchInput { click(Offset(right - 10f, centerY)) }
         compose.onNodeWithText("回复 海盐", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-w800dp-h820dp")
+    fun 宽屏留得下操作菜单时贴着自己和对方的气泡侧边打开() {
+        val other = DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33)
+        val mine = DollarsMessage("6", 42, "林夏", null, 110, "还有彩蛋", true, roomId = 34)
+        show(connected = true, rows = listOf(other, mine))
+        for (row in listOf(other, mine)) {
+            val text = compose.onNodeWithText(row.body)
+            text.performTouchInput { longClick() }
+            val message = text.fetchSemanticsNode()
+            val menu = compose.onNode(isPopup()).assertIsDisplayed().fetchSemanticsNode()
+            val left = menu.positionOnScreen.x
+            val x = message.positionOnScreen.x
+            assertTrue("菜单和正文横向重叠：菜单 $left 至 ${left + menu.size.width}，正文 $x 至 ${x + message.size.width}",
+                if (row.mine) left + menu.size.width <= x else left >= x + message.size.width)
+            compose.onNodeWithText("收藏").performClick()
+            compose.onNode(isPopup()).assertDoesNotExist()
+        }
     }
 
     @Test
@@ -218,6 +302,7 @@ class DollarsPageTest {
     private fun show(
         message: DollarsMessage = DollarsMessage("5", 3, "小野", null, 100, "你好", false),
         connected: Boolean = false,
+        authorized: Boolean = false,
         rows: List<DollarsMessage> = listOf(message),
         read: String? = null,
         photo: RoomMedia? = null,
@@ -229,7 +314,7 @@ class DollarsPageTest {
                 PageSheetTestHost {
                     DollarsPage(
                         DollarsState(Load.Ready(history), sent = sent.intValue, viewer = 42, persisted = persisted.value,
-                            notes = notes.value),
+                            notes = notes.value, authorized = authorized),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
                         media = photo ?: rememberRoomMedia {},
@@ -242,6 +327,7 @@ class DollarsPageTest {
                                 submitted = it.id
                                 outgoing += it.text
                             }
+                            if (it is ChatEvent.Reaction) reactions += it.id to it.emoji
                             if (it is ChatEvent.Edit) notes.value = it.change(notes.value)
                         },
                     )

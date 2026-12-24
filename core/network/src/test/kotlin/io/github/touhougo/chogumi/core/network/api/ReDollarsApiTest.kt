@@ -4,6 +4,7 @@ import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.network.createWebHttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,6 +12,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class ReDollarsApiTest {
     @Test
@@ -22,7 +26,7 @@ class ReDollarsApiTest {
                 "/api/v1/messages" -> {
                     assertNull(req.headers[HttpHeaders.Authorization])
                     assertEquals("55", req.url.parameters["before_id"])
-                    respond("""[{"id":33,"bangumi_id":"00123","uid":"0","timestamp":"22","message":"[quote=4][/quote]好","reply_to_id":4,"reactions":[{"emoji":"👀","user_id":42}]}]""")
+                    respond("""[{"id":33,"bangumi_id":"00123","uid":"0","timestamp":"22","message":"[quote=4][/quote]好","reply_to_id":4,"reactions":[{"emoji":"👀","user_id":42},{"emoji":"(bgm63)","user_id":32}]}]""")
                 }
                 "/api/v1/auth/me" -> {
                     assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
@@ -39,6 +43,7 @@ class ReDollarsApiTest {
             assertEquals(0, row.uid)
             assertEquals(4L, row.replyTo)
             assertEquals("👀", row.reactions[42])
+            assertEquals("(bgm63)", row.reactions[32])
             assertEquals("昵称", api.authorize("fixture", 42))
             assertFailsWith<FailureException> { api.authorize("fixture", 7) }
         }
@@ -53,6 +58,8 @@ class ReDollarsApiTest {
                 "/api/v1/messages/33/reactions" -> {
                     assertEquals("rd.ry.mk", req.url.host)
                     assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
+                    val body = Json.parseToJsonElement(req.body.toByteArray().decodeToString()).jsonObject
+                    assertEquals("(bgm67)", body["emoji"]?.jsonPrimitive?.content)
                     respond("""{"status":true,"action":"add"}""")
                 }
                 "/api/upload/file" -> {
@@ -69,7 +76,7 @@ class ReDollarsApiTest {
         }, emptyList())
         client.use {
             val api = ReDollarsApi(it)
-            api.react(33, 42, "用户", "👀", "fixture")
+            api.react(33, 42, "用户", "(bgm67)", "fixture")
             assertEquals("[audio]https://up.ry.mk/clip.m4a[/audio]", api.upload(byteArrayOf(1), true, "fixture"))
             assertEquals("sample", api.voice("https://up.ry.mk/clip.m4a").decodeToString())
             assertFailsWith<FailureException> { api.voice("https://other.example/clip.m4a") }

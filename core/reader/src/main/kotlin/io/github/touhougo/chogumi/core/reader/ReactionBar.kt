@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.round
 import io.github.touhougo.chogumi.core.model.CommentReactionBo
 import io.github.touhougo.chogumi.core.res.R
@@ -85,7 +87,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /*
- * 贴贴的界面（楼层与动态详情面板共用，只此一套）：已有贴贴的一排 chip（[ReactionBar]）、
+ * 贴贴的界面（楼层、动态详情与聊天室共用选择器）：已有贴贴的一排 chip（[ReactionBar]）、
  * 「添加贴贴」图标按钮、表情选择器（[ReactionPicker]）。贴什么、能贴哪些由调用方给（palette 来自 `reactionsOf` /
  * `TimelineReactionTarget.palette`），这里只管画与把点击换成「贴上 value / 取消（null）」。
  */
@@ -109,25 +111,31 @@ private fun reactionEnter(): EnterTransition =
 
 /**
  * 选择器开在哪：打开与位置分开存，关闭时位置保留，菜单退场动画仍在原处收起（合为一个可空值时，关闭瞬间位置归零，
- * 菜单闪到左侧）。位置是选择器挂上去的那块（[target]）：长按是手指那一点，「添加贴贴」是按钮本身；
+ * 菜单闪到左侧）。位置是选择器挂上去的那块（[target]）：楼层是手指那一点，聊天是整条气泡，「添加贴贴」是按钮本身；
  * 坐标系是锚点（挂了 [reactionPickerAnchor] 的那块，选择器就画在它里面）。
  * 长按打开的是整层楼的菜单（[withActions]：表情下面还有编辑、删除自己的楼）；「添加贴贴」只开表情。
  */
 @Stable
-internal class ReactionPickerState {
-    var open by mutableStateOf(false)
+class ReactionPickerState internal constructor() {
+    internal var open by mutableStateOf(false)
         private set
-    var target by mutableStateOf(Rect.Zero)
+    internal var target by mutableStateOf(Rect.Zero)
         private set
     var withActions by mutableStateOf(false)
         private set
     internal var anchor: LayoutCoordinates? = null
 
     /** 长按：从锚点里的 [position]（手指处）弹出整层楼的菜单。 */
-    fun openAt(position: Offset) = openOn(Rect(position, Size.Zero), actions = true)
+    internal fun openAt(position: Offset) = openOn(Rect(position, Size.Zero), actions = true)
+
+    /** 以整块气泡打开操作菜单，横向有余量时菜单可贴着气泡侧边打开。 */
+    fun openForAnchor() {
+        val size = anchor?.size ?: return
+        openOn(Rect(Offset.Zero, size.toSize()), actions = true)
+    }
 
     /** 挂在 [chip]（「添加贴贴」按钮）上只弹出表情：下方放得下贴着它下沿，放不下贴着它上沿。 */
-    fun openOn(chip: LayoutCoordinates) {
+    internal fun openOn(chip: LayoutCoordinates) {
         val anchor = anchor ?: return
         openOn(anchor.localBoundingBoxOf(chip, clipBounds = false), actions = false)
     }
@@ -144,10 +152,10 @@ internal class ReactionPickerState {
 }
 
 @Composable
-internal fun rememberReactionPickerState() = remember { ReactionPickerState() }
+fun rememberReactionPickerState() = remember { ReactionPickerState() }
 
 /** 选择器的锚点：选择器（[ReactionPicker]）要放在挂了它的那个布局里面。 */
-internal fun Modifier.reactionPickerAnchor(state: ReactionPickerState): Modifier = onPlaced { state.anchor = it }
+fun Modifier.reactionPickerAnchor(state: ReactionPickerState): Modifier = onPlaced { state.anchor = it }
 
 /**
  * 已有的贴贴：一排 chip（[CommentReactionsFlow]），整排高度变化有过渡（[animateRowHeight]）。
@@ -277,11 +285,21 @@ private class PlacedChip {
     var coordinates: LayoutCoordinates? = null
 }
 
-/** 楼层菜单里的一项（M3 菜单项：前置图标 + 文字）。 */
-internal class FloorMenuAction(@StringRes val label: Int, @DrawableRes val icon: Int, val onClick: () -> Unit)
+/** 长按菜单中的操作。楼层和聊天共用菜单项、分组和弹出位置。 */
+class ReactionMenuAction(val label: String, @DrawableRes val icon: Int, val onClick: () -> Unit)
+
+/** 楼层和动态从贴贴列表中取出当前选中值，聊天室直接从表情码还原。 */
+@Composable
+internal fun ReactionPicker(
+    state: ReactionPickerState,
+    palette: List<Int>,
+    reactions: List<CommentReactionBo>,
+    onPick: ((Int?) -> Unit)?,
+    actionGroups: List<List<ReactionMenuAction>> = emptyList(),
+) = ReactionPicker(state, palette, reactions.firstOrNull { it.selected }?.value, onPick, actionGroups)
 
 /**
- * 贴贴选择器，也是一层楼的长按菜单：表情格子（[ReactionGrid]，两行铺开）里我贴着的（[reactions] 里 selected 的那个）高亮，
+ * 楼层和聊天共用的贴贴选择器与长按菜单。表情格子（[ReactionGrid]）里我贴着的 [selected] 高亮，
  * 再点它是取消。放在 [reactionPickerAnchor] 的那块里，挂在 [ReactionPickerState.target] 上弹出。
  *
  * 长按打开时（[ReactionPickerState.withActions]）表情下面接 [actionGroups]：每组一块，组间是 M3 菜单的 gap
@@ -289,16 +307,21 @@ internal class FloorMenuAction(@StringRes val label: Int, @DrawableRes val icon:
  * 「添加贴贴」打开时只有表情。
  */
 @Composable
-internal fun ReactionPicker(
+fun ReactionPicker(
     state: ReactionPickerState,
     palette: List<Int>,
-    reactions: List<CommentReactionBo>,
+    selected: Int?,
     onPick: ((Int?) -> Unit)?,
-    actionGroups: List<List<FloorMenuAction>> = emptyList(),
+    actionGroups: List<List<ReactionMenuAction>> = emptyList(),
 ) {
-    val selected = reactions.firstOrNull { it.selected }?.value
     val target = state.target
     val targetSize = with(LocalDensity.current) { DpSize(target.width.toDp(), target.height.toDp()) }
+    // 紧凑窗口沿气泡上下沿展开。宽屏若扣掉气泡后仍够两组表情格的宽度，至少一侧能放下菜单，
+    // 交给 M3 在两侧选位置，避免上下空间不足时回退到覆盖正文。楼层按压点和添加按钮沿用原定位。
+    val beside = state.withActions && target.width > 0 && with(ReactionGridGeometry) {
+        val width = Cell * columnsOf(palette.size) + Padding * 2
+        LocalWindowInfo.current.containerSize.width - target.width >= with(LocalDensity.current) { (width * 2).toPx() }
+    }
     val groups = buildList<@Composable ColumnScope.() -> Unit> {
         if (onPick != null && palette.isNotEmpty()) {
             add {
@@ -312,7 +335,7 @@ internal fun ReactionPicker(
             actionGroups.filter { it.isNotEmpty() }.forEach { group ->
                 add {
                     group.forEach { action ->
-                        AppMenuItem(stringResource(action.label), onDismiss = state::close, icon = action.icon, onClick = action.onClick)
+                        AppMenuItem(action.label, onDismiss = state::close, icon = action.icon, onClick = action.onClick)
                     }
                 }
             }
@@ -325,7 +348,7 @@ internal fun ReactionPicker(
             .offset { target.topLeft.round() }
             .size(targetSize),
     ) {
-        AppDropdownMenu(expanded = state.open, onDismissRequest = state::close, groups = groups)
+        AppDropdownMenu(expanded = state.open, onDismissRequest = state::close, groups = groups, besideAnchor = beside)
     }
 }
 

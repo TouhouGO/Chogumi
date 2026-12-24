@@ -44,14 +44,11 @@ internal fun RoomPanel(
     panel: Panel,
     state: DollarsState,
     rows: List<DollarsMessage>,
-    selected: DollarsMessage?,
     media: RoomMedia,
     snackbar: SnackbarHostState,
     event: (ChatEvent) -> Unit,
     open: (Panel?) -> Unit,
     onJump: (DollarsMessage) -> Unit,
-    onMention: (DollarsMessage) -> Unit,
-    onReply: (DollarsMessage) -> Unit,
 ) {
     var query by remember(panel) { mutableStateOf("") }
     var filter by remember(panel) { mutableIntStateOf(when (panel) { Panel.Saved -> 2; Panel.Media -> 3; else -> 0 }) }
@@ -68,10 +65,6 @@ internal fun RoomPanel(
             Panel.Options -> stringResource(R.string.dollars_settings)
             Panel.Attach -> stringResource(R.string.dollars_add)
             Panel.Blocked -> stringResource(R.string.dollars_blocked)
-            Panel.Actions -> {
-                if (selected != null) RoomActions(selected, state, event, open, onReply, onMention)
-                return@PageModalSheet
-            }
             else -> stringResource(R.string.dollars_search)
         }
         SheetTitleRow(title = title)

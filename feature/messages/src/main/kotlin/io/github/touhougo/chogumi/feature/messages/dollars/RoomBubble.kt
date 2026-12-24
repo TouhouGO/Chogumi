@@ -1,10 +1,10 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -49,7 +50,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.touhougo.chogumi.core.common.bbcode.SmileyCatalog
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.reader.SmileyImage
+import io.github.touhougo.chogumi.core.reader.bodyGestures
+import io.github.touhougo.chogumi.core.reader.reactionPickerAnchor
+import io.github.touhougo.chogumi.core.reader.rememberReactionPickerState
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
@@ -219,9 +225,11 @@ private fun RoomReactions(row: DollarsMessage, viewer: Int, react: (String) -> U
             ReactionChipFace(
                 container = reactionChipContainer(mine),
                 content = reactionChipContent(mine),
-                rowModifier = Modifier.clickable(role = Role.Button) { react(emoji) },
+                rowModifier = Modifier.toggleable(value = mine, role = Role.Button) { react(emoji) },
             ) {
-                Text(emoji, style = MaterialTheme.typography.bodyMedium)
+                val code = SmileyCatalog.detect(emoji)
+                if (code != null) SmileyImage(code, ReactionChipGeometry.Smiley)
+                else Text(emoji, style = MaterialTheme.typography.bodyMedium)
                 Text(count.toString(), style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -234,10 +242,17 @@ internal fun RoomBubble(
     line: RoomLine, state: DollarsState, reader: RoomReader, event: (ChatEvent) -> Unit,
     onUserClick: (String) -> Unit, onSubject: (Int) -> Unit, onAudio: @Composable (String) -> Unit,
     onAuthor: (DollarsMessage) -> Unit, onMention: (DollarsMessage) -> Unit,
-    onReply: (DollarsMessage) -> Unit, onActions: (DollarsMessage) -> Unit,
+    onReply: (DollarsMessage) -> Unit, onAuthorize: () -> Unit,
 ) {
     val row = line.message
-    val canReply = state.connected && row.roomId != null
+    val picker = rememberReactionPickerState()
+    val interaction = remember { MutableInteractionSource() }
+    val menuLabel = stringResource(R.string.dollars_message_menu)
+    val roomId = row.roomId?.takeIf { state.connected }
+    val canReply = roomId != null
+    val react: ((String) -> Unit)? = roomId?.let { id ->
+        { code -> if (state.authorized) event(ChatEvent.Reaction(id, code)) else onAuthorize() }
+    }
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     var shift by remember(row.key, canReply) { mutableFloatStateOf(0f) }
     val reply by rememberUpdatedState(onReply)
@@ -267,9 +282,10 @@ internal fun RoomBubble(
             topStart = if (line.starts) wide.topStart else joined,
             bottomStart = if (line.ends) MaterialTheme.shapes.small.bottomStart else joined,
         )
-        Box(contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.reactionPickerAnchor(picker)) {
             if (shift > 0) Icon(
                 painterResource(R.drawable.reply_24), stringResource(R.string.reply),
+                modifier = Modifier.align(Alignment.CenterStart),
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = (shift / threshold).coerceAtMost(1f)),
             )
             BubbleFrame(
@@ -277,7 +293,13 @@ internal fun RoomBubble(
                 container = if (row.mine) lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
                     else MaterialTheme.colorScheme.raisedContainer,
                 modifier = Modifier.offset { IntOffset(shift.roundToInt(), 0) }.then(swipe)
-                    .combinedClickable(onLongClick = { onActions(row) }, onClick = { onActions(row) }),
+                    .bodyGestures(
+                        interaction = interaction,
+                        onTap = picker::openForAnchor,
+                        onLongPress = { picker.openForAnchor() },
+                        tapLabel = menuLabel,
+                        longPressLabel = menuLabel,
+                    ),
             ) {
                 TimedContent(author = {
                     if (!row.mine && line.starts) {
@@ -297,10 +319,7 @@ internal fun RoomBubble(
                             RoomSubject(id, state.progress[id]) { onSubject(id) }
                         }
                         row.audioUrl?.let { onAudio(it) }
-                        if (row.reactions.isNotEmpty()) RoomReactions(row, state.viewer) { emoji ->
-                            if (state.authorized && canReply) event(ChatEvent.Reaction(requireNotNull(row.roomId), emoji))
-                            else onActions(row)
-                        }
+                        if (row.reactions.isNotEmpty()) RoomReactions(row, state.viewer, react ?: { picker.openForAnchor() })
                     }
                 }, time = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +328,7 @@ internal fun RoomBubble(
                     }
                 })
             }
+            if (picker.withActions) RoomActions(picker, row, state, event, react, onReply, onMention)
         }
     }
 }

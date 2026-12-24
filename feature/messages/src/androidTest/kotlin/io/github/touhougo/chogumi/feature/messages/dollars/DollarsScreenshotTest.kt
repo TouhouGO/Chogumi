@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.foundation.Load
@@ -86,7 +87,11 @@ class DollarsScreenshotTest {
             42 to "我先追上进度，明天接着聊。 https://bgm.tv/subject/123",
         ).mapIndexed { index, (uid, body) ->
             DollarsMessage(index.toString(), uid, users.getValue(uid), null, 1_700_000_000L + index * 50,
-                body, uid == 42, roomId = index.toLong() + 1, reactions = if (index == 5) mapOf(53 to "❤️", 31 to "❤️") else emptyMap())
+                body, uid == 42, roomId = index.toLong() + 1, reactions = when (index) {
+                    5 -> mapOf(53 to "(bgm67)", 31 to "(bgm67)")
+                    7 -> mapOf(42 to "(bgm63)")
+                    else -> emptyMap()
+                })
         }
 
         val state = DollarsState(
@@ -114,11 +119,13 @@ class DollarsScreenshotTest {
                 }
             }
         }
-        fun captureThemes(scene: String) {
+        fun captureThemes(scene: String, menu: Boolean = false) {
             for (night in listOf(false, true)) {
                 compose.runOnIdle { dark = night }
                 compose.waitForIdle()
-                val bitmap = compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
+                // 长按菜单是独立的 Popup 窗口，只截聊天内容会漏掉整个贴贴菜单。
+                val bitmap = if (menu) InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+                    else compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
                 saveScreenshot(FOLDER, "$prefix$scene-${if (night) "dark" else "light"}", bitmap)
             }
         }
@@ -131,7 +138,7 @@ class DollarsScreenshotTest {
             compose.waitForIdle()
         }
         compose.onNodeWithText("而且站牌的字也变了。").performTouchInput { longClick() }
-        captureThemes("-actions")
+        captureThemes("-actions", menu = true)
     }
 
     private companion object {

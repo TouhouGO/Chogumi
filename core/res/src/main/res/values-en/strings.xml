@@ -1841,10 +1841,9 @@
     <string name="dollars_connect_media">Connect to send attachments</string>
     <string name="dollars_copy">Copy text</string>
     <string name="dollars_unsave">Unsave</string>
-    <string name="dollars_close_actions">Close message actions</string>
+    <string name="dollars_message_menu">Message actions</string>
     <string name="dollars_block_title">Block %1$s in chat?</string>
     <string name="dollars_block_detail">Their messages will be hidden in this chat. You can unblock them in chat settings.</string>
-    <string name="dollars_react">React with %1$s</string>
     <string name="dollars_block">Block in chat</string>
     <string name="dollars_photo">Attached photo</string>
     <string name="dollars_stop_recording">Stop recording　%1$ds</string>

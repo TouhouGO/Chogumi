@@ -371,7 +371,7 @@ private fun floorMenuActions(
     context: FloorContext,
     edit: (() -> Unit)?,
     delete: (() -> Unit)?,
-): List<List<FloorMenuAction>>? {
+): List<List<ReactionMenuAction>>? {
     val surface = context.surface ?: return null
     val copy = rememberBodyCopier()
     val browser = LocalUriHandler.current
@@ -380,22 +380,22 @@ private fun floorMenuActions(
     val report = moderate?.let { floorReportTargetOf(surface, comment.id, isPost) }
     val name = userDisplayNameOf(comment.creatorUsername, comment.creatorNickname, comment.creatorId)
     val content = listOfNotNull(
-        FloorMenuAction(R.string.copy, R.drawable.content_copy_24) { copy(comment.content) },
-        web?.let { url -> FloorMenuAction(R.string.page_more_web, R.drawable.open_in_new_24) { browser.openUri(url) } },
-        report?.let { target -> FloorMenuAction(R.string.report, R.drawable.flag_24) { moderate(ModerationAction.Report(target, name)) } },
+        ReactionMenuAction(stringResource(R.string.copy), R.drawable.content_copy_24) { copy(comment.content) },
+        web?.let { url -> ReactionMenuAction(stringResource(R.string.page_more_web), R.drawable.open_in_new_24) { browser.openUri(url) } },
+        report?.let { target -> ReactionMenuAction(stringResource(R.string.report), R.drawable.flag_24) { moderate(ModerationAction.Report(target, name)) } },
     )
     val person = listOfNotNull(
-        edit?.let { FloorMenuAction(R.string.floor_edit, R.drawable.edit_24, it) },
-        delete?.let { FloorMenuAction(R.string.delete, R.drawable.delete_24, it) },
+        edit?.let { ReactionMenuAction(stringResource(R.string.floor_edit), R.drawable.edit_24, it) },
+        delete?.let { ReactionMenuAction(stringResource(R.string.delete), R.drawable.delete_24, it) },
         moderate?.let { act ->
             // 关注状态与用户卡片同一份名单：已是好友就给「解除好友」（页面先弹确认），否则「加为好友」
             if (LocalFriends.current.includes(comment.creatorId)) {
-                FloorMenuAction(R.string.unfriend, R.drawable.person_remove_24) { act(ModerationAction.Unfriend(comment.creatorUsername)) }
+                ReactionMenuAction(stringResource(R.string.unfriend), R.drawable.person_remove_24) { act(ModerationAction.Unfriend(comment.creatorUsername)) }
             } else {
-                FloorMenuAction(R.string.add_friend, R.drawable.person_add_24) { act(ModerationAction.AddFriend(comment.creatorUsername)) }
+                ReactionMenuAction(stringResource(R.string.add_friend), R.drawable.person_add_24) { act(ModerationAction.AddFriend(comment.creatorUsername)) }
             }
         },
-        moderate?.let { act -> FloorMenuAction(R.string.block, R.drawable.block_24) { act(ModerationAction.Block(comment.creatorUsername, name)) } },
+        moderate?.let { act -> ReactionMenuAction(stringResource(R.string.block), R.drawable.block_24) { act(ModerationAction.Block(comment.creatorUsername, name)) } },
     )
     return listOf(content, person)
 }

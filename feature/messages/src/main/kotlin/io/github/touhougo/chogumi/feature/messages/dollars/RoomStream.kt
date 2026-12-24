@@ -161,7 +161,7 @@ internal fun RoomStream(
     onAuthor: (DollarsMessage) -> Unit,
     onMention: (DollarsMessage) -> Unit,
     onReply: (DollarsMessage) -> Unit,
-    onActions: (DollarsMessage) -> Unit,
+    onAuthorize: () -> Unit,
 ) {
     val initial = remember { rows.indexOfFirst { it.key == state.notes.read } }
     val start = remember { rows.lastIndex - state.notes.resumeIndex(rows) }
@@ -224,7 +224,7 @@ internal fun RoomStream(
                     animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "message-focus",
                 )
                 Box(Modifier.fillMaxWidth().background(fill)) {
-                    RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onActions)
+                    RoomBubble(line, state, reader, event, onUserClick, onSubject, onAudio, onAuthor, onMention, onReply, onAuthorize)
                 }
             }
         }
