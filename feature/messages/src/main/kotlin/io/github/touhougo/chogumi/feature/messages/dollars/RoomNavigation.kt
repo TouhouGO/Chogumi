@@ -1,164 +1,134 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ElevatedButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clip
-import io.github.touhougo.chogumi.core.ui.theme.AppMotion
-import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.res.R
+import io.github.touhougo.chogumi.core.ui.composables.ExpandReveal
+import io.github.touhougo.chogumi.core.ui.composables.PressArea
+import io.github.touhougo.chogumi.core.ui.composables.RollingText
+import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
 
-/** 位置针对倒序列表的可见底边。保留其他可见行，避免首行被屏蔽或删除后无法返回。 */
-internal data class RoomPosition(val key: String, val offset: Int)
-
-internal sealed interface RoomMove {
-    data class Find(val key: String, val source: String? = null) : RoomMove
-    data object Return : RoomMove
-    data object Latest : RoomMove
-}
-
-internal class RoomReader {
-    private val stops = mutableStateListOf<List<RoomPosition>>()
-    val depth get() = stops.size
-    var target by mutableStateOf<RoomMove?>(null)
-        private set
-    var highlighted by mutableStateOf<String?>(null)
-    var bottom by mutableStateOf(true)
-    var first by mutableStateOf<String?>(null)
-    fun jump(key: String) { target = RoomMove.Find(key) }
-    fun follow(source: String, key: String) { target = RoomMove.Find(key, source) }
-    fun back() { target = RoomMove.Return }
-    fun latest() { target = RoomMove.Latest }
-
-    fun reset() {
-        stops.clear()
-        target = null
-        highlighted = null
-    }
-
-    fun rememberOrigin(visible: List<RoomPosition>) {
-        if (visible.isEmpty() || stops.lastOrNull() == visible) return
-        if (stops.size == 32) stops.removeAt(0)
-        stops.add(visible)
-    }
-
-    fun takeOrigin(keys: Set<String>): RoomPosition? {
-        while (stops.isNotEmpty()) {
-            stops.removeAt(stops.lastIndex).firstOrNull { it.key in keys }?.let { return it }
-        }
-        return null
-    }
-
-    suspend fun move(action: RoomMove, list: LazyListState, motion: AppMotion, currentKeys: () -> List<String>) {
-        val keys = currentKeys()
-        fun visible(key: String) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-        // 等滚动到目标附近才有真实行高。其间列表也可能因新消息或回执换位，落点始终按键校准。
-        suspend fun scroll(key: String, offset: Int?) {
-            val index = keys.indexOf(key)
-            if (index < 0) return
-            val layout = list.layoutInfo
-            val height = layout.viewportSize.height
-            val estimate = visible(key)?.size ?: layout.visibleItemsInfo.map { it.size }.average().toInt()
-            motion.scrollToItem(list, index, offset ?: (estimate - height) / 2)
-            val now = currentKeys().indexOf(key)
-            if (now < 0) return
-            val item = visible(key)
-            val actual = offset ?: ((item?.size ?: estimate) - list.layoutInfo.viewportSize.height) / 2
-            if (now != index || item != null && -item.offset != actual && list.canScrollForward && list.canScrollBackward) {
-                motion.scrollToItem(list, now, actual)
-            }
-        }
-        try {
-            when (action) {
-                RoomMove.Latest -> {
-                    stops.clear()
-                    highlighted = null
-                    motion.scrollToItem(list, 0)
-                }
-                RoomMove.Return -> {
-                    val origin = takeOrigin(keys.toSet()) ?: return
-                    highlighted = null
-                    scroll(origin.key, origin.offset)
-                }
-                is RoomMove.Find -> {
-                    if (action.key !in keys) return
-                    rememberOrigin(list.layoutInfo.visibleItemsInfo.mapNotNull { item ->
-                        (item.key as? String)?.let { RoomPosition(it, -item.offset) }
-                    }.sortedByDescending { it.key == action.source })
-                    highlighted = null
-                    scroll(action.key, null)
-                    if (visible(action.key) != null) highlighted = action.key
-                }
-            }
-        } finally {
-            if (target == action) target = null
-        }
-    }
-}
-
-/** 一次点击沿引用返回一层，长按直达底部。回复时放在发送键上方，与预览共用同一行。 */
+/** 阅读动作只占输入区上方的一行。按实际可用宽度收起文字，保留图标、计数和读屏名称。 */
 @Composable
-internal fun RoomReturn(reader: RoomReader) {
-    BadgedBox(badge = { Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(reader.depth.toString()) } }) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.raisedContainer)
-                .combinedClickable(role = Role.Button, onClick = reader::back,
-                    onLongClick = reader::latest, onLongClickLabel = stringResource(R.string.dollars_latest)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.arrow_downward_24), stringResource(R.string.dollars_return_point), tint = MaterialTheme.colorScheme.primary)
+private fun ReadingAction(
+    modifier: Modifier,
+    enabled: Boolean,
+    @DrawableRes icon: Int,
+    label: String,
+    count: Int = 0,
+    action: String = label,
+    onClick: () -> Unit,
+) {
+    val color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val style = MaterialTheme.typography.labelLarge
+    val measure = rememberTextMeasurer()
+    PressArea(onClick.takeIf { enabled }, CircleShape, modifier, role = Role.Button, onClickLabel = action) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            val gap = ButtonDefaults.IconSpacing
+            val available = constraints.maxWidth - with(LocalDensity.current) { (ButtonDefaults.IconSize + gap + 8.dp).roundToPx() }
+            fun fits(text: String) = measure.measure(text, style, maxLines = 1).size.width <= available
+            val compact = if (count > 99) "99+" else count.toString()
+            val text = when {
+                fits(label) -> label
+                count > 0 && fits(compact) -> compact
+                else -> null
+            }
+            val description = if (count == 0 || text != label) Modifier.clearAndSetSemantics { contentDescription = label } else Modifier
+            Row(description, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Icon(painterResource(icon), contentDescription = null,
+                    tint = color, modifier = Modifier.size(ButtonDefaults.IconSize))
+                if (text != null) RollingText(text, order = count, style = style, color = color)
+            }
         }
     }
+}
+
+private data class ReadingActions(val mentions: Int, val back: Boolean, val latest: Boolean, val unread: Int) {
+    val size get() = listOf(mentions > 0, back, latest).count { it }
+
+    // 提及与最新之间会插入回位。预先给这一组相同的宽度，连点提及仍能命中原按钮。
+    val slots get() = if (mentions > 0 && latest) 3 else size
 }
 
 @Composable
 internal fun RoomNavigation(state: DollarsState, rows: List<DollarsMessage>, reader: RoomReader) {
     val history = state.history.valueOrNull() ?: return
-    if (rows.isEmpty() || reader.bottom && reader.depth == 0) return
     val unread = remember(rows, state.notes.read) {
         val read = rows.indexOfFirst { it.key == state.notes.read }
         if (read < 0) emptyList() else rows.drop(read + 1).filterNot { it.mine }
     }
-    val mentions = remember(unread, history, state.viewer) { unread.filter { it.addressedTo(state.viewer, history) } }
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (mentions.isNotEmpty() && state.notes.alerts != 2 && !reader.bottom) {
-            ElevatedButton(onClick = { reader.jump(mentions.first().key) }) {
-                Text(stringResource(R.string.dollars_mention_count, mentions.size))
-            }
-        }
-        if (reader.depth == 0 && !reader.bottom) {
-            val count = if (state.notes.alerts == 0) unread.size else 0
-            FilledTonalIconButton(onClick = reader::latest) {
-                BadgedBox(badge = { if (count > 0) Badge { Text(count.toString(), style = MaterialTheme.typography.labelSmall) } }) {
-                    Icon(painterResource(R.drawable.arrow_downward_24), if (count > 0) {
-                        stringResource(R.string.dollars_unread, count)
-                    } else stringResource(R.string.dollars_latest))
+    val addressed = remember(unread, history, state.viewer) {
+        unread.filter { it.addressedTo(state.viewer, history) }
+    }
+    val mentions = if (state.notes.alerts == 2 || reader.bottom) emptyList() else addressed.filterNot { reader.visited(it.key) }
+    val last = state.notes.outbox.lastOrNull()?.id ?: rows.lastOrNull()?.key
+    val actions = ReadingActions(
+        mentions = mentions.size, back = reader.depth > 0, latest = !reader.bottom && !reader.returnsToLatest(last),
+        unread = if (state.notes.alerts == 0) unread.size else 0,
+    )
+    val visible = last != null && actions.size > 0
+    ExpandReveal(visible) {
+        // 收起时让图标、标签和背景一起淡出。旧动作立即停止响应，也不再向读屏报告。
+        var previous by remember { mutableStateOf(actions) }
+        if (visible) SideEffect { previous = actions }
+        val shown = if (visible) actions else previous
+        Box(Modifier.fillMaxWidth().padding(horizontal = ChogumiDimens.ScreenPadding, vertical = 4.dp),
+            contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.widthIn(max = 144.dp * shown.slots).fillMaxWidth().heightIn(min = 48.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (shown.mentions > 0) {
+                    ReadingAction(Modifier.weight(1f), visible, R.drawable.alternate_email_24,
+                        stringResource(R.string.dollars_mention_count, shown.mentions), shown.mentions,
+                        stringResource(R.string.dollars_next_mention)) { mentions.firstOrNull()?.let { reader.nextMention(it.key) } }
+                    if (shown.back || shown.latest) VerticalDivider(Modifier.height(18.dp))
+                }
+                if (shown.back) {
+                    ReadingAction(Modifier.weight(1f), visible, R.drawable.undo_24, stringResource(R.string.dollars_return_point),
+                        onClick = reader::back)
+                    if (shown.latest) VerticalDivider(Modifier.height(18.dp))
+                }
+                if (shown.latest) {
+                    val label = stringResource(R.string.dollars_latest)
+                    ReadingAction(Modifier.weight(1f), visible, R.drawable.arrow_downward_24,
+                        if (shown.unread > 0) stringResource(R.string.dollars_unread, shown.unread) else label,
+                        shown.unread, label, reader::latest)
                 }
             }
         }

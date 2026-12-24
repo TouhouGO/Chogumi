@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -212,7 +214,7 @@ internal fun RoomStream(
     }
     val zone = displayZone()
     val lines = remember(rows, reader.first, zone) { roomLines(rows, reader.first, zone).asReversed() }
-    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+    RoomTimeline(list) {
         items(outbox.asReversed(), key = { it.id }) { post ->
             val quoted = DollarsMessage.quotedId(post.wire)
             val parent = quoted?.let(history::resolve)?.takeUnless { it.uid in state.notes.blocked }
@@ -248,4 +250,17 @@ internal fun RoomStream(
             item { TextButton(onClick = { event(ChatEvent.Older) }, enabled = !state.working, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.dollars_load_older)) } }
         }
     }
+}
+
+@Composable
+internal fun RoomTimeline(
+    list: LazyListState,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        state = list, reverseLayout = true, modifier = modifier.fillMaxSize(),
+        userScrollEnabled = scrollable, contentPadding = PaddingValues(bottom = 8.dp), content = content,
+    )
 }

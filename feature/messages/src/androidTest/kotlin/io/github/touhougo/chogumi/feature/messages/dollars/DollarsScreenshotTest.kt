@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,6 +61,9 @@ class DollarsScreenshotTest {
     fun `380dp字号一点一倍浅深色`() = capture(width = 380, height = 960, fontScale = 1.1f, prefix = "380-font1.1")
 
     @Test
+    fun `带侧栏后的544dp会话浅深色`() = capture(width = 544, height = 960, fontScale = 1f, prefix = "544")
+
+    @Test
     fun `800dp浅深色`() = capture(width = 800, height = 820, fontScale = 1f, prefix = "800")
 
     private fun capture(width: Int, height: Int, fontScale: Float, prefix: String) {
@@ -104,6 +108,21 @@ class DollarsScreenshotTest {
                 subject = SubjectBo(123, SubjectType.ANIME, "海风来信", "", eps = 12),
             )),
         )
+        val newer = List(18) { i ->
+            val text = when (i) {
+                4 -> "[user=42]林夏[/user] 刚才那一幕找到了吗？"
+                12 -> "我在等下一集。"
+                else -> rows[i % rows.size].body.substringAfterLast("[/quote]").substringAfterLast("[/user]")
+            }
+            DollarsMessage("new$i", 12, "白羽", null, 1_700_001_000L + i * 60, text, false,
+                roomId = 201L + i, parent = if (i == 12) 6L else null)
+        }
+        val reading = state.copy(
+            history = Load.Ready(DollarsHistory(connected = true).merge(earlier + rows + newer)),
+            notes = RoomNotes(enhanced = true, read = rows[6].key, anchor = rows.last().key),
+        )
+        var page by mutableStateOf(reading.copy(history = Load.Pending))
+        var normal by mutableStateOf(false)
         compose.setContent {
             val density = LocalDensity.current
             val screenWidth = LocalConfiguration.current.screenWidthDp
@@ -115,7 +134,9 @@ class DollarsScreenshotTest {
                 ChogumiTheme(darkTheme = dark) {
                     Box(Modifier.width(width.dp).height(height.dp).testTag(CAPTURE_TAG)) {
                         PageSheetTestHost {
-                            DollarsPage(state, failures, rememberLoginGate(true) {}, {}, {}, {}, {}, {})
+                            key(normal) {
+                                DollarsPage(page, failures, rememberLoginGate(true) {}, {}, {}, {}, {}, {})
+                            }
                         }
                     }
                 }
@@ -130,6 +151,16 @@ class DollarsScreenshotTest {
                     else compose.onNodeWithTag(CAPTURE_TAG).captureToImage().asAndroidBitmap()
                 saveScreenshot(FOLDER, "$prefix$scene-${if (night) "dark" else "light"}", bitmap)
             }
+        }
+        captureThemes("-loading")
+        compose.runOnIdle { page = reading }
+        captureThemes("-unread")
+        compose.onNodeWithText("右边的窗户有倒影。", substring = true).performClick()
+        captureThemes("-navigation")
+        compose.onNodeWithContentDescription("回到刚才").performClick()
+        compose.runOnIdle {
+            normal = true
+            page = state
         }
         captureThemes("")
         compose.onNodeWithContentDescription("聊天室设置").performClick()

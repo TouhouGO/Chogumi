@@ -1,16 +1,29 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -43,6 +56,7 @@ import io.github.touhougo.chogumi.core.model.DollarsReaction
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -87,7 +101,8 @@ class DollarsPageTest {
     fun 回执未到也能点引用且待核对不拦截下一条发言() {
         val previous = DollarsMessage("p", 42, "海盐", null, 123, "别跳片尾", true, roomId = 321)
         val post = RoomPost("[quote=321][/quote]看到了", seen = emptySet())
-        show(previous, connected = true, outbox = listOf(post))
+        val following = (1..24).map { i -> DollarsMessage("a$i", 9, "青柠", null, 123L + i, "消息$i", false) }
+        show(rows = listOf(previous) + following, connected = true, outbox = listOf(post))
         compose.onNodeWithText("尚未确认").assertIsDisplayed()
         compose.onNodeWithText("重新发送").assertDoesNotExist()
         compose.onNode(hasText("海盐") and hasText("别跳片尾")).performClick()
@@ -128,17 +143,22 @@ class DollarsPageTest {
                 roomId = i.toLong(), parent = if (i == 50) 20L else null)
         }
         show(connected = true, rows = rows)
-        val start = compose.onNodeWithText("发言46").fetchSemanticsNode().boundsInRoot.top
+        // 动效中气泡会离开预取窗口。比较真实列表的滚动量，不依赖 Compose 保留屏外行的时长。
+        val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("发言", substring = true)))
+        fun position() = stream.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val start = position()
+        val middle: Float
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("发言20", substring = true).performClick()
             compose.mainClock.advanceTimeBy(64)
-            val moving = compose.onNodeWithText("发言46").fetchSemanticsNode().boundsInRoot.top
-            assertTrue("原消息应先向下移动", moving > start)
+            middle = position()
+            assertTrue("列表应已离开最新一条", middle > start)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithText("发言20").assertIsDisplayed()
+        assertTrue("中间帧不应已到终点", position() > middle)
     }
 
     @Test
@@ -340,12 +360,14 @@ class DollarsPageTest {
     }
 
     @Test
-    fun 出发消息消失后按另一条可见消息的偏移返回() {
+    fun 出发消息消失后按另一条可见消息的偏移返回() = runBlocking {
         val reader = RoomReader()
         val other = RoomPosition("other", -72)
         reader.rememberOrigin(listOf(RoomPosition("source", 3), other))
         reader.rememberOrigin(listOf(RoomPosition("hidden", 8)))
-        assertEquals(other, reader.takeOrigin(setOf("other")))
+        var landed: RoomPosition? = null
+        reader.restoreOrigin(setOf("other")) { landed = it }
+        assertEquals(other, landed)
         assertEquals(0, reader.depth)
     }
 
@@ -393,6 +415,218 @@ class DollarsPageTest {
         compose.onNodeWithText("相同文字").assertIsDisplayed()
         compose.waitForIdle()
         assertTrue(media.bytes === next)
+    }
+
+    private fun timeline() = (1..80).map { i ->
+        val text = if (i == 36 || i == 57) "[user=42]林夏[/user] 找你$i" else "发言$i"
+        DollarsMessage("$i", i, "成员$i", null, 100L + i, text, false,
+            roomId = i.toLong(), parent = if (i == 80 || i == 16) 3L else null)
+    }
+
+    @Test
+    @Config(qualifiers = "zh-w544dp-h960dp")
+    fun 连看两条提及只回到出发处一次且可以直接去最新() {
+        val rows = timeline()
+        show(rows = rows, read = rows[14].key, connected = true)
+        fun start() = compose.onNodeWithText("发言16").fetchSemanticsNode().boundsInRoot.top
+        val y = start()
+        val first = compose.onNodeWithText("提及（2）")
+        val point = first.fetchSemanticsNode().boundsInRoot.center
+        first.performTouchInput { click() }
+        compose.onNodeWithText("找你36", substring = true).assertIsDisplayed()
+        val second = compose.onNodeWithText("提及（1）")
+        val slot = second.fetchSemanticsNode().boundsInRoot
+        // 回位出现后，原触点周围仍应留下完整的 48dp 点击区。
+        val radius = with(compose.density) { 24.dp.toPx() }
+        assertTrue("原触点 $point，第二条提及 $slot", point.x in (slot.left + radius)..(slot.right - radius))
+        second.performTouchInput { click(point - slot.topLeft) }
+        compose.onNodeWithText("找你57", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("提及（1）").assertDoesNotExist()
+        compose.onNodeWithContentDescription("回到刚才").performClick()
+        assertEquals(y, start(), 1f)
+        compose.onNodeWithContentDescription("回到刚才").assertDoesNotExist()
+        compose.onNodeWithContentDescription("回到最新").performClick()
+        compose.onNodeWithText("发言80").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+    }
+
+    @Test
+    fun 引用提及和最新同处消息区外_发送区宽度与位置不动() {
+        val rows = timeline()
+        show(rows = rows, read = rows[14].key, connected = true)
+        fun field() = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val before = field()
+        compose.onNodeWithText("发言3", substring = true).performClick()
+        assertEquals(before, field())
+        val buttons = listOf(
+            compose.onNodeWithText("提及（2）"),
+            compose.onNodeWithContentDescription("回到刚才"),
+            compose.onNodeWithContentDescription("回到最新"),
+        ).map { it.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot }
+        val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("发言", substring = true)))
+        val lower = stream.fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(buttons.all { it.top >= lower && it.bottom <= before.top })
+        assertTrue(buttons.sortedBy { it.left }.zipWithNext().all { (a, b) -> a.right <= b.left })
+        compose.onNodeWithContentDescription("回到最新").performClick()
+        compose.onNodeWithText("发言80").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到刚才").assertDoesNotExist()
+    }
+
+    @Test
+    fun 从最新查看引用时只保留一条回去的路径() {
+        show(rows = timeline(), connected = true)
+        val field = compose.onNode(hasSetTextAction())
+        val width = field.fetchSemanticsNode().boundsInRoot.width
+        compose.onNodeWithText("发言3", substring = true).performClick()
+        compose.onNodeWithContentDescription("回到刚才").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+        assertEquals(width, field.fetchSemanticsNode().boundsInRoot.width)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("回到刚才").performClick()
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+            compose.onNodeWithContentDescription("回到刚才").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText("发言80").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到刚才").assertDoesNotExist()
+    }
+
+    @Test
+    fun 进场输入区保持原位且加载时不可发送() {
+        val history = androidx.compose.runtime.mutableStateOf<Load<DollarsHistory>>(Load.Pending)
+        compose.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    DollarsPage(
+                        DollarsState(history.value, loaded = true, notes = RoomNotes(enhanced = true)),
+                        remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
+                    )
+                }
+            }
+        }
+        val send = compose.onNodeWithContentDescription("发送")
+        val before = send.assertIsNotEnabled().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("加载中…").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("公开发言…").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+        history.value = Load.Ready(DollarsHistory(timeline(), connected = true))
+        compose.onNodeWithText("发言80").assertIsDisplayed()
+        assertEquals(before, send.fetchSemanticsNode().boundsInRoot)
+        compose.onNode(hasSetTextAction()).assertIsEnabled()
+        compose.onNodeWithContentDescription("加载中…").assertDoesNotExist()
+    }
+
+    @Test
+    fun 进场时先恢复了草稿_原消息加载完之前不报引用失效() {
+        val history = androidx.compose.runtime.mutableStateOf<Load<DollarsHistory>>(Load.Pending)
+        val notes = RoomNotes(enhanced = true, draft = "明天见", reply = 36)
+        compose.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    DollarsPage(
+                        DollarsState(history.value, loaded = true, notes = notes),
+                        remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("引用的原消息暂不可用").assertDoesNotExist()
+        val draft = compose.onNodeWithText("明天见")
+        val before = draft.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+        history.value = Load.Ready(DollarsHistory(timeline(), connected = true))
+        compose.onNodeWithText("回复 成员36", substring = true).assertIsDisplayed()
+        assertEquals(before, draft.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithContentDescription("发送").assertIsEnabled()
+    }
+
+    @Test
+    fun 回复草稿中的占位与原文同高且随字号放大() {
+        val message = timeline()[3]
+        compose.setContent {
+            ChogumiTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (scale in listOf(1f, 2f)) {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                            Box(Modifier.testTag("loading$scale")) { RoomReplyPreview(null, true, {}, {}) }
+                            Box(Modifier.testTag("ready$scale")) { RoomReplyPreview(message, false, {}, {}) }
+                        }
+                    }
+                }
+            }
+        }
+        fun height(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        for (scale in listOf(1f, 2f)) assertEquals(height("ready$scale"), height("loading$scale"))
+        assertTrue(height("loading2.0") > height("loading1.0"))
+    }
+
+    @Test
+    @Config(qualifiers = "zh-w320dp-h800dp")
+    fun 紧凑屏双倍字号保留读屏名称和三个独立点击区() {
+        val rows = timeline()
+        val state = DollarsState(
+            Load.Ready(DollarsHistory(rows, connected = true)), viewer = 42,
+            notes = RoomNotes(read = rows[14].key, alerts = 0),
+        )
+        val reader = RoomReader().apply {
+            bottom = false
+            rememberOrigin(listOf(RoomPosition(rows[14].key, 0)))
+        }
+        compose.setContent {
+            ChogumiTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    RoomNavigation(state, rows, reader)
+                }
+            }
+        }
+        fun button(name: String) = compose.onNode(hasText(name) or hasContentDescription(name))
+        val buttons = listOf("提及（2）", "回到刚才", "65 条新消息").map {
+            button(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue(buttons.zipWithNext().all { (a, b) -> a.right <= b.left })
+        button("提及（2）").performTouchInput { click() }
+        assertEquals(RoomMove.Find(rows[35].key, mention = true), reader.target)
+    }
+
+    @Test
+    fun 同屏引用只高亮_不制造无处可去的返回键() {
+        val before = DollarsMessage("1", 8, "海盐", null, 100, "看到了", false, roomId = 8)
+        val after = DollarsMessage("2", 42, "林夏", null, 110, "我也看到了", true, parent = 8)
+        show(rows = listOf(before, after), connected = true)
+        compose.onNode(hasText("海盐") and hasText("看到了")).performClick()
+        compose.onNodeWithContentDescription("回到刚才").assertDoesNotExist()
+        compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+    }
+
+    @Test
+    fun 读引用时来新消息_可以选择回原位也可以直接看新消息() {
+        val rows = timeline()
+        val observed = androidx.compose.runtime.mutableStateOf(DollarsHistory(rows, connected = true))
+        compose.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    DollarsPage(
+                        DollarsState(Load.Ready(observed.value), viewer = 42, loaded = true,
+                            notes = RoomNotes(enhanced = true, read = rows.last().key)),
+                        remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("发言3", substring = true).performClick()
+        compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
+        val arrive = DollarsMessage("81", 9, "青柠", null, 190, "刚到的新消息", false)
+        observed.value = observed.value.merge(listOf(arrive))
+        compose.onNodeWithContentDescription("回到最新").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到刚才").performClick()
+        compose.onNodeWithText("发言80").assertIsDisplayed()
+        compose.onNodeWithContentDescription("回到最新").performClick()
+        compose.onNodeWithText("刚到的新消息").assertIsDisplayed()
     }
 
     private fun show(

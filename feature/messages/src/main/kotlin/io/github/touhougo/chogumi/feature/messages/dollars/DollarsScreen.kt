@@ -51,8 +51,8 @@ import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.composables.PageScaffold
 import io.github.touhougo.chogumi.core.ui.composables.RetryError
+import io.github.touhougo.chogumi.core.ui.composables.SkeletonCrossfade
 import io.github.touhougo.chogumi.feature.messages.chat.ChatInput
-import io.github.touhougo.chogumi.feature.messages.chat.ChatSkeleton
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -156,22 +156,24 @@ internal fun DollarsPage(
         subtitle = stringResource(R.string.dollars_public),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = { RoomNavigation(state, rows, reader) },
         actions = {
-            IconButton(onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
+            IconButton(enabled = history != null, onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
             IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), stringResource(R.string.dollars_settings)) }
         },
         bottomBar = {
-            if (history != null) {
+            if (history != null || state.history == Load.Pending) {
                 Column {
-                    RoomStatus(state, event)
-                    val target = state.notes.reply?.let { history.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
+                    if (history != null) {
+                        RoomNavigation(state, rows, reader)
+                        RoomStatus(state, event)
+                    }
+                    val target = state.notes.reply?.let { history?.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
                     val mask = state.notes.masked
                     if (mask) RoomStrip(stringResource(R.string.dollars_spoiler_warning), stringResource(R.string.cancel)) { edit { it.copy(masked = false) } }
                     media.Preview()
                     val typed = body.text.toString()
                     val query = Regex("""(?:^|\s)@([^@\s]{0,24})$""").find(typed.take(body.selection.min))?.groupValues?.get(1)
-                    if (query != null) {
+                    if (query != null && history != null) {
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             rows.asReversed().distinctBy { it.uid }.filter { !it.mine && it.uid > 0 && it.name.contains(query) }.take(10).forEach { user ->
                                 TextButton(onClick = { mention(user) }) { Text("@${user.name}（#${user.uid}）") }
@@ -180,7 +182,7 @@ internal fun DollarsPage(
                     }
                     ChatInput(
                         body, stringResource(R.string.dollars_hint),
-                        enabled = !media.recording, sendEnabled = !state.sending && submitted == null,
+                        enabled = history != null && !media.recording, sendEnabled = !state.sending && submitted == null,
                         focus = focus, hasAttachment = media.bytes != null,
                         send = gate.guard {
                             when {
@@ -199,32 +201,31 @@ internal fun DollarsPage(
                         },
                         header = {
                             if (state.notes.reply != null) {
-                                RoomReplyPreview(target, reader::jump) { edit { it.copy(reply = null) } }
+                                RoomReplyPreview(target, loading = history == null, jump = reader::jump) { edit { it.copy(reply = null) } }
                             }
                         },
-                        besideSend = {
-                            if (state.notes.reply == null && reader.depth > 0) RoomReturn(reader)
-                        },
-                        navigation = {
-                            if (state.notes.reply != null && reader.depth > 0) RoomReturn(reader)
-                        },
                         trailing = {
-                            IconButton(onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add)) }
+                            IconButton(enabled = history != null, onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add)) }
                         },
                     )
                 }
             }
         },
     ) { padding ->
-        val page = if (rows.isEmpty()) Modifier else Modifier.roomBackdrop(padding)
-        Box(Modifier.fillMaxSize().then(page).padding(padding), contentAlignment = Alignment.Center) {
-            when (val load = state.history) {
-                Load.Pending -> ChatSkeleton(Modifier.fillMaxSize())
-                is Load.Failed -> RetryError(load.failure, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true)
-                is Load.Ready -> if (rows.isEmpty() && state.notes.outbox.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
-                    RoomStream(state, rows, load.value, reader, event, onUserClick, onSubject,
-                        onAudio = { media.Voice(it, voice) }, onAuthor = { card.open(it.uid) }, onMention = ::mention, onReply = ::reply,
-                        onAuthorize = { panel = Panel.Authorize })
+        SkeletonCrossfade(
+            loading = state.history == Load.Pending,
+            modifier = Modifier.fillMaxSize().roomBackdrop(padding).padding(padding),
+            skeleton = { RoomSkeleton() },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when (val load = state.history) {
+                    Load.Pending -> Unit
+                    is Load.Failed -> RetryError(load.failure, onRetry = onRetry, Modifier.fillMaxWidth(), compact = true)
+                    is Load.Ready -> if (rows.isEmpty() && state.notes.outbox.isEmpty()) EmptyLine(stringResource(R.string.dollars_empty)) else {
+                        RoomStream(state, rows, load.value, reader, event, onUserClick, onSubject,
+                            onAudio = { media.Voice(it, voice) }, onAuthor = { card.open(it.uid) }, onMention = ::mention, onReply = ::reply,
+                            onAuthorize = { panel = Panel.Authorize })
+                    }
                 }
             }
         }

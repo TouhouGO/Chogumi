@@ -1796,8 +1796,9 @@
     <string name="dollars_dismiss_receipt">Stop checking</string>
     <string name="dollars_return_point">Go back</string>
     <string name="dollars_mention_count">Mentions (%1$d)</string>
+    <string name="dollars_next_mention">Go to next mention</string>
     <string name="dollars_latest">Latest</string>
-    <string name="dollars_unread">↓ New (%1$d)</string>
+    <string name="dollars_unread">New (%1$d)</string>
     <string name="dollars_new_messages">New messages</string>
     <string name="dollars_saved_label">Saved</string>
     <string name="dollars_parent_unavailable">Original message unavailable</string>

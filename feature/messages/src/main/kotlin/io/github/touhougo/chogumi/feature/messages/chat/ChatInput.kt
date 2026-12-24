@@ -46,8 +46,6 @@ internal fun ChatInput(
     hasAttachment: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
-    navigation: (@Composable () -> Unit)? = null,
-    besideSend: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var smileys by remember { mutableStateOf(false) }
@@ -89,16 +87,12 @@ internal fun ChatInput(
                 },
                 trailingIcon = trailing,
             )
-            besideSend?.invoke()
-            Column(
+            FilledIconButton(
+                onClick = send.action,
                 modifier = if (header == null) Modifier else Modifier.padding(bottom = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                enabled = enabled && sendEnabled && !over && (body.text.isNotBlank() || hasAttachment),
             ) {
-                navigation?.invoke()
-                FilledIconButton(onClick = send.action, enabled = enabled && sendEnabled && !over && (body.text.isNotBlank() || hasAttachment)) {
-                    Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
-                }
+                Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
             }
         }
         if (over) Text(stringResource(R.string.text_length_count, body.text.length, maxLength))

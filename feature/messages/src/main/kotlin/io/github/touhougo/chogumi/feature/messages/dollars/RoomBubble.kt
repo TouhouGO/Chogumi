@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +57,7 @@ import io.github.touhougo.chogumi.core.reader.rememberReactionPickerState
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.composables.CircleAvatar
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
+import io.github.touhougo.chogumi.core.ui.composables.SkeletonText
 import io.github.touhougo.chogumi.core.ui.theme.isDark
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
@@ -107,11 +109,31 @@ internal fun RoomPortrait(row: DollarsMessage) {
 @Composable
 private fun Quote(parent: DollarsMessage?, jump: (String) -> Unit) {
     val accent = parent?.authorInk() ?: MaterialTheme.colorScheme.primary
+    RoomQuote(
+        accent, onClick = parent?.let { { jump(it.key) } },
+        label = parent?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) },
+    ) {
+        if (parent != null) {
+            Text(parent.name, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.labelLargeEmphasized, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(parent?.preview ?: stringResource(R.string.dollars_parent_unavailable),
+            modifier = if (parent == null) Modifier.padding(end = 16.dp) else Modifier,
+            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun RoomQuote(
+    accent: Color,
+    onClick: (() -> Unit)? = null,
+    label: String? = null,
+    content: @Composable () -> Unit,
+) {
     val shape = MaterialTheme.shapes.small
     val symbol = painterResource(R.drawable.format_quote_24)
     PressArea(
-        onClick = parent?.let { { jump(it.key) } }, role = Role.Button,
-        onClickLabel = parent?.let { stringResource(R.string.dollars_reply_to, it.name, it.preview) },
+        onClick = onClick, role = Role.Button,
+        onClickLabel = label,
         shape = shape,
         modifier = Modifier.background(accent.copy(alpha = 0.105f), shape).drawBehind {
             val thickness = 3.dp.toPx()
@@ -122,20 +144,13 @@ private fun Quote(parent: DollarsMessage?, jump: (String) -> Unit) {
             }
         },
     ) {
-        Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
-            if (parent != null) {
-                Text(parent.name, modifier = Modifier.padding(end = 16.dp), style = MaterialTheme.typography.labelLargeEmphasized, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(parent?.preview ?: stringResource(R.string.dollars_parent_unavailable),
-                modifier = if (parent == null) Modifier.padding(end = 16.dp) else Modifier,
-                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Column(Modifier.padding(start = 10.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) { content() }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun RoomReplyPreview(parent: DollarsMessage?, jump: (String) -> Unit, cancel: () -> Unit) {
+internal fun RoomReplyPreview(parent: DollarsMessage?, loading: Boolean, jump: (String) -> Unit, cancel: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp),
@@ -155,12 +170,13 @@ internal fun RoomReplyPreview(parent: DollarsMessage?, jump: (String) -> Unit, c
                 ) {
                     Text(parent?.let { stringResource(R.string.composer_reply_floor, it.name) } ?: stringResource(R.string.reply),
                         style = MaterialTheme.typography.labelLargeEmphasized, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(parent?.preview ?: stringResource(R.string.dollars_reply_unavailable),
+                    if (loading) SkeletonText(MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    else Text(parent?.preview ?: stringResource(R.string.dollars_reply_unavailable),
                         style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        IconButton(onClick = cancel) {
+        IconButton(onClick = cancel, enabled = !loading) {
             Icon(painterResource(R.drawable.close_24), stringResource(R.string.dollars_cancel_reply), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -168,7 +184,7 @@ internal fun RoomReplyPreview(parent: DollarsMessage?, jump: (String) -> Unit, c
 
 /** 先量正文、附件与时间，再把引用至少铺到它们的右边界。富文本只量一次，不查询固有尺寸。 */
 @Composable
-private fun TimedContent(
+internal fun TimedContent(
     author: @Composable () -> Unit,
     quote: @Composable () -> Unit,
     body: @Composable () -> Unit,
@@ -212,6 +228,32 @@ private fun TimedContent(
 @Composable
 private fun ownBubbleColor() = lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
 
+/** 新消息、待发和加载占位共用分组间距、组尾头像、圆角和底色。 */
+@Composable
+internal fun RoomRow(
+    mine: Boolean,
+    starts: Boolean,
+    ends: Boolean,
+    avatar: (@Composable () -> Unit)? = null,
+    content: @Composable (Shape, Color) -> Unit,
+) {
+    BubbleRowFrame(
+        mine = mine, top = if (starts) 8.dp else BubbleGap, avatarAtBottom = true,
+        avatar = if (ends) avatar else null,
+    ) {
+        val wide = MaterialTheme.shapes.large
+        val joined = MaterialTheme.shapes.extraSmall.topStart
+        val shape = if (mine) wide.copy(
+            topEnd = if (starts) wide.topEnd else joined,
+            bottomEnd = if (ends) MaterialTheme.shapes.small.bottomEnd else joined,
+        ) else wide.copy(
+            topStart = if (starts) wide.topStart else joined,
+            bottomStart = if (ends) MaterialTheme.shapes.small.bottomStart else joined,
+        )
+        content(shape, if (mine) ownBubbleColor() else MaterialTheme.colorScheme.raisedContainer)
+    }
+}
+
 /** 待核对也沿用气泡的引用与时间布局，回执到达只需将发送状态换成时间。 */
 @Composable
 internal fun OutgoingBubble(
@@ -222,9 +264,8 @@ internal fun OutgoingBubble(
     event: (ChatEvent) -> Unit,
     jump: (String) -> Unit,
 ) {
-    BubbleRowFrame(mine = true, avatar = null, top = 8.dp) {
-        BubbleFrame(mine = true, container = ownBubbleColor(),
-            shape = MaterialTheme.shapes.large.copy(bottomEnd = MaterialTheme.shapes.small.bottomEnd)) {
+    RoomRow(mine = true, starts = true, ends = true) { shape, container ->
+        BubbleFrame(mine = true, container = container, shape = shape) {
             Column(horizontalAlignment = Alignment.End) {
                 val retry = post.seen == null
                 val status = when {
@@ -280,26 +321,17 @@ internal fun RoomBubble(
             onDragEnd = { if (shift >= threshold) reply(row); shift = 0f },
         ) { _, dx -> shift = (shift + dx).coerceIn(0f, threshold * 1.5f) }
     }
-    BubbleRowFrame(
-        mine = row.mine, top = if (line.starts) 8.dp else BubbleGap, avatarAtBottom = true,
-        avatar = if (!line.ends) null else ({
+    RoomRow(
+        mine = row.mine, starts = line.starts, ends = line.ends,
+        avatar = {
             val tap = if (row.userKey == null) Modifier else Modifier.clip(CircleShape).combinedClickable(
                 role = Role.Button, onClick = { onAuthor(row) },
                 onLongClickLabel = stringResource(R.string.dollars_mention, row.name),
                 onLongClick = { onMention(row) },
             )
             Box(tap) { RoomPortrait(row) }
-        }),
-    ) {
-        val wide = MaterialTheme.shapes.large
-        val joined = MaterialTheme.shapes.extraSmall.topStart
-        val shape = if (row.mine) wide.copy(
-            topEnd = if (line.starts) wide.topEnd else joined,
-            bottomEnd = if (line.ends) MaterialTheme.shapes.small.bottomEnd else joined,
-        ) else wide.copy(
-            topStart = if (line.starts) wide.topStart else joined,
-            bottomStart = if (line.ends) MaterialTheme.shapes.small.bottomStart else joined,
-        )
+        },
+    ) { shape, container ->
         Box(Modifier.reactionPickerAnchor(picker)) {
             if (shift > 0) Icon(
                 painterResource(R.drawable.reply_24), stringResource(R.string.reply),
@@ -308,8 +340,7 @@ internal fun RoomBubble(
             )
             BubbleFrame(
                 mine = row.mine, shape = shape,
-                container = if (row.mine) ownBubbleColor()
-                    else MaterialTheme.colorScheme.raisedContainer,
+                container = container,
                 modifier = Modifier.offset { IntOffset(shift.roundToInt(), 0) }.then(swipe)
                     .bodyGestures(
                         interaction = interaction,
