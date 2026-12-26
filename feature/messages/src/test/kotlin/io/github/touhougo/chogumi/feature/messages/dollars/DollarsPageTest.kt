@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.viewModelScope
+import io.github.touhougo.chogumi.core.data.repository.DollarsRoom
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,12 +58,17 @@ import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Load
+import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.model.DollarsReaction
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,6 +108,58 @@ class DollarsPageTest {
         compose.onNodeWithText("我先说还有下文").assertExists()
         send.performClick()
         assertEquals(listOf("我先说", "我先说还有下文"), outgoing)
+    }
+
+    @Test
+    fun 待发送记录写入期间重建页面_写入成功后清掉已提交的文字() {
+        val saved = CompletableDeferred<Unit>()
+        val room = object : DollarsRoom {
+            override val viewer = 42
+            override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = false, draft = "试发"))
+            override suspend fun read(previous: DollarsHistory) = Outcome.Success(previous)
+            override suspend fun save(notes: RoomNotes): Outcome<Unit> {
+                if (notes.outbox.isNotEmpty()) saved.await()
+                return Outcome.Success(Unit)
+            }
+            override suspend fun post(message: String) = Outcome.Success(Unit)
+            override suspend fun collection(subjectId: Int) = Outcome.Success(null)
+            override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
+            override suspend fun authorize(token: String) = error("未授权")
+            override fun disconnect() = Unit
+            override suspend fun react(id: Long, emoji: String) = error("未授权")
+            override suspend fun voice(address: String) = error("未请求语音")
+            override suspend fun upload(bytes: ByteArray, audio: Boolean) = error("未上传")
+        }
+        val model = DollarsViewModel(room)
+        val page = mutableIntStateOf(0)
+        try {
+            compose.runOnIdle {
+                val watcher = model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { model.watch() }
+                watcher.cancel()
+            }
+            compose.setContent {
+                ChogumiTheme {
+                    PageSheetTestHost {
+                        key(page.intValue) {
+                            DollarsPage(
+                                model.uiState.collectAsState().value, model.failures, rememberLoginGate(true) {},
+                                onBack = {}, onUserClick = {}, onRetry = {}, onSubject = {}, event = model::handle,
+                            )
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("发送").performClick()
+            compose.runOnIdle { page.intValue++ }
+            compose.onNode(hasSetTextAction() and hasText("试发")).assertExists()
+            compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+            compose.runOnIdle { saved.complete(Unit) }
+            compose.onNode(hasSetTextAction() and hasText("试发")).assertDoesNotExist()
+            compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+        } finally {
+            saved.complete(Unit)
+            model.viewModelScope.cancel()
+        }
     }
 
     @Test
