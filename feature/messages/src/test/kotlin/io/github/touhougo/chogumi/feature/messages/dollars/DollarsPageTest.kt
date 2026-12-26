@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -91,6 +92,7 @@ class DollarsPageTest {
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
     private val reactions = mutableListOf<Pair<Long, String>>()
+    private val attempts = mutableListOf<String>()
 
     @Test
     fun 点击发送后输入焦点保留且可以连续编辑() {
@@ -289,6 +291,20 @@ class DollarsPageTest {
         compose.onNodeWithContentDescription("bgm38").performClick()
         compose.onNodeWithText("组件独立授权").assertIsDisplayed()
         assertTrue(reactions.isEmpty())
+    }
+
+    @Test
+    fun 贴贴授权失败保留令牌_原样重试成功后关闭面板() {
+        show(connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        compose.onNodeWithText("贴贴授权").performClick()
+        compose.onNode(hasSetTextAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            .performTextInput("sample")
+        compose.onNodeWithText("验证身份").performClick()
+        compose.onNodeWithText("组件独立授权").assertIsDisplayed()
+        compose.onNodeWithText("验证身份").assertIsEnabled().performClick()
+        compose.onNodeWithText("组件独立授权").assertDoesNotExist()
+        assertEquals(listOf("sample", "sample"), attempts)
     }
 
     @Test
@@ -810,13 +826,14 @@ class DollarsPageTest {
         outbox: List<RoomPost> = emptyList(),
     ) {
         val history = DollarsHistory(connected = connected).merge(rows)
+        val verified = androidx.compose.runtime.mutableStateOf(authorized)
         val notes = androidx.compose.runtime.mutableStateOf(RoomNotes(enhanced = connected, read = read, outbox = outbox))
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
                         DollarsState(Load.Ready(history), sent = sent.intValue, submitting = submitting.value, viewer = 42, persisted = persisted.value,
-                            notes = notes.value, authorized = authorized),
+                            notes = notes.value, authorized = verified.value),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
                         media = photo ?: rememberRoomMedia {},
@@ -830,6 +847,10 @@ class DollarsPageTest {
                                 outgoing += it.text
                             }
                             if (it is ChatEvent.Reaction) reactions += it.id to it.emoji
+                            if (it is ChatEvent.Login) {
+                                attempts += it.token
+                                verified.value = attempts.size == 2
+                            }
                             if (it is ChatEvent.Edit) notes.value = it.change(notes.value)
                         },
                     )
