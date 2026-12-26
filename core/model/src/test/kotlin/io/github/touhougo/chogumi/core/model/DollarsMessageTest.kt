@@ -8,6 +8,28 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 首次读到已编辑消息再编辑后原站回读不显示原文() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true)
+        val edited = site.copy(roomId = 7, body = "第一次修改", edited = true)
+        val other = site.copy(roomId = 8, body = "同秒另一条")
+        val history = DollarsHistory().merge(listOf(edited, other))
+        val revised = edited.copy(body = "第二次修改")
+        val next = history.merge(listOf(revised)).merge(listOf(site))
+        assertEquals(listOf(revised, other), next.messages)
+    }
+
+    @Test
+    fun 首次读到已编辑消息再撤回后原站回读不恢复消息() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true)
+        val edited = site.copy(roomId = 7, body = "修改", edited = true)
+        val history = DollarsHistory().merge(listOf(edited)).merge(listOf(site))
+        val gone = edited.copy(body = "", removed = true, edited = false)
+        val next = history.merge(listOf(gone)).merge(listOf(site))
+        assertEquals(listOf(gone), next.messages)
+        assertNull(next.resolve(7))
+    }
+
+    @Test
     fun 已到最早一条的历史被新消息挤出后能再次向前加载() {
         fun row(id: Long) = DollarsMessage("$id", 42, "小野", null, id, "消息$id", false, roomId = id)
         val all = DollarsHistory((1L..500L).map(::row), connected = true, oldestReached = true)
