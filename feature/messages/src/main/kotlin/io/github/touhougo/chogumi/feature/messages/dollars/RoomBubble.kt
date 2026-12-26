@@ -201,7 +201,9 @@ internal fun TimedContent(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val authorLabel = children[0].measure(loose)
         val text = children[2].measure(loose)
-        val main = children[3].measure(loose)
+        val footer = children[3].measure(loose)
+        // 贴贴随轮询增减，只在测量时决定谁和时间同排，正文始终留在原来的组合位置。
+        val main = if (footer.height > 0) footer else text
         val stamp = children[4].measure(loose)
         val gap = 8.dp.roundToPx()
         val joined = main.width + gap + stamp.width
@@ -210,7 +212,7 @@ internal fun TimedContent(
         val quoted = children[1].measure(loose.copy(minWidth = lower))
         val width = maxOf(lower, quoted.width)
         val spacing = 4.dp.roundToPx()
-        val above = listOf(authorLabel, quoted, text).filter { it.height > 0 }
+        val above = listOfNotNull(authorLabel, quoted, text.takeIf { footer.height > 0 }).filter { it.height > 0 }
         val top = above.sumOf { it.height + spacing }
         val height = top + if (fits) maxOf(main.height, stamp.height) else main.height + stamp.height
         layout(width, height) {
@@ -358,10 +360,9 @@ internal fun RoomBubble(
                 }, quote = {
                     if (row.replyTo != null) Quote(line.parent) { reader.follow(row.key, it) }
                 }, body = {
-                    if (line.hasFooter && line.body.isNotBlank()) RoomBody(line.body, onUserClick)
+                    if (line.body.isNotBlank()) RoomBody(line.body, onUserClick)
                 }, content = {
-                    if (!line.hasFooter) RoomBody(line.body, onUserClick)
-                    else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (line.hasFooter) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.subject?.let { id ->
                             val requested = id in state.progress
                             LaunchedEffect(id, requested) { if (!requested) event(ChatEvent.Subject(id)) }
