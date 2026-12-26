@@ -27,7 +27,7 @@ private const val BANGUMI = "https://bgm.tv"
 private const val AUTH = "https://auth.ry.mk"
 
 internal fun roomAuthDestination(url: String): Boolean {
-    val uri = try { URI(url) } catch (_: java.net.URISyntaxException) { return false }
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
     return uri.scheme == "https" && uri.rawAuthority in setOf("bgm.tv", "auth.ry.mk", "bangumi.tv", "chii.in")
 }
 
@@ -80,7 +80,7 @@ private class AuthWindow(context: Context, private val result: (String?) -> Unit
         override fun onPageFinished(view: WebView, url: String) {
             if (view !== opener || done || port != null) return
             if (url != "$BANGUMI/") return finish(null)
-            begin()
+            runCatching { begin() }.onFailure { finish(null) }
         }
     }
 
@@ -141,8 +141,11 @@ private class AuthWindow(context: Context, private val result: (String?) -> Unit
             })()
             """.trimIndent(),
         ) { ready ->
-            if (!done && ready == "true") opener.postWebMessage(WebMessage(nonce, arrayOf(channels[1])), Uri.parse(BANGUMI))
-            else finish(null)
+            if (!done && ready == "true") {
+                runCatching {
+                    opener.postWebMessage(WebMessage(nonce, arrayOf(channels[1])), Uri.parse(BANGUMI))
+                }.onFailure { finish(null) }
+            } else finish(null)
         }
     }
 
