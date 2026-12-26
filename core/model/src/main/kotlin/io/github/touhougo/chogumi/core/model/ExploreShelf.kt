@@ -204,8 +204,8 @@ sealed interface ExploreShelf {
 
 /** 作品货架的作品从哪来。 */
 sealed interface WorkShelfContent {
-    /** 一次搜索的第一页。 */
-    data class Search(val criteria: SearchCriteria) : WorkShelfContent
+    /** 预设与自建模块用 [browsingKey] 关联浏览位置，固定入口只打开搜索。 */
+    data class Search(val criteria: SearchCriteria, val browsingKey: ShelfKey? = null) : WorkShelfContent
 
     /** 放送表里今天的那一天（今日放送）。 */
     data object TodayOnAir : WorkShelfContent
@@ -270,7 +270,8 @@ private fun worksShelf(type: SubjectType, today: LocalDate, entry: WorkShelfEntr
         is WorkShelfSource.Fixed -> fixedWorkShelf(type, today, source.shelf) ?: return null
         is WorkShelfSource.Preset, is WorkShelfSource.Custom -> {
             val words = source.words(type) ?: return null
-            ExploreTitle.Named(words.name) to WorkShelfContent.Search(words.criteria)
+            val key = ShelfKey(type, entry.id, words.criteria.presetKey())
+            ExploreTitle.Named(words.name) to WorkShelfContent.Search(words.criteria, key)
         }
     }
     return ExploreShelf.Works(id = entry.id, title = title, content = content, style = entry.style)

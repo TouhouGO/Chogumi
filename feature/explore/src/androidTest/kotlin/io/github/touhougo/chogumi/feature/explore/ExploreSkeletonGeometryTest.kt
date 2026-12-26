@@ -145,6 +145,7 @@ class ExploreSkeletonGeometryTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
+                    onOpenShelfSearch = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )
@@ -187,6 +188,7 @@ class ExploreSkeletonGeometryTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
+                    onOpenShelfSearch = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )

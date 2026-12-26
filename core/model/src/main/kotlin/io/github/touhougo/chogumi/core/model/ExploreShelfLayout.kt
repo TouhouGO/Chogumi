@@ -25,6 +25,14 @@ sealed interface ShelfEntry {
     val hidden: Boolean
 }
 
+/** 开启继续浏览后，从预设或自建作品模块进入时携带。路由只保存入口与打开方式，结果列表不进系统存档。 */
+@Serializable
+data class ShelfVisit(val id: String, val resume: Boolean)
+
+/** 同一分类里模块编号唯一。条件包含有效排序，改名、移动与切换外观不会改变它。 */
+@Serializable
+data class ShelfKey(val type: SubjectType, val id: String, val preset: String)
+
 /**
  * 一条作品货架。
  *

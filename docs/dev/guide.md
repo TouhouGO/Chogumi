@@ -14,10 +14,11 @@
 | 失败与加载形态 | core:foundation 的 `Failure` / `Outcome` / `Load`；异常 → `Failure` 只在 core:network `toFailure()`，`Failure` → 文案只在 core:ui |
 | 进度写入（「+」、章节方格） | core:data 的 `EpTapCoordinator` → `ProgressOrchestrator`；协调器的应用级会话投影经 `TokenStore.recoveringSessions`，冷读失败后退避恢复 |
 | 仓库、缓存、DTO 映射 | core:data 的 `repository/`、`db/mapper/`（写入时刻显式传入） |
+| 探索页作品模块的「继续浏览」 | core:model 的 `ShelfKey` 与 `ShelfVisit`，feature:explore 的 `WorksShelf`、`SearchViewModel`、`ShelfPositionEffect`，core:data 的 `ShelfBrowsing`（§1.1） |
 | 最近搜索的账号归属与后台清理 | core:data `SearchRepository`；`maintainRecentSearches` 清理失败时读取仍先认持久归属，下一次会话变化或记录搜索再清；会话本身读不出时退避重读（`TokenStore.recoveringSessions`），读出来之后接着清 |
 | 他人收藏与生涯统计 | core:data `OtherUserCollectionsCache` 按访问会话、对方用户名与作品分类共享数据。全量刷新成功后，较早的筛选结果不能再写回或供新读取复用，后来发起的筛选保留 |
 | 编辑器草稿 | core:reader `ComposerActions` 在点击发送时向 core:data `DraftRepository` 登记提交。任一页面在同账号、同种类、同对象上继续编辑，都使旧提交失去删除权，待写和已落盘的输入同样受保护 |
-| 聊天与短信 | 在「设置 → 评分与社区」开启「显示 Dollars」后，从社区顶栏进入聊天室。`feature:messages/chat` 只放共用的输入栏和气泡，`dollars/` 管公开发言，`PmInput` 管私信主题和展开编辑。`DollarsHistory` 负责消息合并，`DollarsRepository` 负责读写与账号绑定 |
+| 聊天与短信 | 在「设置 → 评分与社区」开启「显示 Dollars」后，从社区顶栏进入聊天室。`feature:messages/chat` 只放共用的输入栏和气泡，`dollars/` 管公开发言（`RoomActions` 向 `core:reader` 的 `ReactionPicker` 提供操作，`RoomBackdrop` 画固定背景），`PmInput` 管私信主题和展开编辑。`DollarsHistory` 负责消息合并，`DollarsRepository` 负责网页与可选组件服务的读写和账号绑定 |
 | 未读提醒 | core:data `NotificationRepository` 在每次清已读结束时释放该访问代的写入。收尾读不到本机偏好时保留远端结果，角标由后续刷新校准 |
 | 生涯页的同步与同步时刻 | feature:profile `CareerViewModel`；同步时刻是本机读取，失败经 `storageOutcomeOf` 提示，刷新结束、已显示的统计与上次时刻保留 |
 | 统计模块、争议度与布局 | core:model `SubjectStatsLayout` / `SubjectStatsCalculator`（12种数据及全部画法目录，统一可用性与总体标准差）；core:data `StatsLayoutRepository`（全局一份、本地逐行JSON、未知行跳过）；feature:subjectdetails `StatsModuleDrawing`（页面与缩略图的唯一分派），`visibleStatsModules` / `statsTabItems`（画哪些模块、页面的列表项），`StatsArranger`（统计领域草稿）；图的点按层是 core:ui `chart/TapChart.kt`（标记自己画自己，点中谁只由 `markAt` 判，模型在文件开头与[代码规范](../code-standards.md)「统计图」） |
@@ -33,7 +34,7 @@
 | 刷新率 | core:model `RefreshRate`（档位从这块屏报的模式来，不写死）→ core:ui `requestRefreshRate`（窗口 `preferredDisplayModeId` 的唯一落点，AppActivity 调） |
 | 简单返回动画 | core:data `PreferencesRepository.simpleBack` → `ShellState.simpleBack` → `AppNavDisplay(simpleBack)` → `chogumiPredictivePopTransition`（开着时预测返回走普通返回的转场，唯一的分支处） |
 | 配色与明暗 | 来源（种子色、配色方案、系统取色）只经 core:ui `themeColorSource` → `appColorScheme`，App、小组件、对比度测试同一条路；十套方案的角色色是 `PresetSchemes.kt` 的静态表（对比度由 `PresetColorSchemeTest` 守）；主题模式 → 明暗只经 `ThemeMode.fixedDark` / `darkThemeOf` |
-| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`homeProgressGroups` 的首页待看数量 / 进度页默认分类 / 探索页搜索默认进入「全部」、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
+| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`homeProgressGroups` 的首页待看数量 / 进度页默认分类 / 探索页搜索默认进入「全部」 / 作品模块继续浏览、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
 | 从外面进来的链接（OAuth 回跳、别的应用里点开的 bgm.tv 网页） | app 的 `LinkActivity`（清单里唯一挂 VIEW 的入口；登记的域名与路径和 `inAppRoute` 由 `LinkManifestContractTest` 守）→ `AppActivity.handleLink`；应用里没有的页交给浏览器（`CustomTabUriHandler` 指名浏览器，不绕回自己） |
 | 桌面小组件 | feature:home 的 `widget/`：内容与首页同一个 `prepareSectionCandidates`（`WidgetWorksSource`）、热力图与生涯同一份统计、今日放送与本周追番与每日放送页同一个 `followedWorksOf` → `calendarWeek`（`WidgetCalendarSource`）；+1 只经 `EpTapCoordinator`（`ProgressOrigin.WIDGET`）；什么时候重画只经 `WidgetUpdates`；配色 `WidgetPalette` 经 `appColorScheme` |
 | 系统通知（设置 › 通知：社区提醒、放送提醒） | 发什么、撤什么、几点发只在 core:model `SystemNotifications.kt`（`noticeRoundOf`、`messageRoundOf`、`airingRemindersOf`、`airingScheduleOf`、`lastDailyMillisOf`、`nextDailyMillisOf`）；记账（社区提醒的基线与短信条数、今天发过的放送提醒）只在 core:data `SystemNoticeLedger`；通知类别、发与撤、点开的意图、系统设置页只在 core:ui `SystemNotices`；社区提醒的后台检查在 feature:community `notice/CommunityNotices`（WorkManager，按用户选的间隔），放送提醒在 feature:home `notice/AiringReminders`（读小组件同一份 `WidgetCalendarSource`，一个不精确闹钟加每小时的刷新），两者都由 `App.kt` 的 `watch` 跟着开关与账号；「看过了」经 `WidgetProgressActions.advanceEpisode`（`ProgressOrigin.NOTIFICATION`）。点开通知进 `AppActivity.handleIntent`：标已读、打开铃铛面板（`InboxRequests`）或那一页。设置页是 feature:settings `NotificationSettings.kt`（§2.8） |
@@ -56,6 +57,15 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 `fetchAllPages`：第一页拿到 `total` 后其余页一起发，长篇的十几页只多一轮往返；没有 `total` 时逐页往后取到空页为止；
 某页与上一页完全相同（翻页没前进）按坏响应失败。只要前若干行时给 `maxRows`；后台取几十页时传一份 `permits`（几次取全共用，
 第一页也要先拿许可）限在途页数；要报进度时传 `progress`。不要再写第二份。
+
+「设置 → 首页、进度与探索 → 作品模块继续浏览」默认关闭（`PreferencesRepository.exploreResume`）。
+关闭时探索页不读取进度，箭头走普通搜索，已打开的结果页也停止记录。关闭不会删除未过期的进度。
+开启后，预设和自建作品模块（包括用图钉固定的筛选）带 `ShelfVisit` 进入结果页，本机记录有效期为 7 天。
+箭头始终从头打开，有记录才在箭头左侧显示「继续浏览」。排行榜、今日放送、番剧回顾等固定入口、方块和普通搜索不记录位置。
+按账号、分类、模块编号、筛选与生效排序、内容可见性匹配。改名、换样式不影响进度。只在原条件下滚动后记录首个可见作品。
+用箭头打开后没滚动就退出，会保留旧进度。主动滚回首排则清除该模块在当前条件下的进度，隐藏「继续浏览」。再次向下滚动后可以重新记录。
+恢复时按已存的作品 ID 顺序读 `subjects`，网格定位到该作品所在行。缺条目时提示并从头打开。第一次向后翻时重新请求上次的最后一批，
+对照作品顺序与下一游标。对不上就保留原列表并提供重新浏览，网络失败仍由原页脚重试。游标始终来自 `Pager` 取到的结果。
 
 ### 1.2 先查服务端支不支持
 
@@ -86,6 +96,8 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 
 - `chogumi_tokens.preferences_pb` 只放凭证与会话键（键名由 `TokenStoreKeys` 统一定义），
   `chogumi_preferences.preferences_pb` 只放用户偏好。两个文件损坏时各自重置为空：令牌文件坏了就是登出，不影响偏好。
+- 自建模块的进度在本机缓存目录的 `shelf_browsing.preferences_pb`，不参与备份。每个账号的每个模块只留一份，7 天失效，
+  最多保留最近 32 份，每份最多 3000 部。超过上限不截断后沿用原游标，以免跳过作品。
 - 界面大小档位是唯一不在偏好 DataStore 里的偏好：Activity 在 `attachBaseContext` 里、第一帧之前就要同步定下密度，
   所以单独存在 `chogumi_display` 这个 SharedPreferences 文件里（`DisplayScaleRepository`），随备份走。
 - 单部作品小组件选的是哪部存在 Glance 给每个小组件的那份状态里（按小组件 id 分文件），不在偏好里：它只对这台机器上的这个小组件有意义。
@@ -231,11 +243,23 @@ flowchart LR
   当前的名单藏：页面订阅 `BlockedUsersFeed`，`visibleThread` / `topicFloors` 按它拿掉（楼层号跳号），所以在这一页长按绝交、
   在别处绝交或取消，已显示的楼层当场跟上，不重新取。帖子、时间线、长评这些列表由数据层取时按名单拿掉（`BlockedUsersSource`），
   游标仍按原始页推进；某人的个人时间线、「我的帖子」不过滤。
-- 「显示 Dollars」默认关闭。`PreferencesRepository` 保存选择，`appFeatures` 在专注模式下隐藏入口并保留选择。点对方头像打开用户卡。消息只给 UID，打开资料时由 `UserRepository` 经公开的 `/user/{uid}` 解析用户名，再取 v0 和 p1 资料并核对 UID。主页和生涯沿用资料里的用户名，轮询消息时不查主页。长按在输入框插入 `@昵称 `，不会自动发送。网页使用普通消息文本，不能据此推断会送达提及通知。
+- 「显示 Dollars」默认关闭。`PreferencesRepository` 保存选择，`appFeatures` 在专注模式下隐藏入口并保留选择。点对方头像打开用户卡。消息只给 UID，打开资料时由 `UserRepository` 经公开的 `/user/{uid}` 解析用户名，再取 v0 和 p1 资料并核对 UID。主页和生涯沿用资料里的用户名，轮询消息时不查主页。长按对方头像在输入框插入 `@昵称 `，不会自动发送。增强模式发送时把选定的用户编码成 `[user=UID]昵称[/user]`。普通模式发纯文本，不能据此推断会送达提及通知。
 - Dollars 消息可能带有 `[quote=编号][/quote]` 空引用。`BBCodeText` 在分块前跳过空引用，保留前后正文与表情的连续排版。原文和非空引用照常保留。
 - Dollars 消息中的 UID 可以是数字或十进制字符串。「Bangumi娘」使用 UID `0`，保留头像、昵称和正文，和普通消息一起去重并推进游标。零号头像没有用户资料和提及操作。负数、缺失或无法解析的 UID 仍按整批异常处理。
-- Dollars 公共聊天室走网页 Cookie。进入时校验账号，前台可见时每 1.5 秒请求 `GET /dollars?since_id=…`。首批传 `0`，之后传最近一条消息的 Unix 秒减一。空响应为 JSON `null`。同秒可能追加消息，编号也可能复用，以编号、用户、时间和正文的 SHA-256 摘要去重，按时间稳定排序。懒列表使用同一个定长摘要保存行状态，避免把原文写入存档。历史记录仅在内存保留最近 500 条。
-  `msg` 默认直接送入 BBCode 阅读器，仅 `is_html` 为真时复用网页正文转换。发送前重新核验账号，`POST /dollars?ajax=1` 只提交 `message` 字段。客户端只提交一次，回读发现新增的本人同文消息才清空输入。超时或中断同样只回读，未确认时保留输入。公开发言与短信的草稿、主题和未读计数相互独立。
+- 原站公共聊天室使用网页 Cookie。进入时校验账号，可见期间每 1.5 秒请求 `GET /dollars?since_id=…`。首批传 0，后续传最后一条的 Unix 秒减一。空响应为 JSON `null`。仅 `is_html` 为真时把 HTML 转成 BBCode。
+- 回读与轮询先对齐[组件采集规则](https://github.com/maho0x/re-dollars-backend/blob/main/src/services/scraper.ts)再合并。原站编号只取数字，保留前导零（没有数字时保留原编号），原站纯文本只解一层实体，组件正文不再解码。两路保留相同的空引用标签。按原站编号、UID、秒级时间和正文生成同一份 SHA-256 摘要，供列表、历史合并、已读、收藏和发送确认共用。组件补齐记录号和回应，随后原站重读不会覆盖它。同一秒不同正文、不同引用目标仍分开。
+- 组件的删除记录没有正文。若已知它对应的原站消息，历史中只保留该消息的摘要用于去重。否则按原站编号、UID 和秒级时间遮住尚未映射的副本。已经对应其他组件记录号的发言照常显示。删除记录随当前会话的历史窗口一起淘汰。
+- 聊天室用 `PageScaffold(collapseTopBar = false)` 固定顶栏。倒序滚动不带动顶栏和背景。固定背景从顶栏下沿铺到页面底边，底栏的高度只用于避让消息。阅读导航、未读标记和提示只在各自的圆角轮廓内填色。其他页面沿用随滚动让位的默认值。右上角设置复用 `SegmentedItem` 和 `ConnectedChoiceGroup`，把消息管理、聊天室内提醒与服务授权分开。点按或长按气泡，以整条气泡为锚点打开与楼层共用的分组菜单。菜单跟随列表里的消息键。紧凑屏幕靠气泡上下沿打开，宽屏留得下时沿侧边打开，原消息消失就关闭。屏蔽须确认，只在本聊天室生效，同时取消对该账号的回复，保留草稿。
+- 查找消息、我的收藏和图片与语音共用搜索面板与就绪条件。消息加载完成后才能打开这三个入口。长列表可半屏查看或展开，结果区使用标题、输入框和筛选项以外的剩余高度。结果较少时面板按内容收短，软键盘打开时保持搜索框位置。
+- 聊天室的回复对象与输入区共享焦点描边。提及、回到刚才、回到最新由 `RoomNavigation` 放在 `PageScaffold` 的悬浮层，各自绘制底色和点击反馈。消息滚过按钮后方，按钮间隙可以起滑。底栏只为输入和提示占位，阅读按钮显隐不改变消息视口。回位键出现时保持提及的触点。提及按时间推进，成功定位后才扣减本次浏览的待看数量，连续查看共享一个出发点。查找消息的「提及我」显示全部已加载的相关消息，可自由选择。回到刚才与回到最新分别操作，目的地相同只保留回位，新发言到达后按消息键重新区分。共享输入框只在传入顶部内容时合并绘制，私信和普通表单仍使用原有布局。聊天室和私信共用的发送键将禁用底色预先与页面基色合成，避免底下的图案透入圆面。
+- 进场时就显示固定背景与暂不可用的输入栏。加载占位与真消息共用 `RoomTimeline`、`RoomRow`、`BubbleFrame`、`TimedContent` 和 `RoomQuote`，按真实字阶排列并保留组尾头像。占位区向读屏只报告加载状态。
+- 聊天室按同一有效账号三分钟内的连发归组，跨日或遇到未读线重新显示昵称，头像落在组尾。点引用、搜索结果或提及跳转时，按消息键和距列表底边的偏移保留最近 32 层阅读位置。引用、回位和回到最新由 `AppMotion.scrollToItem` 滚动，按实际行高校准，系统关闭动画时直接定位。返回逐层恢复，到位后才移除该层，锚点消失则找同屏相邻消息。主动回到最新或新发言入队才清空返回记录，迟到的回执不打断阅读。
+- 用户选择连接 Re:Dollars 后，前台每 3 秒向 `rd.ry.mk/api/v1/messages` 请求增量，每十轮更新最近一页，失败退回原站并延迟重连。`since_db_id`、`before_id`、引用和回应使用组件记录号，原站编号只用于合并。历史默认在内存保留 500 条，可以主动向前加载至约 2,000 条。轮询挤出最早的消息后清除到头标记，未达加载上限时可重新向前翻。搜索、收藏定位和媒体筛选限当前已加载消息。引用与搜索摘要隐藏剧透。
+- 公开发言始终核验网页账号后只提交一次 `POST /dollars?ajax=1` 的 `message` 字段。发送前保存待确认内容、同文旧消息的摘要、已知的最新消息时间和最大组件编号。查找消息时向前翻页不产生回执，旧版待核对记录在翻页前补记已知进度。后续轮询只认不早于该秒、组件编号更新（如有）的本人同文新记录。原站允许同秒回读，仍按消息键排除旧记录。仅明确拒绝可手动重发。按账号分别记录草稿、已读与翻阅位置、收藏标记、屏蔽和聊天室内提醒，与私信隔离。
+- 展开整条剧透后，懒列表按消息键保存这一行的展开状态。滚远再回来时行高保持不变，另一条相同正文的剧透、搜索摘要和引用仍隐藏原文。第一条贴贴出现或最后一条撤回时，`TimedContent` 在测量时决定时间跟哪一行排，正文保留在同一组合位置，已展开的剧透保持展开。
+- 发言先保存到按账号隔离的 `RoomNotes.outbox`，写入失败不发帖、不清稿。输入框与发送键分别控制，入队后可以继续发言。上传或写入期间，ViewModel 保留提交标识和输入原文。页面重建后仍能核对原文，入队成功只清掉未改动的文字。附件由原页面按文件实例核对。待发气泡保留引用，回读与移除待发记录同帧生效。每条按顺序在提交前再保存同文基线，回读键只能确认一条。未提交或明确拒绝时才能手动重发，结果未知时只能核对或结束跟踪。恢复会话时兼容单条待核对记录，任何记录都不自动补发。
+- 聊天室贴贴沿用 `COMMON_REACTIONS` 和 `ReactionPicker`，第一排与[组件快捷回应](https://github.com/maho0x/re-dollars-preact/blob/main/src/utils/constants.ts#L73)一致。组件的 `emoji` 字段传带括号的表情码（如 `(bgm67)`）。通过 `SmileyCatalog` 在贴贴编号和表情码之间转换，点已选项时发回原码取消。气泡通过 `SmileyImage` 显示表情并按原码计数，旧客户端发来的其他字符保留原文。短按切换，长按经 `reactionChipGestures` 和 `PeopleListSheet` 查看名单，可切换表情、点进主页。名单取组件返回的 UID、昵称和头像，不需要授权，不单独请求名单。只连原站时仍能提及、复制、收藏和屏蔽。
+- 回应须单独提供组件令牌，经 `/auth/me` 核对 UID，仅在本次聊天室内保留。验证失败时授权面板保留输入供修改或重试，成功后自动关闭，手动关闭会丢弃未验证的输入。图片与语音点击发送后才上传至 `up.ry.mk` 公开托管，正文使用 `[img]` 或 `[audio]`。语音仅在点播时从这两个 HTTPS 主机无凭据读取，禁止跳转，最多 4 MiB，无法播放时可自行打开链接。条目卡只读本账号本地收藏与进度。组件和托管请求不得附带 Bangumi 的网页凭据或 OAuth 令牌。
 - 短信（开放接口没有）全部走网页，以网页为准。读页面（列表、会话）不先开账号页：每个网页都写着登录的是谁（`CHOBITS_UID`），
   是当前账号就用；不是、或页面回跳转，再开账号页确认（失效照常丢掉会话、要账号密码登录）。打开会话网页就算读过，读完重读未读短信。
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`

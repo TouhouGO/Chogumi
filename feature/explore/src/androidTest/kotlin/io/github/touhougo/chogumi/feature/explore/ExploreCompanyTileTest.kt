@@ -87,6 +87,7 @@ class ExploreCompanyTileTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = searchCapture,
+                    onOpenShelfSearch = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )

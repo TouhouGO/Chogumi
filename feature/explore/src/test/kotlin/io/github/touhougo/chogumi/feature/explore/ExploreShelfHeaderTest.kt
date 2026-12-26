@@ -1,22 +1,39 @@
 package io.github.touhougo.chogumi.feature.explore
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.touhougo.chogumi.core.foundation.Load
 import io.github.touhougo.chogumi.core.model.ExploreShelf
+import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.SearchFilters
+import io.github.touhougo.chogumi.core.model.ShelfKey
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
+import io.github.touhougo.chogumi.core.model.TagFilter
+import io.github.touhougo.chogumi.core.model.WorkShelfEntry
+import io.github.touhougo.chogumi.core.model.WorkShelfSource
 import io.github.touhougo.chogumi.core.model.defaultShelfLayout
 import io.github.touhougo.chogumi.core.model.exploreEntriesFor
 import io.github.touhougo.chogumi.core.model.exploreShelvesFor
+import io.github.touhougo.chogumi.core.model.pinned
+import io.github.touhougo.chogumi.core.model.presetKey
+import io.github.touhougo.chogumi.core.model.presetShelfEntry
+import io.github.touhougo.chogumi.core.model.shelfPresetOf
+import io.github.touhougo.chogumi.core.model.withShelfName
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -57,6 +74,7 @@ class ExploreShelfHeaderTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
+                    onOpenShelfSearch = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = actions,
                 )
@@ -76,6 +94,65 @@ class ExploreShelfHeaderTest {
                 .performSemanticsAction(SemanticsActions.OnLongClick)
             assertEquals("「${shelf.id}」的标题", index + 1, entered)
         }
+    }
+
+    @Test
+    fun 自建模块改名后仍能继续浏览_原箭头独立() {
+        val seed = SearchCriteria(subjectType = anime, filters = SearchFilters(tags = listOf(TagFilter.Public("科幻"))))
+        val stored = defaultShelfLayout(anime).pinned(anime, seed, "科幻动画")
+        val custom = stored.filterIsInstance<WorkShelfEntry>().single { it.source is WorkShelfSource.Custom }
+        assertBrowsing(custom, seed)
+    }
+
+    @Test
+    fun 预设模块改名后仍能继续浏览_原箭头独立() {
+        val preset = checkNotNull(shelfPresetOf(anime, "科幻"))
+        assertBrowsing(presetShelfEntry(preset), preset.criteria)
+    }
+
+    private fun assertBrowsing(entry: WorkShelfEntry, seed: SearchCriteria) {
+        val key = ShelfKey(anime, entry.id, seed.presetKey())
+        val shelves = exploreShelvesFor(anime, today, listOf(entry).withShelfName(entry.id, "想看的科幻"))
+        val visits = mutableListOf<ShelfVisit>()
+        val searches = mutableListOf<SearchCriteria>()
+        val state = mutableStateOf(stateWith(shelves))
+        compose.setContent {
+            ChogumiTheme {
+                ExploreContent(
+                    state = state.value,
+                    onSelectType = {},
+                    onRefresh = {},
+                    onTilesShown = { _, _, _ -> },
+                    onSubjectClick = {},
+                    onOpenSearch = { criteria, _, _ -> searches += criteria },
+                    onOpenShelfSearch = { _, _, visit -> visits += visit },
+                    onOpenCalendar = {},
+                    arrangeActions = NoArrangeActions,
+                )
+            }
+        }
+        compose.onNodeWithTag("explore_list_ANIME").performScrollToKey("works_${entry.id}_ANIME")
+        val header = hasAnyAncestor(hasTestTag("explore_shelf_${entry.id}"))
+        compose.onNodeWithText("继续浏览").assertDoesNotExist()
+        compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
+        assertEquals(listOf(seed), searches)
+        assertEquals(emptyList<ShelfVisit>(), visits)
+        compose.runOnIdle { state.value = state.value.copy(resumable = emptySet()) }
+        compose.onNodeWithText("继续浏览").assertDoesNotExist()
+        compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
+        assertEquals(listOf(ShelfVisit(entry.id, false)), visits)
+        compose.runOnIdle { state.value = state.value.copy(resumable = setOf(key.copy(preset = "其他条件"))) }
+        compose.onNodeWithText("继续浏览").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(resumable = setOf(key)) }
+        compose.onAllNodesWithText("继续浏览").assertCountEquals(1)
+        compose.onNodeWithText("继续浏览").performClick()
+        compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
+        assertEquals(
+            listOf(ShelfVisit(entry.id, false), ShelfVisit(entry.id, true), ShelfVisit(entry.id, false)),
+            visits,
+        )
+        compose.runOnIdle { state.value = state.value.copy(resumable = null) }
+        compose.onNodeWithText("继续浏览").assertDoesNotExist()
     }
 
     private fun longClickLabelled(label: String) = SemanticsMatcher("长按动作「$label」") {

@@ -2,7 +2,11 @@ package io.github.touhougo.chogumi.feature.explore
 
 import io.github.touhougo.chogumi.core.model.ExploreEntry
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectType
+
+/** 预设与自建作品模块有两个入口，箭头从头看，继续浏览恢复本地记录。 */
+typealias OpenShelfSearch = (SearchCriteria, String, ShelfVisit) -> Unit
 
 /**
  * 探索页顶部搜索框对应的初始搜索条件（唯一判定点）：

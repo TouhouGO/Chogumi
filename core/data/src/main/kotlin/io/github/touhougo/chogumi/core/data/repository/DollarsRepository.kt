@@ -1,19 +1,157 @@
 package io.github.touhougo.chogumi.core.data.repository
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.touhougo.chogumi.core.common.bbcode.bbcodeOfHtml
+import io.github.touhougo.chogumi.core.data.db.mapper.unescapeHtmlEntities
 import io.github.touhougo.chogumi.core.data.token.TokenStore
 import io.github.touhougo.chogumi.core.data.token.authenticatedOutcomeIn
 import io.github.touhougo.chogumi.core.data.util.outcomeOf
 import io.github.touhougo.chogumi.core.data.web.WebSessionRepository
+import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.Outcome
+import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.BgmWeb
 import io.github.touhougo.chogumi.core.model.DollarsHistory
 import io.github.touhougo.chogumi.core.model.DollarsMessage
+import io.github.touhougo.chogumi.core.model.DollarsReaction
+import io.github.touhougo.chogumi.core.model.UserCollectionBo
+import io.github.touhougo.chogumi.core.network.api.ReDollarsApi
+import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
+import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
-/** 一个页面实例绑定一个账号世代。没有短信收件人、草稿、未读计数或磁盘缓存。 */
+/** seen 为空指针表示尚未提交或已明确拒绝。写入回读基线之后即使进程退出，也只能核对，不能自动重发。 */
+data class RoomPost(
+    val wire: String,
+    val id: String = UUID.randomUUID().toString(),
+    val seen: Set<String>? = null,
+    val fromSecond: Long? = null,
+    val afterRoomId: Long? = null,
+) {
+    fun encode() = buildJsonObject {
+        put("id", id)
+        put("wire", wire)
+        seen?.let { keys -> put("seen", JsonArray(keys.map { JsonPrimitive(it) })) }
+        fromSecond?.let { put("fromSecond", it) }
+        afterRoomId?.let { put("afterRoomId", it) }
+    }
+}
+
+private fun JsonObject.seenKeys() = (this["seen"] as? JsonArray)?.map { it.jsonPrimitive.content }?.toSet()
+
+private fun JsonObject.outbox(): List<RoomPost> {
+    val posts = this["outbox"] as? JsonArray
+    if (posts != null) return posts.map { element ->
+        val post = element as JsonObject
+        RoomPost(
+            post.getValue("wire").jsonPrimitive.content, post.getValue("id").jsonPrimitive.content, post.seenKeys(),
+            post["fromSecond"]?.jsonPrimitive?.longOrNull, post["afterRoomId"]?.jsonPrimitive?.longOrNull,
+        )
+    }
+    // 单条待核对记录也属于当前账号。迁移时保留「结果未知」和「可重试」的区别。
+    val pending = this["pending"]?.jsonPrimitive?.content ?: return emptyList()
+    val rejected = this["rejected"]?.jsonPrimitive?.booleanOrNull == true
+    return listOf(RoomPost(pending, seen = if (rejected) null else seenKeys().orEmpty()))
+}
+
+data class RoomNotes(
+    val enhanced: Boolean? = null,
+    val draft: String = "",
+    val read: String? = null,
+    val saved: Set<String> = emptySet(),
+    val blocked: Set<Int> = emptySet(),
+    val alerts: Int = 1,
+    val reply: Long? = null,
+    val masked: Boolean = false,
+    val outbox: List<RoomPost> = emptyList(),
+    val anchor: String? = null,
+    val mentions: Map<String, Int> = emptyMap(),
+) {
+    fun resumeIndex(rows: List<DollarsMessage>): Int {
+        val savedIndex = rows.indexOfFirst { it.key == anchor }
+        if (savedIndex >= 0) return savedIndex
+        val seenIndex = rows.indexOfFirst { it.key == read }
+        return if (seenIndex in 0 until rows.lastIndex) seenIndex + 1 else rows.lastIndex
+    }
+
+    fun encode() = buildJsonObject {
+        anchor?.let { put("anchor", it) }
+        put("mentions", JsonObject(mentions.mapValues { JsonPrimitive(it.value) }))
+        enhanced?.let { put("enhanced", it) }
+        put("draft", draft)
+        read?.let { put("read", it) }
+        put("saved", JsonArray(saved.map { JsonPrimitive(it) }))
+        put("blocked", JsonArray(blocked.map { JsonPrimitive(it) }))
+        put("alerts", alerts)
+        reply?.let { put("reply", it) }
+        put("masked", masked)
+        put("outbox", JsonArray(outbox.map(RoomPost::encode)))
+    }.toString()
+
+    companion object {
+        fun decode(raw: String?): RoomNotes {
+            val o = raw?.let { Json.parseToJsonElement(it) as? JsonObject } ?: return RoomNotes()
+            return RoomNotes(
+                o["enhanced"]?.jsonPrimitive?.booleanOrNull,
+                o["draft"]?.jsonPrimitive?.content.orEmpty(),
+                o["read"]?.jsonPrimitive?.content,
+                (o["saved"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet(),
+                (o["blocked"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.intOrNull }.toSet(),
+                o["alerts"]?.jsonPrimitive?.intOrNull?.coerceIn(0, 2) ?: 1,
+                o["reply"]?.jsonPrimitive?.longOrNull,
+                o["masked"]?.jsonPrimitive?.booleanOrNull ?: false,
+                o.outbox(),
+                o["anchor"]?.jsonPrimitive?.content,
+                (o["mentions"] as? JsonObject).orEmpty().mapNotNull { (name, id) ->
+                    id.jsonPrimitive.intOrNull?.let { name to it }
+                }.toMap(),
+            )
+        }
+    }
+}
+
+// 组件采集原站时只取编号中的数字并解一层实体。回读也在这里对齐，保留前导零、空引用和同秒不同正文。
+internal fun DollarsRow.toRoomMessage(viewer: Int): DollarsMessage {
+    val siteId = if (roomId == null) id.filter { it in '0'..'9' }.ifEmpty { id } else id
+    val body = when {
+        isHtml -> bbcodeOfHtml(message)
+        roomId == null -> message.replace("&nbsp;", " ").unescapeHtmlEntities()
+        else -> message
+    }
+    return DollarsMessage(
+        siteId, uid, nickname, BgmWeb.dollarsAvatar(avatar), timestamp, body, uid == viewer,
+        roomId, replyTo, reactions.mapValues { (_, reaction) ->
+            DollarsReaction(reaction.code, reaction.nickname, BgmWeb.dollarsAvatar(reaction.avatar))
+        }, removed,
+    )
+}
+
 interface DollarsRoom {
+    val viewer: Int
+    suspend fun collection(subjectId: Int): Outcome<UserCollectionBo?>
+    suspend fun notes(): Outcome<RoomNotes>
+    suspend fun save(notes: RoomNotes): Outcome<Unit>
+    suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean): Outcome<DollarsHistory>
+    suspend fun authorize(token: String): Outcome<Unit>
+    fun disconnect()
+    suspend fun react(id: Long, emoji: String): Outcome<Unit>
+    suspend fun voice(address: String): Outcome<ByteArray>
+    suspend fun upload(bytes: ByteArray, audio: Boolean): Outcome<String>
     suspend fun read(previous: DollarsHistory): Outcome<DollarsHistory>
     suspend fun post(message: String): Outcome<Unit>
 }
@@ -21,31 +159,76 @@ interface DollarsRoom {
 class DollarsRepository(
     private val tokens: TokenStore,
     private val web: WebSessionRepository,
+    private val api: ReDollarsApi,
+    private val store: DataStore<Preferences>,
     private val computation: CoroutineDispatcher,
+    private val collections: CollectionObserver,
 ) : DollarsRoom {
     private val owner = tokens.captureSession()
+    override val viewer = owner.valueOrNull()?.userId ?: 0
+    private val key = stringPreferencesKey("dollars.$viewer")
+    private var updates = 0
+    private var identity: Pair<String, String>? = null
 
-    override suspend fun read(previous: DollarsHistory): Outcome<DollarsHistory> =
-        tokens.authenticatedOutcomeIn(owner) { session, _ ->
-            outcomeOf {
-                val rows = web.dollars(session, previous.since)
-                withContext(computation) {
-                    previous.merge(rows.map { row ->
-                        DollarsMessage(
-                            id = row.id,
-                            uid = row.uid,
-                            nickname = row.nickname,
-                            avatar = BgmWeb.dollarsAvatar(row.avatar),
-                            timestamp = row.timestamp,
-                            body = if (row.isHtml) bbcodeOfHtml(row.message) else row.message,
-                            mine = row.uid == session.userId,
-                        )
-                    })
-                }
-            }
+    override suspend fun collection(subjectId: Int) = tokens.authenticatedOutcomeIn(owner) { session, _ ->
+        outcomeOf { collections.cachedCollection(subjectId, session) }
+    }
+
+    override suspend fun notes() = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        outcomeOf { RoomNotes.decode(store.data.first()[key]) }
+    }
+
+    override suspend fun save(notes: RoomNotes) = tokens.authenticatedOutcomeIn(owner) { session, _ ->
+        outcomeOf {
+            val snapshot = notes.encode()
+            tokens.commitForSession(session) { store.edit { it[key] = snapshot } }
+            Unit
         }
+    }
 
-    override suspend fun post(message: String): Outcome<Unit> = tokens.authenticatedOutcomeIn(owner) { session, _ ->
+    private suspend fun merge(history: DollarsHistory, rows: List<DollarsRow>, older: Boolean = false) = withContext(computation) {
+        history.merge(rows.map { it.toRoomMessage(viewer) }, older)
+    }
+
+    override suspend fun read(previous: DollarsHistory) = tokens.authenticatedOutcomeIn(owner) { session, _ ->
+        outcomeOf { merge(previous, web.dollars(session, previous.since)).copy(connected = false) }
+    }
+
+    override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        outcomeOf {
+            val before = if (older) history.messages.mapNotNull { it.roomId }.minOrNull() else null
+            val after = if (older || refresh || !history.connected || ++updates % 10 == 0) null else history.cursor
+            val batch = api.timeline(after, before)
+            // 只有首批和向前翻页能判断是否到头。合并时若裁掉了旧消息，以裁剪后的边界为准。
+            val base = if (older || history.cursor == null) history.copy(oldestReached = batch.size < 100) else history
+            merge(base, batch, older).copy(connected = true)
+        }
+    }
+
+    override suspend fun authorize(token: String) = tokens.authenticatedOutcomeIn(owner) { _, accessToken ->
+        if (token == accessToken || token.isEmpty() || token.any { it.isWhitespace() }) {
+            Outcome.Failed(Failure.BadResponse)
+        } else outcomeOf { identity = token to api.authorize(token, viewer) }
+    }
+
+    override fun disconnect() { identity = null }
+
+    override suspend fun react(id: Long, emoji: String) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        outcomeOf {
+            val (token, nickname) = requireNotNull(identity)
+            api.react(id, viewer, nickname, emoji, token)
+        }
+    }
+
+    override suspend fun voice(address: String) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        outcomeOf { api.voice(address) }
+    }
+
+    override suspend fun upload(bytes: ByteArray, audio: Boolean) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        outcomeOf { api.upload(bytes, audio, identity?.first) }
+    }
+
+    override suspend fun post(message: String) = tokens.authenticatedOutcomeIn(owner) { session, _ ->
         outcomeOf { web.postDollars(session, message) }
     }
 }

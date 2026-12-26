@@ -1,5 +1,6 @@
 package io.github.touhougo.chogumi.feature.explore
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.touhougo.chogumi.core.common.paging.PagedList
 import io.github.touhougo.chogumi.core.model.RelatedCharacterBo
@@ -34,6 +36,7 @@ import io.github.touhougo.chogumi.core.model.SearchDimension
 import io.github.touhougo.chogumi.core.model.SearchFilters
 import io.github.touhougo.chogumi.core.model.SearchScope
 import io.github.touhougo.chogumi.core.model.SearchSort
+import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TagFilter
 import io.github.touhougo.chogumi.core.model.dimensionMetaTags
@@ -57,6 +60,46 @@ class SearchContentTest {
     val compose = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun shelfRestoresOnlyOnceAndOnlyWritesAfterScrolling() {
+        val form = SearchForm(applied = SearchCriteria(
+            subjectType = SubjectType.ANIME,
+            filters = SearchFilters(tags = listOf(TagFilter.Public("科幻"))),
+        ))
+        val saved = mutableListOf<Int>()
+        val position = mutableStateOf(ShelfPosition(anchor = 136))
+        val actions = object : SearchActions by ReducingSearchActions(form) {
+            override fun onShelfRestored(generation: Long) {
+                position.value = ShelfPosition()
+            }
+
+            override fun onShelfPosition(generation: Long, subjectId: Int) {
+                saved += subjectId
+            }
+        }
+        val items = (1..240).map { SubjectBo(id = it, type = SubjectType.ANIME, name = "作品$it", nameCn = "作品$it") }
+        val state = SearchUiState(form = form, generation = 1L, results = PagedList(items = items, isLoading = false))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ChogumiTheme {
+                PageSheetTestHost {
+                    SearchContent(
+                        state = state.copy(shelfPosition = position.value), actions = actions, currentYear = FIXTURE_TODAY.year,
+                        onSubjectClick = {}, onCharacterClick = {}, onPersonClick = {}, onBack = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("作品136").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(saved.isEmpty()) }
+        compose.onNodeWithTag("SearchGrid_COLLECTS").performTouchInput { swipeUp() }
+        val last = compose.runOnIdle { saved.last() }
+        assertTrue(last > 136)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("作品$last").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(last), saved) }
+    }
 
     private fun setContent(
         actions: ReducingSearchActions,

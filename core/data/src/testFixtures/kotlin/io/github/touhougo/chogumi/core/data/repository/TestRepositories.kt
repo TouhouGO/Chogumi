@@ -263,7 +263,12 @@ fun testSearchRepository(
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     firstPageDao: SearchFirstPageDao = FakeSearchFirstPageDao(),
     historyPreferences: DataStore<Preferences> = TestSearchHistoryPreferences(),
-) = SearchRepository(subjectApi, nextApi, subjectDao, recentSearchDao, firstPageDao, nsfwFilter, tokenStore, clock, computationDispatcher, historyPreferences)
+    shelfPreferences: DataStore<Preferences> = TestSearchHistoryPreferences(),
+    preferences: PreferencesRepository = PreferencesRepository(historyPreferences),
+) = SearchRepository(
+    subjectApi, nextApi, subjectDao, recentSearchDao, firstPageDao, nsfwFilter, tokenStore, clock, computationDispatcher, historyPreferences,
+    shelfPreferences, preferences, resources.scope,
+)
 
 fun testTagCatalogRepository(
     nextApi: NextApi,

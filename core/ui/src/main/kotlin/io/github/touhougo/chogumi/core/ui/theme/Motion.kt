@@ -65,8 +65,8 @@ class AppMotion internal constructor(
      * 翻页用 [scheme] 的 spatial 弹簧（`animateScrollToItem` 不接受规格，所以滚动只走这三个入口，门禁 `tools/guards/check_motion.py`）。
      * 手指拖动和惯性不经过这里。
      */
-    suspend fun scrollToItem(state: LazyListState, index: Int) =
-        if (animates) state.animateScrollToItem(index) else state.scrollToItem(index)
+    suspend fun scrollToItem(state: LazyListState, index: Int, scrollOffset: Int = 0) =
+        if (animates) state.animateScrollToItem(index, scrollOffset) else state.scrollToItem(index, scrollOffset)
 
     suspend fun scrollToItem(state: LazyGridState, index: Int) =
         if (animates) state.animateScrollToItem(index) else state.scrollToItem(index)

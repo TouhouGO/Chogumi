@@ -164,6 +164,7 @@ val dataModule = module {
         createDataStores(
             preferencesFile = androidContext().preferencesDataStoreFile(PREFERENCES_DATASTORE_NAME),
             tokensFile = androidContext().preferencesDataStoreFile(TOKENS_DATASTORE_NAME),
+            shelfFile = androidContext().cacheDir.resolve("shelf_browsing.preferences_pb"),
         )
     }
     single<DataStore<Preferences>>(named("preferencesDataStore")) {
@@ -238,7 +239,12 @@ val dataModule = module {
     // 唯一过滤组件：NSFW 条目剔除只此一处，各仓库只调用它（不得各写各的 filter）。
     single { NsfwFilter(get()) }
     // 搜索页、探索页的条目检索。
-    single { SearchRepository(get(), get(), get(), get(), get(), get(), get(), get(), get(named("computationDispatcher")), get(named("preferencesDataStore"))) }
+    single {
+        SearchRepository(
+            get(), get(), get(), get(), get(), get(), get(), get(), get(named("computationDispatcher")),
+            get(named("preferencesDataStore")), get<DataStores>().shelfBrowsing, get(), get(named("appScope")),
+        )
+    }
     // 每日放送。
     single { CalendarRepository(get(), get(), get(), get(), get(), get(), get(), get(named("computationDispatcher"))) }
     single { AiringTimeRepository(get(), get(), get(), get(named("computationDispatcher"))) }
@@ -258,7 +264,7 @@ val dataModule = module {
     single { GroupMuteRepository(get(), get<TokenStore>()) }
     single { IndexRepository(get(), get(), get(), get()) }
     single { NotificationRepository(get(), get(), get(), get(), get(named("appScope"))) }
-    factory<DollarsRoom> { DollarsRepository(get(), get(), get(named("computationDispatcher"))) }
+    factory<DollarsRoom> { DollarsRepository(get(), get(), get(), get(named("preferencesDataStore")), get(named("computationDispatcher")), get()) }
     single { PmRepository(get(), get(), get(), get(named("appScope")), get(), get(named("computationDispatcher"))) }
 }
 

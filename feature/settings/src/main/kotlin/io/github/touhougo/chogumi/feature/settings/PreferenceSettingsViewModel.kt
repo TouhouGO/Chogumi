@@ -52,6 +52,7 @@ data class PreferenceSettingsUiState(
     val progressDefaultType: SubjectType? = null,
     /** 探索页点顶部搜索框默认进入「全部」分类：本地偏好，切换即时生效。 */
     val exploreSearchAll: Boolean = false,
+    val exploreResume: Boolean = false,
     /** 阅读字号档位：本地偏好，帖子与楼层正文跟随。 */
     val readingTextSize: ReadingTextSize = ReadingTextSize.DEFAULT,
     /** 封面画质档位：本地偏好，作品封面跟随。 */
@@ -91,6 +92,7 @@ interface PreferenceSettingsActions {
 
     /** 探索页搜索默认进入「全部」开关切换。 */
     fun onExploreSearchAllChange(value: Boolean)
+    fun onExploreResumeChange(value: Boolean)
 
     /** 阅读字号档位变更。 */
     fun onReadingTextSizeChange(value: ReadingTextSize)
@@ -214,6 +216,10 @@ class PreferenceSettingsViewModel(
         viewModelScope.launchWrite(failures) { preferencesRepository.setExploreSearchAll(value) }
     }
 
+    override fun onExploreResumeChange(value: Boolean) {
+        viewModelScope.launchWrite(failures) { preferencesRepository.setExploreResume(value) }
+    }
+
     /** 阅读字号：只写偏好，界面状态只从 `preferencesRepository.readingTextSize` 的 collect 来（单一真源）。 */
     override fun onReadingTextSizeChange(value: ReadingTextSize) {
         viewModelScope.launchWrite(failures) { preferencesRepository.setReadingTextSize(value) }
@@ -247,6 +253,7 @@ class PreferenceSettingsViewModel(
                 mirror(preferencesRepository.toWatchLimit) { copy(toWatchLimit = it) },
                 mirror(preferencesRepository.progressDefaultType) { copy(progressDefaultType = it) },
                 mirror(preferencesRepository.exploreSearchAll) { copy(exploreSearchAll = it) },
+                mirror(preferencesRepository.exploreResume) { copy(exploreResume = it) },
                 mirror(preferencesRepository.readingTextSize) { copy(readingTextSize = it) },
                 mirror(preferencesRepository.coverQuality) { copy(coverQuality = it) },
                 mirror(preferencesRepository.simpleBack) { copy(simpleBack = it) },

@@ -69,7 +69,7 @@ class RecentSearchSessionTest {
         val repository = SearchRepository(
             SubjectApi(client), NextApi(client), db.subjectDao(), history, db.searchFirstPageDao(),
             NsfwFilter(NsfwPreferenceRepository(stores.preferences, PrivacyApi(client), tokenStore, web)),
-            tokenStore, { 1L }, Dispatchers.IO, stores.preferences,
+            tokenStore, { 1L }, Dispatchers.IO, stores.preferences, stores.shelfBrowsing, PreferencesRepository(stores.preferences), scope,
         )
 
         suspend fun signIn(id: Int) {

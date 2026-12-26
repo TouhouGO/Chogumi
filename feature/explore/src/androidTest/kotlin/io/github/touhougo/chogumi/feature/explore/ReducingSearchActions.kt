@@ -100,6 +100,8 @@ class ReducingSearchActions(
     }
 
     override fun onRetry() { calls += "onRetry" }
+    override fun onShelfRestored(generation: Long) = Unit
+    override fun onShelfPosition(generation: Long, subjectId: Int) = Unit
     override fun loadMore() { calls += "loadMore" }
     override fun onClearHistory() { calls += "onClearHistory" }
 }

@@ -98,7 +98,7 @@ internal fun appearanceGroups(state: PreferenceSettingsUiState, actions: Prefere
     )
 }
 
-/** 首页、进度与探索：首页待看数量、进度页默认分类、探索页搜索默认进入「全部」。 */
+/** 首页、进度与探索：首页待看数量、进度页默认分类、探索页搜索范围与作品模块的浏览位置。 */
 @Composable
 internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> = listOf(
     SettingsGroup(
@@ -111,6 +111,16 @@ internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: Prefe
             },
             { index, count ->
                 ExploreSearchAllRow(index, count, state.exploreSearchAll, actions::onExploreSearchAllChange)
+            },
+            { index, count ->
+                SwitchRow(
+                    index = index,
+                    count = count,
+                    title = stringResource(R.string.settings_explore_resume),
+                    checked = state.exploreResume,
+                    onCheckedChange = actions::onExploreResumeChange,
+                    details = { Text(stringResource(R.string.settings_explore_resume_details)) },
+                )
             },
         ),
     ),

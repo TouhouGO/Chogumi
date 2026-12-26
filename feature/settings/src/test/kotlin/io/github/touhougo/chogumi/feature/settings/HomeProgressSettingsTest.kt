@@ -9,6 +9,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.touhougo.chogumi.core.data.repository.DisplayScaleRepository
@@ -34,7 +35,7 @@ import org.koin.dsl.module
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 设置 › 首页、进度与探索：探索页搜索默认进入「全部」开关默认关闭，切换后写回本地偏好。 */
+/** 设置 › 首页、进度与探索：探索页搜索范围与继续浏览开关默认关闭，切换后写回本地偏好。 */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-sw380dp-w380dp-h800dp")
 class HomeProgressSettingsTest {
@@ -88,6 +89,28 @@ class HomeProgressSettingsTest {
             }
         }
         return koin
+    }
+
+    @Test
+    fun 作品模块继续浏览默认关闭_点按写回偏好且不改变搜索范围() {
+        val preferences = newPreferences()
+        val observed = AtomicReference<Boolean?>(null)
+        resources.scope.launch { preferences.exploreResume.collect { observed.set(it) } }
+        val koin = mountScreen(preferences)
+        try {
+            val toggle = compose.onNode(hasText("作品模块继续浏览") and isToggleable())
+            awaitUi { observed.get() == false }
+            toggle.performScrollTo().assertIsOff()
+            toggle.performClick()
+            awaitUi { observed.get() == true }
+            toggle.assertIsOn()
+            compose.onNode(hasText("探索页搜索默认进入「全部」") and isToggleable()).assertIsOff()
+            toggle.performClick()
+            awaitUi { observed.get() == false }
+            toggle.assertIsOff()
+        } finally {
+            koin.close()
+        }
     }
 
     @Test

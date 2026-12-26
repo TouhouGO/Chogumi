@@ -21,6 +21,7 @@ import io.github.touhougo.chogumi.core.model.IndexCategory
 import io.github.touhougo.chogumi.core.model.IndexTarget
 import io.github.touhougo.chogumi.core.model.MonoType
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SignedInAccount
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TopicType
@@ -126,8 +127,8 @@ private fun ownUserKeyOrNull(account: SignedInAccount?, userKey: String?): Strin
 private val indexPicker: @Composable (IndexTarget, () -> Unit) -> Unit = { target, onDismiss -> IndexPickerSheet(target, onDismiss) }
 
 /** 探索页的搜索语义只在接线层变成 Route。 */
-internal fun exploreSearchRoute(criteria: SearchCriteria, title: String?, openFilters: Boolean): Route.Search =
-    Route.Search(criteria = criteria, title = title, openFilters = openFilters)
+internal fun exploreSearchRoute(criteria: SearchCriteria, title: String?, openFilters: Boolean, shelf: ShelfVisit? = null): Route.Search =
+    Route.Search(criteria = criteria, title = title, openFilters = openFilters, shelf = shelf)
 
 /** 探索页的放送表语义只在接线层变成 Route。 */
 internal fun exploreCalendarRoute(): Route = Route.Calendar
@@ -247,6 +248,9 @@ internal fun appEntries(
                 onOpenSearch = { criteria, title, openFilters ->
                     navigate(exploreSearchRoute(criteria, title, openFilters))
                 },
+                onOpenShelfSearch = { criteria, title, shelf ->
+                    navigate(exploreSearchRoute(criteria, title, openFilters = false, shelf = shelf))
+                },
                 onOpenCalendar = { navigate(exploreCalendarRoute()) },
                 modifier = aboveBottomBar,
             )
@@ -328,6 +332,7 @@ internal fun appEntries(
                 criteria = it.criteria,
                 title = it.title,
                 openFilters = it.openFilters,
+                shelf = it.shelf,
                 isLoggedIn = isLoggedIn,
                 onLogin = toLogin,
                 onSubjectClick = toSubject,
@@ -501,7 +506,7 @@ internal fun appEntries(
             )
         }
         entry<Route.Dollars> {
-            DollarsScreen(isLoggedIn = isLoggedIn, onLogin = toLogin, onBack = goBack, onUserClick = toUser)
+            DollarsScreen(isLoggedIn = isLoggedIn, onLogin = toLogin, onBack = goBack, onUserClick = toUser, onSubject = toSubject)
         }
         // ---- 站内短信 ----
         entry<Route.PmConversation> {

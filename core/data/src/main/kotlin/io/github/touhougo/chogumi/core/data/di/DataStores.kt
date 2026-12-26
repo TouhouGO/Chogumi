@@ -15,13 +15,15 @@ import java.io.File
 internal data class DataStores(
     val preferences: DataStore<Preferences>,
     val tokens: DataStore<Preferences>,
+    val shelfBrowsing: DataStore<Preferences>,
 )
 
-/** 创建应用偏好与令牌 DataStore；两者的生产配置也由本模块单测直接验证。 */
+/** 偏好、令牌与可丢弃的浏览记录各有独立的 DataStore。 */
 internal fun createDataStores(
     preferencesFile: File,
     tokensFile: File,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    shelfFile: File = File(preferencesFile.parentFile, "shelf_browsing.preferences_pb"),
     onCorruption: (File, CorruptionException) -> Unit = { file, exception ->
         Log.w(
             DATA_STORE_CORRUPTION_LOG_TAG,
@@ -38,7 +40,7 @@ internal fun createDataStores(
         scope = scope,
     ) { file }
 
-    return DataStores(preferences = create(preferencesFile), tokens = create(tokensFile))
+    return DataStores(preferences = create(preferencesFile), tokens = create(tokensFile), shelfBrowsing = create(shelfFile))
 }
 
 private const val DATA_STORE_CORRUPTION_LOG_TAG = "ChogumiDataStore"

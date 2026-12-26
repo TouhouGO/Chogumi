@@ -68,7 +68,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 搜索仓库：一组条件的第一页存一份（探索页货架见 [firstPage]，搜索页见 [search]），翻过的页不存；
+ * 搜索仓库：一组条件的第一页存一份（探索页货架见 [firstPage]，搜索页见 [search]），预设与自建货架可另存浏览进度；
  * 条目落 subjects 表供详情页 SWR 命中。
  */
 class SearchRepository(
@@ -83,7 +83,14 @@ class SearchRepository(
     /** 取页、落库、过滤与转成领域模型都在这里跑：一页 v0 搜索 130–170 KB、每条带资料项 JSON，不占调用方（主线程）。 */
     private val computationDispatcher: CoroutineDispatcher,
     historyPreferences: DataStore<Preferences>,
+    shelfPreferences: DataStore<Preferences>,
+    preferences: PreferencesRepository,
+    appScope: CoroutineScope,
 ) {
+    val shelfBrowsing = ShelfBrowsing(
+        this, shelfPreferences, preferences.exploreResume, tokenStore, nsfwFilter, clock, computationDispatcher, appScope,
+    )
+
     private val history = ObservedPreferences(historyPreferences)
     private val historyMutex = Mutex()
     private val clearingHistory = MutableStateFlow(false)
@@ -235,10 +242,15 @@ class SearchRepository(
     private suspend fun cachedFirstPage(key: String): CachedFirstPage? {
         val page = firstPageDao.get(key) ?: return null
         val ids = page.subjectIdsJson.toIntList().ifEmpty { return null }
+        val items = cachedSubjects(ids) ?: return null
+        return CachedFirstPage(PagedResult(items, total = page.total, nextOffset = page.nextOffset), page.updatedAt)
+    }
+
+    /** 按缓存里的顺序还原，条目被清走时整份作废。可见性始终按读取时的账号重新检查。 */
+    internal suspend fun cachedSubjects(ids: List<Int>): List<SubjectBo>? {
         val subjects = subjectDao.getByIdsChunked(ids).associateBy { it.id }
         val ordered = ids.map { id -> subjects[id] ?: return null }
-        val items = nsfwFilter.apply(ordered) { it.nsfw }.map { it.toBo() }
-        return CachedFirstPage(PagedResult(items, total = page.total, nextOffset = page.nextOffset), page.updatedAt)
+        return nsfwFilter.apply(ordered) { it.nsfw }.map { it.toBo() }
     }
 
     private suspend fun storeFirstPage(key: String, page: PagedResult<SubjectBo>) {

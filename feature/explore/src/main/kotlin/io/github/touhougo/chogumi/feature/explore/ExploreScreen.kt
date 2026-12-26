@@ -47,6 +47,7 @@ import io.github.touhougo.chogumi.core.model.ExploreShelf
 import io.github.touhougo.chogumi.core.model.ExploreTile
 import io.github.touhougo.chogumi.core.model.ExploreTitle
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfKey
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.collection.PosterMarkHost
@@ -74,6 +75,7 @@ fun ExploreScreen(
     onLogin: () -> Unit,
     onSubjectClick: (Int) -> Unit,
     onOpenSearch: (criteria: SearchCriteria, title: String?, openFilters: Boolean) -> Unit,
+    onOpenShelfSearch: OpenShelfSearch,
     onOpenCalendar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,6 +99,7 @@ fun ExploreScreen(
             onTilesShown = viewModel::showTiles,
             onSubjectClick = onSubjectClick,
             onOpenSearch = onOpenSearch,
+            onOpenShelfSearch = onOpenShelfSearch,
             onOpenCalendar = onOpenCalendar,
             arrangeActions = viewModel.arranger,
         )
@@ -121,6 +124,7 @@ internal fun ExploreContent(
     onTilesShown: (SubjectType, String, List<ExploreTile>) -> Unit,
     onSubjectClick: (Int) -> Unit,
     onOpenSearch: (criteria: SearchCriteria, title: String?, openFilters: Boolean) -> Unit,
+    onOpenShelfSearch: OpenShelfSearch,
     onOpenCalendar: () -> Unit,
     /** 整理模式：长按货架标题进入、整理列表里的排序移除编辑。 */
     arrangeActions: ArrangeListActions,
@@ -208,6 +212,8 @@ internal fun ExploreContent(
                                     onTilesShown = onTilesShown,
                                     onSubjectClick = onSubjectClick,
                                     onOpenSearch = onOpenSearch,
+                                    onOpenShelfSearch = onOpenShelfSearch,
+                                    resumable = state.resumable,
                                     onOpenCalendar = onOpenCalendar,
                                     onArrange = arrangeActions::enter,
                                     modifier = Modifier.testTag("explore_list_${type.name}"),
@@ -233,6 +239,7 @@ private const val WORKS_SHELF = "works_shelf"
  */
 @Composable
 private fun ExploreTypePage(
+    resumable: Set<ShelfKey>?,
     type: SubjectType,
     layout: ExploreLayout,
     typeContent: ExploreTypeContent,
@@ -240,6 +247,7 @@ private fun ExploreTypePage(
     onTilesShown: (SubjectType, String, List<ExploreTile>) -> Unit,
     onSubjectClick: (Int) -> Unit,
     onOpenSearch: (criteria: SearchCriteria, title: String?, openFilters: Boolean) -> Unit,
+    onOpenShelfSearch: OpenShelfSearch,
     onOpenCalendar: () -> Unit,
     onArrange: () -> Unit,
     modifier: Modifier = Modifier,
@@ -300,6 +308,8 @@ private fun ExploreTypePage(
                             today = today,
                             onSubjectClick = onSubjectClick,
                             onOpenSearch = onOpenSearch,
+                            onOpenShelfSearch = onOpenShelfSearch,
+                            resumable = resumable,
                             onOpenCalendar = onOpenCalendar,
                             onArrange = onArrange,
                         )

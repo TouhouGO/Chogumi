@@ -141,7 +141,7 @@ fun SectionHeaderSkeleton(
  * 不取 containment.md:201 的「48dp 图标」——该值与图标按钮尺寸体系不自洽。
  */
 @Composable
-private fun SeeAllArrowButton(
+fun SeeAllArrowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

@@ -56,6 +56,7 @@ import io.github.touhougo.chogumi.core.ui.common.navigation.VisibleArea
  * 顶栏不出来，等它落回原位、上面的正文重新露出来才照常出现（[TopBarHold]）。整摞（状态栏那一截、顶栏、吸在下面的条）任何时候都是页面底色，
  * 与正文同色、不随滚动换色，只靠柔边分层；最下面那条下沿出柔边，页面里没有吸顶条时就是顶栏自己（PinnedEdge.kt）。
  *
+ * [collapseTopBar] 关闭时顶栏固定，不接列表滚动或顶栏拖动。聊天室的倒序列表要让消息与输入区共用稳定的视口。
  * [subtitle] 是标题下面一行小字（首页的日期）；给了 [titleLink] 时不用。
  *
  * [titleLink] 给了时标题是这一页上级的去处（帖子页的小组、作品）：[title] 是上级的名字，见 [TitleLink]。
@@ -78,6 +79,7 @@ fun PageScaffold(
     bottomBar: @Composable () -> Unit = {},
     contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
     modifier: Modifier = Modifier,
+    collapseTopBar: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(
@@ -104,7 +106,7 @@ fun PageScaffold(
         barState.contentOffset = 0f
     }) {
         Scaffold(
-            modifier = modifier.nestedScroll(barScroll),
+            modifier = if (collapseTopBar) modifier.nestedScroll(barScroll) else modifier,
             contentWindowInsets = contentWindowInsets,
             topBar = {
                 TopAppBar(
@@ -131,7 +133,7 @@ fun PageScaffold(
                     actions = actions,
                     modifier = Modifier.onSizeChanged { barHeight = it.height },
                     colors = pageBarColors(),
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = scrollBehavior.takeIf { collapseTopBar },
                 )
             },
             floatingActionButton = floatingActionButton ?: {},

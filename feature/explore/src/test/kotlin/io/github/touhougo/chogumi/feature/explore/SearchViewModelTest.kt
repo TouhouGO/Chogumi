@@ -12,14 +12,21 @@ import io.github.touhougo.chogumi.core.data.repository.FaultableExploreShelfDao
 import io.github.touhougo.chogumi.core.data.repository.FakeRecentSearchDao
 import io.github.touhougo.chogumi.core.data.repository.FakeSubjectDao
 import io.github.touhougo.chogumi.core.data.repository.FakeTagCatalogDao
+import io.github.touhougo.chogumi.core.data.repository.MutableTestNsfwFilter
+import io.github.touhougo.chogumi.core.data.repository.PreferencesRepository
 import io.github.touhougo.chogumi.core.data.repository.SearchRepository
 import io.github.touhougo.chogumi.core.data.repository.TagCatalogRepository
 import io.github.touhougo.chogumi.core.data.repository.TestMain
+import io.github.touhougo.chogumi.core.data.repository.TestSearchHistoryPreferences
 import io.github.touhougo.chogumi.core.data.repository.WAIT_BUDGET_MS
 import io.github.touhougo.chogumi.core.data.repository.awaitUntil
 import io.github.touhougo.chogumi.core.data.repository.testNsfwFilter
 import io.github.touhougo.chogumi.core.data.repository.testSearchRepository
 import io.github.touhougo.chogumi.core.data.repository.testTagCatalogRepository
+import io.github.touhougo.chogumi.core.data.repository.testTokenStore
+import io.github.touhougo.chogumi.core.data.token.TokenStore
+import io.github.touhougo.chogumi.core.data.util.CacheTtl
+import io.github.touhougo.chogumi.core.foundation.AppClock
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.testing.testAppTime
 import io.github.touhougo.chogumi.core.model.PinnedShelf
@@ -30,6 +37,8 @@ import io.github.touhougo.chogumi.core.model.SearchDimensionOption
 import io.github.touhougo.chogumi.core.model.SearchFilters
 import io.github.touhougo.chogumi.core.model.SearchScope
 import io.github.touhougo.chogumi.core.model.SearchSort
+import io.github.touhougo.chogumi.core.model.ShelfKey
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TagFilter
 import io.github.touhougo.chogumi.core.model.TagSource
@@ -38,6 +47,7 @@ import io.github.touhougo.chogumi.core.model.availableSorts
 import io.github.touhougo.chogumi.core.model.effectiveSort
 import io.github.touhougo.chogumi.core.model.isTagBrowse
 import io.github.touhougo.chogumi.core.model.pickWord
+import io.github.touhougo.chogumi.core.model.presetKey
 import io.github.touhougo.chogumi.core.model.searchDimensionsFor
 import io.github.touhougo.chogumi.core.model.shelfPresetOf
 import io.github.touhougo.chogumi.core.model.tagSearchCriteria
@@ -72,6 +82,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -209,12 +220,27 @@ class SearchViewModelTest {
         val searchPaths: List<String>,
         /** 再打开一次搜索页：同一个仓库、同一个假服务端上的新 ViewModel。 */
         val reopen: (SearchCriteria?) -> SearchViewModel,
-    )
+        val openShelf: (SearchCriteria, ShelfVisit) -> SearchViewModel,
+        val repository: SearchRepository,
+        val preferences: PreferencesRepository,
+        val tokens: TokenStore,
+        val clock: AppClock,
+    ) {
+        suspend fun waitForRecord(criteria: SearchCriteria) {
+            val key = ShelfKey(checkNotNull(criteria.subjectType), "custom:1", criteria.presetKey())
+            withTimeout(WAIT_BUDGET_MS) {
+                repository.shelfBrowsing.available(flowOf(clock.nowMillis())).first { key in it.orEmpty() }
+            }
+        }
+    }
 
     private fun makeViewModel(
         total: Int = 40,
         missing: Set<Int> = emptySet(),
         seed: SearchCriteria? = null,
+        clock: AppClock = AppClock.SYSTEM,
+        visibility: MutableTestNsfwFilter? = null,
+        browsing: TestSearchHistoryPreferences = TestSearchHistoryPreferences(),
         openFilters: Boolean = false,
         catalogDao: FakeTagCatalogDao? = null,
         /** 探索页布局（图钉写在这里）；不测图钉的用例给一份空表。 */
@@ -348,12 +374,22 @@ class SearchViewModelTest {
         val client = resources.apiClient(engine)
         val recentSearchDao = FakeRecentSearchDao()
         val subjectDao = FakeSubjectDao()
-        val repo = testSearchRepository(resources, SubjectApi(client), NextApi(client), subjectDao, recentSearchDao, testNsfwFilter(resources))
-        val open = { criteria: SearchCriteria? ->
-            SearchViewModel(repo, tagCatalogFor(client, catalogDao ?: FakeTagCatalogDao()), layoutRepository, testAppTime(System.currentTimeMillis()), StillCollectionMarker(), StillCollectionEditing(), criteria, openFilters = openFilters).also { viewModels += it }
-        }
+        val tokens = testTokenStore(resources)
+        val preferences = PreferencesRepository(TestSearchHistoryPreferences())
+        val repo = testSearchRepository(
+            resources, SubjectApi(client), NextApi(client), subjectDao, recentSearchDao,
+            visibility?.nsfwFilter ?: testNsfwFilter(resources), tokenStore = tokens, clock = clock, shelfPreferences = browsing,
+            preferences = preferences,
+        )
+        fun open(criteria: SearchCriteria?, shelf: ShelfVisit? = null) = SearchViewModel(
+            repo, tagCatalogFor(client, catalogDao ?: FakeTagCatalogDao()), layoutRepository, testAppTime(clock.nowMillis()),
+            StillCollectionMarker(), StillCollectionEditing(), criteria, openFilters = openFilters, shelf = shelf,
+        ).also { viewModels += it }
         // 并发取页使各页返回顺序不定，暴露按偏移排序的实时视图（各批偏移递增不重叠，故排序 == 按批推进）。
-        return VmFixture(open(seed), SortedLiveView(requestedOffsets), capturedBodies, recentSearchDao, searchPaths, open)
+        return VmFixture(
+            open(seed), SortedLiveView(requestedOffsets), capturedBodies, recentSearchDao, searchPaths,
+            { open(it) }, ::open, repo, preferences, tokens, clock,
+        )
     }
 
     /**
@@ -375,6 +411,251 @@ class SearchViewModelTest {
         subjectType = type,
         filters = SearchFilters(tags = listOf(TagFilter.Public(value))),
     )
+
+    private suspend fun VmFixture.browse(criteria: SearchCriteria, anchor: Int, pages: Int = 1): SearchViewModel {
+        preferences.setExploreResume(true)
+        val vm = openShelf(criteria, ShelfVisit("custom:1", resume = false))
+        awaitUntil("自建模块第一页") { vm.uiState.value.results.items.isNotEmpty() }
+        repeat(pages - 1) {
+            vm.loadMore()
+            awaitUntil("自建模块续取") { !vm.uiState.value.results.isLoadingMore }
+        }
+        vm.onShelfPosition(vm.uiState.value.generation, anchor)
+        waitForRecord(criteria)
+        return vm
+    }
+
+    @Test
+    fun 默认不记录_关闭后旧路由不能恢复且在屏页面停止保存_开启后仍能接上未过期的进度() = runBlocking(main.dispatcher) {
+        val records = TestSearchHistoryPreferences()
+        val fixture = makeViewModel(total = page, browsing = records)
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        suspend fun openWhenDisabled(resume: Boolean) {
+            val vm = fixture.openShelf(criteria, ShelfVisit("custom:1", resume))
+            awaitUntil("按普通搜索打开") { !vm.uiState.value.results.isLoading }
+            assertEquals(0, vm.uiState.value.results.items.first().id)
+            assertNull(vm.uiState.value.shelfPosition)
+            assertNull(vm.failures.current.value)
+            vm.onShelfPosition(vm.uiState.value.generation, 35)
+        }
+        openWhenDisabled(resume = false)
+        assertTrue(records.data.first().asMap().isEmpty())
+
+        val reading = fixture.browse(criteria, 60)
+        val before = records.data.first()
+        fixture.preferences.setExploreResume(false)
+        openWhenDisabled(resume = true)
+        val jobs = reading.viewModelScope.coroutineContext.job.children.toSet()
+        reading.onShelfPosition(reading.uiState.value.generation, 80)
+        reading.viewModelScope.coroutineContext.job.children.filter { it !in jobs }.toList().joinAll()
+        assertEquals(before, records.data.first())
+
+        fixture.preferences.setExploreResume(true)
+        val restored = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("重新启用时找回有效进度") { !restored.uiState.value.results.isLoading }
+        assertEquals(60, restored.uiState.value.shelfPosition?.anchor)
+    }
+
+    @Test
+    fun 关闭后旧列表翻页发现顺序变化也不再改写本地进度() = runBlocking(main.dispatcher) {
+        var base = 0
+        val fixture = makeViewModel(total = page * 2, idBaseResolver = { base })
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        fixture.browse(criteria, 60)
+        val visit = ShelfVisit("custom:1", resume = true)
+        val old = fixture.openShelf(criteria, visit)
+        awaitUntil("已恢复旧列表") { !old.uiState.value.results.isLoading }
+        assertEquals(60, old.uiState.value.shelfPosition?.anchor)
+
+        fixture.preferences.setExploreResume(false)
+        base = 1000
+        val jobs = resources.scope.coroutineContext.job.children.toSet()
+        old.loadMore()
+        awaitUntil("旧列表核对完续取位置") { !old.uiState.value.results.isLoadingMore }
+        assertEquals(true, old.uiState.value.shelfPosition?.changed)
+        resources.scope.coroutineContext.job.children.filter { it !in jobs }.toList().joinAll()
+
+        base = 0
+        fixture.preferences.setExploreResume(true)
+        val restored = fixture.openShelf(criteria, visit)
+        awaitUntil("再次打开") { !restored.uiState.value.results.isLoading }
+        assertEquals(60, restored.uiState.value.shelfPosition?.anchor)
+    }
+
+    @Test
+    fun 自建模块退出重进按作品恢复并按原游标续取_普通搜索与箭头保持从头() = runBlocking(main.dispatcher) {
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        val fixture = makeViewModel(total = page * 3, missing = setOf(10, page + 1))
+        val before = fixture.browse(criteria, 135, pages = 2).uiState.value.results
+        val normal = fixture.reopen(criteria)
+        val arrow = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = false))
+        awaitUntil("普通入口和原箭头都从首页打开") { !normal.uiState.value.results.isLoading && !arrow.uiState.value.results.isLoading }
+        assertNull(normal.uiState.value.shelfPosition)
+        assertNull(arrow.uiState.value.shelfPosition?.anchor)
+        assertEquals(page - 1, arrow.uiState.value.results.items.size)
+        assertEquals(arrow.uiState.value.results, normal.uiState.value.results)
+        normal.onShelfPosition(normal.uiState.value.generation, 30)
+        arrow.viewModelScope.coroutineContext.job.cancel()
+
+        val vm = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("本地顺序已还原") { !vm.uiState.value.results.isLoading }
+        val restored = vm.uiState.value
+        assertEquals(135, restored.shelfPosition?.anchor)
+        assertEquals(before.items.map { it.id }, restored.results.items.map { it.id })
+        assertEquals(page * 2, restored.results.nextOffset)
+        assertEquals(listOf(0, page), fixture.requestedOffsets, "到此不重放任何请求")
+        vm.onShelfRestored(restored.generation)
+        assertNull(vm.uiState.value.shelfPosition?.anchor)
+        vm.loadMore()
+        awaitUntil("核对最后一批再续取") { !vm.uiState.value.results.isLoadingMore }
+        assertEquals(listOf(0, page, page, 2 * page), fixture.requestedOffsets)
+        assertEquals(page * 3 - 2, vm.uiState.value.results.items.size)
+        assertFalse(vm.uiState.value.results.hasMore)
+    }
+
+    @Test
+    fun 滚回首排只清掉当前模块进度_再次下滑仍能继续浏览() = runBlocking(main.dispatcher) {
+        val fixture = makeViewModel(total = page)
+        val anime = typedTag("科幻", SubjectType.ANIME)
+        val book = typedTag("科幻", SubjectType.BOOK)
+        fixture.browse(anime, 30)
+        val vm = fixture.browse(book, 1060)
+        val state = vm.uiState.value
+        val jobs = vm.viewModelScope.coroutineContext.job.children.toSet()
+        vm.onShelfPosition(state.generation, state.results.items.first().id)
+        vm.viewModelScope.coroutineContext.job.children.filter { it !in jobs }.toList().joinAll()
+        assertEquals(
+            setOf(ShelfKey(SubjectType.ANIME, "custom:1", anime.presetKey())),
+            fixture.repository.shelfBrowsing.available(flowOf(fixture.clock.nowMillis())).first(),
+        )
+
+        vm.onShelfPosition(state.generation, 1040)
+        fixture.waitForRecord(book)
+        val reopened = fixture.openShelf(book, ShelfVisit("custom:1", resume = true))
+        awaitUntil("按新位置恢复") { !reopened.uiState.value.results.isLoading }
+        assertEquals(1040, reopened.uiState.value.shelfPosition?.anchor)
+    }
+
+    @Test
+    fun 退出后立即点继续应等到旧页面最后一次保存完成() = runBlocking(main.dispatcher) {
+        val fixture = makeViewModel(total = page)
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        val previous = fixture.browse(criteria, 20)
+        val generation = previous.uiState.value.generation
+        previous.onShelfPosition(generation, 40)
+        previous.onShelfPosition(generation, 60)
+        previous.viewModelScope.coroutineContext.job.cancel()
+        val current = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("退出后立即重开") { !current.uiState.value.results.isLoading }
+        assertEquals(60, current.uiState.value.shelfPosition?.anchor)
+        assertEquals(listOf(0), fixture.requestedOffsets)
+    }
+
+    @Test
+    fun 条目缓存缺失时从首页打开并清掉不可恢复的记录() = runBlocking(main.dispatcher) {
+        val entries = TestSearchHistoryPreferences()
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        makeViewModel(total = page * 2, browsing = entries).browse(criteria, 135, pages = 2)
+        // 保留浏览记录，用一份空条目表重新打开，模拟本地条目被清理。
+        val cleared = makeViewModel(total = page * 2, browsing = entries)
+        cleared.preferences.setExploreResume(true)
+        val vm = cleared.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("重新加载第一页") { !vm.uiState.value.results.isLoading }
+        assertNull(vm.uiState.value.shelfPosition?.anchor)
+        assertEquals((0 until page).toList(), vm.uiState.value.results.items.map { it.id })
+        assertEquals(listOf(0), cleared.requestedOffsets)
+        assertNotNull(vm.failures.current.value)
+        withTimeout(WAIT_BUDGET_MS) {
+            cleared.repository.shelfBrowsing.available(flowOf(cleared.clock.nowMillis())).first { it?.isEmpty() == true }
+        }
+        Unit
+    }
+
+    @Test
+    fun 核对末批断网不丢列表与下一游标_页脚重试成功后才衔接() = runBlocking(main.dispatcher) {
+        var offline = false
+        val fixture = makeViewModel(total = page * 2, onIntercept = {
+            if (offline) throw IOException("离线")
+            null
+        })
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        val original = fixture.browse(criteria, 50).uiState.value.results
+        offline = true
+        val vm = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("离线恢复") { !vm.uiState.value.results.isLoading }
+        assertEquals(50, vm.uiState.value.shelfPosition?.anchor)
+        assertEquals(listOf(0), fixture.requestedOffsets)
+        vm.loadMore()
+        awaitUntil("续取失败") { !vm.uiState.value.results.isLoadingMore }
+        val failed = vm.uiState.value.results
+        assertNotNull(failed.loadMoreError)
+        assertEquals(original.items.map { it.id }, failed.items.map { it.id })
+        assertEquals(original.nextOffset, failed.nextOffset)
+        assertEquals(false, vm.uiState.value.shelfPosition?.changed)
+        offline = false
+        vm.loadMore()
+        awaitUntil("页脚重试") { !vm.uiState.value.results.isLoadingMore }
+        assertNull(vm.uiState.value.results.loadMoreError)
+        assertEquals((0 until page * 2).toList(), vm.uiState.value.results.items.map { it.id })
+    }
+
+    @Test
+    fun 续取边界改变保留已看部分并允许从头重新加载() = runBlocking(main.dispatcher) {
+        var base = 0
+        val fixture = makeViewModel(total = page * 3, idBaseResolver = { base })
+        val criteria = typedTag("机战", SubjectType.ANIME)
+        fixture.browse(criteria, 50)
+        val vm = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
+        awaitUntil("恢复完成") { !vm.uiState.value.results.isLoading }
+        base = 1000
+        vm.loadMore()
+        awaitUntil("核对完成") { !vm.uiState.value.results.isLoadingMore }
+        assertEquals(true, vm.uiState.value.shelfPosition?.changed)
+        assertFalse(vm.uiState.value.results.hasMore)
+        assertEquals((0 until page).toList(), vm.uiState.value.results.items.map { it.id })
+        assertEquals(listOf(0, 0), fixture.requestedOffsets)
+        vm.onRetry()
+        awaitUntil("刷新列表") { !vm.uiState.value.results.isLoading }
+        assertEquals(false, vm.uiState.value.shelfPosition?.changed)
+        assertEquals(1000, vm.uiState.value.results.items.first().id)
+    }
+
+    @Test
+    fun 筛选排序编号账号或可见性改变及七天到期均不能恢复旧位置() = runBlocking(main.dispatcher) {
+        var now = 1_800_000_000_000L
+        val visibility = MutableTestNsfwFilter(resources)
+        val fixture = makeViewModel(total = page, clock = { now }, visibility = visibility)
+        val criteria = typedTag("科幻", SubjectType.ANIME)
+        val old = fixture.browse(criteria, 60)
+        val generation = old.uiState.value.generation
+        old.onSortChange(SearchSort.RANK)
+        awaitUntil("切换排序") { !old.uiState.value.results.isLoading }
+        old.onShelfPosition(generation, 40)
+        old.onShelfPosition(old.uiState.value.generation, 40)
+        assertNull(old.uiState.value.shelfPosition)
+
+        suspend fun checkPosition(expected: Int?, seed: SearchCriteria = criteria, id: String = "custom:1") {
+            val next = fixture.openShelf(seed, ShelfVisit(id, resume = true))
+            awaitUntil("重新打开货架") { !next.uiState.value.results.isLoading }
+            assertEquals(expected, next.uiState.value.shelfPosition?.anchor)
+            assertTrue(next.uiState.value.results.items.isNotEmpty())
+            if (expected == null) assertNotNull(next.failures.current.value)
+        }
+        checkPosition(null, id = "custom:2")
+        checkPosition(null, typedTag("治愈", SubjectType.ANIME))
+        checkPosition(null, criteria.copy(sort = SearchSort.RANK))
+        checkPosition(null, typedTag("科幻", SubjectType.BOOK))
+        visibility.set(true)
+        checkPosition(null)
+        visibility.set(false)
+        checkPosition(60)
+        fixture.tokens.completeSession(fixture.tokens.beginSession("another"), 999, "another")
+        checkPosition(null)
+        fixture.tokens.clear()
+        checkPosition(60)
+        now += CacheTtl.SHELF_BROWSING
+        checkPosition(null)
+    }
 
     @Test
     fun `每个搜索页各有一条提示通道 上一页没看到的提示不会出现在下一页`() = runBlocking(main.dispatcher) {

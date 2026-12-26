@@ -13,6 +13,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,9 +43,12 @@ internal fun ChatInput(
     hint: String,
     enabled: Boolean,
     send: Gated<() -> Unit>,
+    sendEnabled: Boolean = true,
     maxLength: Int? = null,
     focus: FocusRequester = remember { FocusRequester() },
+    hasAttachment: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var smileys by remember { mutableStateOf(false) }
@@ -52,11 +58,13 @@ internal fun ChatInput(
         Row(
             modifier = Modifier.padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (header == null) Alignment.CenterVertically else Alignment.Bottom,
         ) {
             FormTextField(
                 state = body,
-                modifier = Modifier.weight(1f).focusRequester(focus),
+                modifier = Modifier.weight(1f),
+                inputModifier = Modifier.focusRequester(focus),
+                header = header,
                 placeholder = hint,
                 enabled = enabled,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
@@ -82,7 +90,16 @@ internal fun ChatInput(
                 },
                 trailingIcon = trailing,
             )
-            FilledIconButton(onClick = send.action, enabled = enabled && !over && body.text.isNotBlank()) {
+            // 在页面基色上合成禁用色，保留私信的原有明暗，隔开聊天室壁纸。
+            val sendColors = IconButtonDefaults.filledIconButtonColors()
+            FilledIconButton(
+                onClick = send.action,
+                modifier = if (header == null) Modifier else Modifier.padding(bottom = 4.dp),
+                colors = sendColors.copy(
+                    disabledContainerColor = sendColors.disabledContainerColor.compositeOver(MaterialTheme.colorScheme.surface),
+                ),
+                enabled = enabled && sendEnabled && !over && (body.text.isNotBlank() || hasAttachment),
+            ) {
                 Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
             }
         }

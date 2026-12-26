@@ -8,6 +8,61 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 已到最早一条的历史被新消息挤出后能再次向前加载() {
+        fun row(id: Long) = DollarsMessage("$id", 42, "小野", null, id, "消息$id", false, roomId = id)
+        val all = DollarsHistory((1L..500L).map(::row), connected = true, oldestReached = true)
+        assertEquals(all, all.merge(listOf(row(500))))
+        val trimmed = all.merge(listOf(row(501)))
+        assertEquals(2L, trimmed.messages.first().roomId)
+        assertFalse(trimmed.oldestReached)
+        val restored = trimmed.merge(listOf(row(1)), older = true)
+        assertEquals(1L, restored.messages.first().roomId)
+        assertEquals(501L, restored.cursor)
+    }
+
+    @Test
+    fun 删除通知能遮住原站副本并挡住重叠回读() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "已删除", true)
+        val other = site.copy(uid = 43)
+        val gone = site.copy(body = "", roomId = 7, removed = true)
+        val next = DollarsHistory().merge(listOf(site, other)).merge(listOf(gone))
+        assertEquals(listOf(other), next.messages.filterNot { it.removed })
+        assertEquals(next, next.merge(listOf(site, other)))
+        assertNull(next.resolve(7))
+        assertEquals(7L, next.cursor)
+    }
+
+    @Test
+    fun 已有组件编号时只遮住删除的那一句() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "甲", true)
+        val second = site.copy(body = "乙")
+        val mapped = site.copy(roomId = 7)
+        val gone = mapped.copy(body = "", removed = true)
+        val first = DollarsHistory().merge(listOf(mapped, second)).merge(listOf(gone, gone))
+        val replayed = first.merge(listOf(site, second))
+        assertEquals(listOf(second), replayed.messages.filterNot { it.removed })
+        assertEquals(first, replayed)
+        val both = replayed.merge(listOf(second.copy(roomId = 8), gone.copy(roomId = 8)))
+        assertEquals(emptyList<DollarsMessage>(), both.merge(listOf(site, second)).messages.filterNot { it.removed })
+        assertEquals(8L, both.cursor)
+    }
+
+    @Test
+    fun 组件回填不能改变原站身份且同号的两句都保留() {
+        val a = DollarsMessage("site", 7, "用户", null, 123, "早", false)
+        val b = a.copy(body = "晚")
+        val mapped = a.copy(roomId = 42)
+        val room = DollarsHistory().merge(listOf(a, b)).merge(listOf(mapped, mapped))
+        assertEquals(listOf(mapped, b), room.messages)
+        assertEquals("@小野 你好", b.copy(body = "[user=42]小野[/user] 你好").preview)
+        assertEquals("听听", b.copy(body = "听听\n[audio]https://up.ry.mk/test.m4a[/audio]").displayBody)
+        assertNull(b.copy(body = "[mask][audio]https://up.ry.mk/test.m4a[/audio][/mask]").audioUrl)
+        assertEquals(mapped, room.resolve(42))
+        assertNull(room.resolve(123))
+        assertEquals("[剧透内容已隐藏]", b.copy(body = "[mask]秘密[/mask]").preview)
+    }
+
+    @Test
     fun 零号消息没有用户入口但正常去重和推进游标() {
         val author = DollarsMessage("a", 42, "小野", null, 100, "前", false)
         val bot = DollarsMessage("bot_1", 0, "Bangumi娘", null, 101, "通知", false)
@@ -18,7 +73,7 @@ class DollarsMessageTest {
         assertEquals("Bangumi娘", bot.name)
         assertEquals(listOf(author, bot), next.messages)
         assertEquals(100L, next.since)
-        assertFalse(next.confirms(previous, "通知"))
+        assertFalse(next.confirmation(previous.seenPosts("通知"), "通知") != null)
     }
 
     @Test

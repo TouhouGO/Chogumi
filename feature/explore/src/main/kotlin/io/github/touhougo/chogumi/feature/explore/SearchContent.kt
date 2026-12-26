@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -323,11 +326,15 @@ private fun SearchResultsGrid(
     val list = resultsView.list
     val isActive = state.form.isActive()
 
+    // 新一轮搜索后回到顶部。详情返回、旋转时仍沿用当前网格的位置。
+    val grid = rememberOrderedGridState(state.generation)
+    if (state.shelfPosition != null && state.results.items.isNotEmpty()) {
+        ShelfPositionEffect(grid, state, actions)
+    }
     ContentGrid(
         cell = resultsView.cell,
         modifier = modifier.fillMaxSize(),
-        // 新一轮搜索后列表回到顶部：只看 generation（不看草稿），详情返回 / 旋转时 generation 不变，不跳。
-        state = rememberOrderedGridState(state.generation),
+        state = grid,
         // 底部为类型 FAB 让出空间（测量依据见 FabClearance）。顶部 16dp 见排序条处的说明。
         top = 16.dp,
         bottom = FabClearance,
@@ -392,7 +399,7 @@ private fun SearchResultsGrid(
             }
         } else {
             when (resultsView) {
-                is SearchResultsView.Subjects -> items(resultsView.list.items, key = { "subject-${it.id}" }) { subject ->
+                is SearchResultsView.Subjects -> items(resultsView.list.items, key = { it.id }) { subject ->
                     SubjectCardVertical(subject, onSubjectClick)
                 }
                 is SearchResultsView.Characters -> items(resultsView.list.items, key = { "character-${it.id}" }) { character ->
@@ -424,8 +431,43 @@ private fun SearchResultsGrid(
                 }
             }
 
-            loadMoreFooter(list, actions::loadMore, searchEndText)
+            if (state.shelfPosition?.changed == true) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "shelf-changed") {
+                    TextButton(onClick = actions::onRetry) { Text(stringResource(R.string.explore_resume_changed)) }
+                }
+            } else {
+                loadMoreFooter(list, actions::loadMore, searchEndText)
+            }
         }
+    }
+}
+
+/** 按作品定位，列数变化也能找回同一部。未滚动就离开时保留原有进度。 */
+@Composable
+private fun ShelfPositionEffect(grid: LazyGridState, state: SearchUiState, actions: SearchActions) {
+    val generation = state.generation
+    val anchor = state.shelfPosition?.anchor
+    if (anchor != null) {
+        LaunchedEffect(grid, anchor) {
+            val index = state.results.items.indexOfFirst { it.id == anchor }
+            if (index >= 0) grid.requestScrollToItem(index + if (state.validationErrors.isEmpty()) 0 else 1)
+            actions.onShelfRestored(generation)
+        }
+    }
+    fun save() {
+        // 作品以 id 为键，提示、骨架和页脚的键都是字符串。
+        val id = grid.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { it.key as? Int } ?: return
+        actions.onShelfPosition(generation, id)
+    }
+    LaunchedEffect(grid, generation, actions) {
+        var moved = false
+        snapshotFlow { grid.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && moved) save()
+            moved = scrolling
+        }
+    }
+    DisposableEffect(grid, generation, actions) {
+        onDispose { if (grid.isScrollInProgress) save() }
     }
 }
 
@@ -437,6 +479,7 @@ private fun SearchUiState.previewOf(sort: SearchSort): SearchUiState = copy(
     form = form.copy(applied = form.applied.copy(sort = sort)),
     validationErrors = emptyList(),
     results = PagedList(isLoading = true),
+    shelfPosition = null,
 )
 
 /** 没有可选排序时唯一那一页的页键与测试标签。 */
