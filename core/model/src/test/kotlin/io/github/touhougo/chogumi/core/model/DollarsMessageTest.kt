@@ -8,6 +8,51 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 改回原文后再撤回也保留同秒同号的另一条原站消息() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true)
+        val other = site.copy(body = "同秒另一条")
+        val original = site.copy(roomId = 7)
+        val edited = original.copy(body = "修改", edited = true)
+        val restored = original.copy(edited = true)
+        val history = DollarsHistory().merge(listOf(original, other)).merge(listOf(edited))
+        val next = history.merge(listOf(restored)).merge(listOf(site, other))
+        assertEquals(listOf(restored, other), next.messages)
+        val gone = original.copy(body = "", removed = true)
+        assertEquals(listOf(gone, other), next.merge(listOf(gone)).merge(listOf(site, other)).messages)
+    }
+
+    @Test
+    fun 两次轮询之间改回原文只收到编辑标记也保留同秒其他消息() {
+        val original = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true, roomId = 7)
+        val other = original.copy(roomId = null, body = "同秒另一条")
+        val restored = original.copy(edited = true)
+        val next = DollarsHistory().merge(listOf(original)).merge(listOf(restored)).merge(listOf(other))
+        assertEquals(listOf(restored, other), next.messages)
+    }
+
+    @Test
+    fun 首次读到已编辑消息再编辑后原站回读不显示原文() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true)
+        val edited = site.copy(roomId = 7, body = "第一次修改", edited = true)
+        val other = site.copy(roomId = 8, body = "同秒另一条")
+        val history = DollarsHistory().merge(listOf(edited, other))
+        val revised = edited.copy(body = "第二次修改")
+        val next = history.merge(listOf(revised)).merge(listOf(site))
+        assertEquals(listOf(revised, other), next.messages)
+    }
+
+    @Test
+    fun 首次读到已编辑消息再撤回后原站回读不恢复消息() {
+        val site = DollarsMessage("reuse", 42, "小野", null, 100, "原文", true)
+        val edited = site.copy(roomId = 7, body = "修改", edited = true)
+        val history = DollarsHistory().merge(listOf(edited)).merge(listOf(site))
+        val gone = edited.copy(body = "", removed = true, edited = false)
+        val next = history.merge(listOf(gone)).merge(listOf(site))
+        assertEquals(listOf(gone), next.messages)
+        assertNull(next.resolve(7))
+    }
+
+    @Test
     fun 已到最早一条的历史被新消息挤出后能再次向前加载() {
         fun row(id: Long) = DollarsMessage("$id", 42, "小野", null, id, "消息$id", false, roomId = id)
         val all = DollarsHistory((1L..500L).map(::row), connected = true, oldestReached = true)

@@ -15,4 +15,5 @@ data class DollarsRow(
     val replyTo: Long? = null,
     val reactions: Map<Int, DollarsReactionRow> = emptyMap(),
     val removed: Boolean = false,
+    val edited: Boolean = false,
 )

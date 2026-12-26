@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
@@ -36,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.foundation.Load
@@ -47,6 +49,8 @@ import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.common.LocalAppFeatures
 import io.github.touhougo.chogumi.core.ui.common.LoginGate
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
+import io.github.touhougo.chogumi.core.ui.composables.AppDropdownMenu
+import io.github.touhougo.chogumi.core.ui.composables.AppMenuItem
 import io.github.touhougo.chogumi.core.ui.composables.EmptyLine
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import io.github.touhougo.chogumi.core.ui.composables.PageScaffold
@@ -72,14 +76,54 @@ fun DollarsScreen(
     val owner = LocalLifecycleOwner.current
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(owner, isLoggedIn, attempt, model, state.notes.enhanced) {
-        if (isLoggedIn) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.watch() }
+        if (isLoggedIn) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { model.observePresence() }
+            model.watch()
+        }
     }
     DollarsPage(state, model.failures, rememberLoginGate(isLoggedIn, onLogin), onBack, onUserClick, { attempt++ }, onSubject, model::handle, model::voice)
 }
 
 private class SubmittedDraft(val pending: PendingDraft, val file: ByteArray?)
 
-internal enum class Panel { Options, Search, Attach, Authorize, Consent, Blocked, Saved, Media }
+internal enum class Panel { Options, Search, Authorize, Consent, Blocked, Saved, Media }
+
+@Composable
+private fun AttachmentMenu(
+    enabled: Boolean,
+    connected: Boolean,
+    masked: Boolean,
+    media: RoomMedia,
+    onToggleMask: () -> Unit,
+    onConnect: () -> Unit,
+) {
+    var expanded by remember(enabled) { mutableStateOf(false) }
+    val dismiss = { expanded = false }
+    // 菜单以加号自己的触控区为锚点，位置随输入区和软键盘一起变化。
+    Box {
+        FilledTonalIconButton(enabled = enabled, onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add))
+        }
+        AppDropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
+            val canAttach = connected && !media.recording
+            AppMenuItem(stringResource(R.string.dollars_choose_image), dismiss, icon = R.drawable.image_24, enabled = canAttach) {
+                media.choosePhoto()
+            }
+            AppMenuItem(stringResource(R.string.dollars_record), dismiss, icon = R.drawable.mic_24, enabled = canAttach) {
+                media.startVoice()
+            }
+            AppMenuItem(
+                stringResource(if (masked) R.string.dollars_unmask else R.string.dollars_mask),
+                dismiss,
+                icon = if (masked) R.drawable.visibility_24 else R.drawable.visibility_off_24,
+                onClick = onToggleMask,
+            )
+            if (!connected) {
+                AppMenuItem(stringResource(R.string.dollars_connect_media), dismiss, icon = R.drawable.link_24, onClick = onConnect)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun DollarsPage(
@@ -154,7 +198,6 @@ internal fun DollarsPage(
     PageScaffold(
         title = stringResource(R.string.dollars_title),
         collapseTopBar = false,
-        subtitle = stringResource(R.string.dollars_public),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbar) },
         actions = {
@@ -203,8 +246,12 @@ internal fun DollarsPage(
                                 RoomReplyPreview(target, loading = history == null, jump = reader::jump) { edit { it.copy(reply = null) } }
                             }
                         },
-                        trailing = {
-                            IconButton(enabled = history != null, onClick = { panel = Panel.Attach }) { Icon(painterResource(R.drawable.add_24), stringResource(R.string.dollars_add)) }
+                        attachment = {
+                            AttachmentMenu(
+                                enabled = history != null, connected = state.connected, masked = mask, media = media,
+                                onToggleMask = { edit { it.copy(masked = !it.masked) } },
+                                onConnect = { panel = Panel.Consent },
+                            )
                         },
                     )
                 }
@@ -229,8 +276,11 @@ internal fun DollarsPage(
             }
         }
     }
+    state.editing?.let { message ->
+        RoomRevision(message, state, snackbar, event, covered = panel != null, authorize = { panel = Panel.Authorize })
+    }
     panel?.let { page ->
-        RoomPanel(page, state, rows, media, snackbar, event, open = { panel = it },
+        RoomPanel(page, state, rows, snackbar, event, open = { panel = it },
             onJump = { reader.jump(it.key); panel = null })
     }
     val author = rows.lastOrNull { it.uid == card.openId } ?: return

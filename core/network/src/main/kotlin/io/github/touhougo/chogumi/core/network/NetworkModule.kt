@@ -349,7 +349,7 @@ fun networkModule(
         createWebHttpClient(customizers = getAll())
     }
     single { WebSessionApi(get(named(WEB_CLIENT))) }
-    single { io.github.touhougo.chogumi.core.network.api.ReDollarsApi(get(named(WEB_CLIENT))) }
+    single { io.github.touhougo.chogumi.core.network.api.ReDollarsApi(get(named(WEB_CLIENT)), getAll()) }
     single { WebLoginApi(get(named(WEB_CLIENT)), authConfig) }
     single { PrivacyApi(get()) }
     single { TimelineApi(get()) }

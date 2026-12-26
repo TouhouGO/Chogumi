@@ -10,8 +10,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 
 /**
- * 账号离开（登出，或直接换到另一个账号）时清掉 WebView 的 Cookie 与网页存储。应用里的 WebView 只有发帖前的人机验证，
- * 它留下的是 Cloudflare 的 Cookie；留给下一个账号，Cloudflare 会把两个账号对上同一台设备。
+ * 登出或换号时清掉 WebView 的 Cookie 与网页存储，避免人机验证和 RD OAuth 的登录状态跨账号复用。
  */
 fun resetWebViewDataOnAccountDeparture(sessionState: Flow<SessionState>, scope: CoroutineScope) {
     scope.launch(Dispatchers.Main) {

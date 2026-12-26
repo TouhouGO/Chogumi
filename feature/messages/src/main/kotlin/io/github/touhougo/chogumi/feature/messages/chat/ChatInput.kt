@@ -2,6 +2,7 @@ package io.github.touhougo.chogumi.feature.messages.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,12 +48,32 @@ internal fun ChatInput(
     maxLength: Int? = null,
     focus: FocusRequester = remember { FocusRequester() },
     hasAttachment: Boolean = false,
+    attachment: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     var smileys by remember { mutableStateOf(false) }
     val over = maxLength != null && body.text.length > maxLength
+    val smileyButton: @Composable () -> Unit = {
+        IconButton(
+            enabled = enabled,
+            onClick = {
+                if (smileys) {
+                    focus.requestFocus()
+                    keyboard?.show()
+                } else {
+                    keyboard?.hide()
+                }
+                smileys = !smileys
+            },
+        ) {
+            Icon(
+                painterResource(if (smileys) R.drawable.keyboard_24 else R.drawable.mood_24),
+                stringResource(if (smileys) R.string.composer_keyboard else R.string.composer_smileys),
+            )
+        }
+    }
     BackHandler(enabled = smileys) { smileys = false }
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = ChogumiDimens.ScreenPadding)) {
         Row(
@@ -60,47 +81,35 @@ internal fun ChatInput(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = if (header == null) Alignment.CenterVertically else Alignment.Bottom,
         ) {
+            val buttonAlignment = if (header == null) Modifier else Modifier.padding(bottom = 4.dp)
+            if (attachment != null) Box(buttonAlignment) { attachment() }
             FormTextField(
                 state = body,
                 modifier = Modifier.weight(1f),
                 inputModifier = Modifier.focusRequester(focus),
+                shape = if (attachment == null) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge,
                 header = header,
                 placeholder = hint,
                 enabled = enabled,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                 isError = over,
-                leadingIcon = {
-                    IconButton(
-                        enabled = enabled,
-                        onClick = {
-                            if (smileys) {
-                                focus.requestFocus()
-                                keyboard?.show()
-                            } else {
-                                keyboard?.hide()
-                            }
-                            smileys = !smileys
-                        },
-                    ) {
-                        Icon(
-                            painterResource(if (smileys) R.drawable.keyboard_24 else R.drawable.mood_24),
-                            stringResource(if (smileys) R.string.composer_keyboard else R.string.composer_smileys),
-                        )
-                    }
-                },
-                trailingIcon = trailing,
+                leadingIcon = if (attachment == null) smileyButton else null,
+                trailingIcon = if (attachment == null) trailing else smileyButton,
             )
             // 在页面基色上合成禁用色，保留私信的原有明暗，隔开聊天室壁纸。
             val sendColors = IconButtonDefaults.filledIconButtonColors()
             FilledIconButton(
                 onClick = send.action,
-                modifier = if (header == null) Modifier else Modifier.padding(bottom = 4.dp),
+                modifier = buttonAlignment,
                 colors = sendColors.copy(
                     disabledContainerColor = sendColors.disabledContainerColor.compositeOver(MaterialTheme.colorScheme.surface),
                 ),
                 enabled = enabled && sendEnabled && !over && (body.text.isNotBlank() || hasAttachment),
             ) {
-                Icon(painterResource(R.drawable.arrow_upward_24), stringResource(R.string.composer_send))
+                Icon(
+                    painterResource(if (attachment == null) R.drawable.arrow_upward_24 else R.drawable.send_24),
+                    stringResource(R.string.composer_send),
+                )
             }
         }
         if (over) Text(stringResource(R.string.text_length_count, body.text.length, maxLength))

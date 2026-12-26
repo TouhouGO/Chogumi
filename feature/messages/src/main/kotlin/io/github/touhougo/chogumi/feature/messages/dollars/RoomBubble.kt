@@ -61,6 +61,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SkeletonText
 import io.github.touhougo.chogumi.core.ui.theme.isDark
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
+import io.github.touhougo.chogumi.core.ui.composables.MetaText
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleGap
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
@@ -227,9 +228,6 @@ internal fun TimedContent(
     }
 }
 
-@Composable
-private fun ownBubbleColor() = lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
-
 /** 新消息、待发和加载占位共用分组间距、组尾头像、圆角和底色。 */
 @Composable
 internal fun RoomRow(
@@ -252,7 +250,7 @@ internal fun RoomRow(
             topStart = if (starts) wide.topStart else joined,
             bottomStart = if (ends) MaterialTheme.shapes.small.bottomStart else joined,
         )
-        content(shape, if (mine) ownBubbleColor() else MaterialTheme.colorScheme.raisedContainer)
+        content(shape, if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.raisedContainer)
     }
 }
 
@@ -354,8 +352,13 @@ internal fun RoomBubble(
             ) {
                 TimedContent(author = {
                     if (!row.mine && line.starts) {
-                        Text(row.name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (row.uid in state.online.orEmpty()) {
+                            MetaText(parts = listOf(row.name, stringResource(R.string.dollars_online_user)), shrinkPart = 0,
+                                style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk())
+                        } else {
+                            Text(row.name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }, quote = {
                     if (row.replyTo != null) Quote(line.parent) { reader.follow(row.key, it) }
@@ -374,11 +377,12 @@ internal fun RoomBubble(
                 }, time = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (row.key in state.notes.saved) Text(stringResource(R.string.dollars_saved_label), style = MaterialTheme.typography.labelSmall)
-                        Text(line.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MetaText(parts = listOf(if (row.edited) stringResource(R.string.dollars_edited_time) else "", line.time),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 })
             }
-            if (picker.withActions) RoomActions(picker, row, state, event, react, onReply, onMention)
+            if (picker.withActions) RoomActions(picker, row, state, event, react, onReply, onMention, onAuthorize)
         }
     }
 }

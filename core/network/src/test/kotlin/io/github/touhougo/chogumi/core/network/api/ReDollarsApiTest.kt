@@ -18,6 +18,64 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class ReDollarsApiTest {
     @Test
+    fun oauthExchangesOnlyWithComponentAndRejectsOtherAccounts() = runBlocking {
+        val client = createWebHttpClient(MockEngine { req ->
+            assertEquals("rd.ry.mk", req.url.host)
+            assertNull(req.headers[HttpHeaders.Cookie])
+            when (req.url.encodedPath) {
+                "/api/v1/auth/token-login" -> {
+                    assertNull(req.headers[HttpHeaders.Authorization])
+                    assertEquals("""{"token":"popup"}""", req.body.toByteArray().decodeToString())
+                    respond("""{"status":true,"user":{"id":42},"token":"fixture"}""")
+                }
+                "/api/v1/auth/me" -> {
+                    assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
+                    respond("""{"status":true,"user":{"id":"42","nickname":"昵称"}}""")
+                }
+                else -> error("unexpected route")
+            }
+        }, emptyList())
+        client.use {
+            val api = ReDollarsApi(it)
+            assertFailsWith<FailureException> { api.exchange("popup", 7) }
+            assertEquals("昵称", api.authorize(api.exchange("popup", 42), 42))
+        }
+    }
+
+    @Test
+    fun presenceIsAnonymousByDefaultAndSupportsSnapshotAndUpdates() {
+        assertNull(presenceJoin(null))
+        assertNull(presenceJoin(0))
+        assertEquals("""{"type":"join","user":{"id":"42"}}""", presenceJoin(42))
+        assertEquals(mapOf(7 to true, 8 to false), presenceChanges(
+            """{"type":"presence_result","users":[{"id":"7","active":true},{"id":8,"active":false}]}""",
+        ))
+        assertEquals(mapOf(7 to false), presenceChanges("""{"type":"presence_update","user":{"id":"7","active":false}}"""))
+        assertTrue(presenceChanges("not-json").isEmpty())
+    }
+
+    @Test
+    fun editAndWithdrawUseComponentIdentityAndOnlyComponentAuthorization() = runBlocking {
+        val methods = mutableListOf<String>()
+        val client = createWebHttpClient(MockEngine { req ->
+            assertEquals("rd.ry.mk", req.url.host)
+            assertEquals("/api/v1/messages/31", req.url.encodedPath)
+            assertNull(req.headers[HttpHeaders.Cookie])
+            assertEquals("Bearer fixture", req.headers[HttpHeaders.Authorization])
+            methods.add(req.method.value)
+            if (req.method.value == "PUT") assertEquals("""{"content":"新正文"}""", req.body.toByteArray().decodeToString())
+            respond("""{"status":true}""")
+        }, emptyList())
+        client.use {
+            val api = ReDollarsApi(it)
+            assertFailsWith<FailureException> { api.edit(31, " ", "fixture") }
+            api.edit(31, " 新正文 ", "fixture")
+            api.withdraw(31, "fixture")
+            assertEquals(listOf("PUT", "DELETE"), methods)
+        }
+    }
+
+    @Test
     fun componentUsesItsOwnIDsWithoutBangumiCredentials() = runBlocking {
         val client = createWebHttpClient(MockEngine { req ->
             assertEquals("rd.ry.mk", req.url.host)

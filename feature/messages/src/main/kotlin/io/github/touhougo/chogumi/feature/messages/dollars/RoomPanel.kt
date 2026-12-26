@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -54,7 +55,6 @@ internal fun RoomPanel(
     root: Panel,
     state: DollarsState,
     rows: List<DollarsMessage>,
-    media: RoomMedia,
     snackbar: SnackbarHostState,
     event: (ChatEvent) -> Unit,
     open: (Panel?) -> Unit,
@@ -64,6 +64,8 @@ internal fun RoomPanel(
     var closing by remember(root) { mutableStateOf(false) }
     var query by remember(panel) { mutableStateOf("") }
     var loginRequested by remember(panel) { mutableStateOf(false) }
+    var oauth by remember(panel) { mutableStateOf(false) }
+    var oauthFailed by remember(panel) { mutableStateOf(false) }
     val initialFilter = when (panel) {
         Panel.Search -> 0
         Panel.Saved -> 2
@@ -82,28 +84,41 @@ internal fun RoomPanel(
         derivedStateOf { results.layoutInfo.totalItemsCount == 0 || results.canScrollBackward || results.canScrollForward }
     }
     val keyboardOpen = WindowInsets.isImeVisible
-    val fullHeight = initialFilter != null && state.canSearch && (keyboardOpen || scrollable)
+    val fullHeight = oauth || initialFilter != null && state.canSearch && (keyboardOpen || scrollable)
     // 仅本次面板发起的授权成功后自动收起。验证失败保留输入，已授权时仍能打开面板断开连接。
     val verified = loginRequested && state.authorized
     PageModalSheet(onDismiss = ::dismiss, fullHeight = fullHeight, growsWithContent = true, hideRequested = closing || verified, snackbar = snackbar) {
         val nested = root != panel
-        BackHandler(enabled = nested) { panel = root }
+        fun back() { if (oauth) oauth = false else panel = root }
+        BackHandler(enabled = nested || oauth) { back() }
         val title = when (panel) {
             Panel.Consent -> stringResource(if (nested) R.string.dollars_privacy else R.string.dollars_connect)
             Panel.Authorize -> stringResource(R.string.dollars_authorize)
             Panel.Options -> stringResource(R.string.dollars_settings)
-            Panel.Attach -> stringResource(R.string.dollars_add)
             Panel.Blocked -> stringResource(R.string.dollars_blocked)
             else -> stringResource(R.string.dollars_search)
         }
         SheetTitleRow(title = {
-            if (nested) {
-                IconButton(onClick = { panel = root }) { Icon(painterResource(R.drawable.arrow_back_24), stringResource(R.string.back)) }
+            if (nested || oauth) {
+                IconButton(onClick = ::back) { Icon(painterResource(R.drawable.arrow_back_24), stringResource(R.string.back)) }
             }
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }, trailing = {
             IconButton(onClick = { closing = true }) { Icon(painterResource(R.drawable.close_24), stringResource(R.string.close)) }
         })
+        if (oauth) {
+            RoomOAuth { token ->
+                if (oauth && !closing) {
+                    oauth = false
+                    oauthFailed = token == null
+                    if (token != null) {
+                        loginRequested = true
+                        event(ChatEvent.Login(token, oauth = true))
+                    }
+                }
+            }
+            return@PageModalSheet
+        }
         if (initialFilter != null) {
             var filter by remember(panel) { mutableIntStateOf(initialFilter) }
             val history = state.history.valueOrNull() ?: return@PageModalSheet
@@ -164,6 +179,12 @@ internal fun RoomPanel(
                         Text(stringResource(R.string.dollars_disconnect))
                     }
                 } else {
+                    Text(stringResource(R.string.dollars_oauth_notice))
+                    Button(modifier = Modifier.fillMaxWidth(), enabled = !state.working, onClick = {
+                        oauthFailed = false
+                        oauth = true
+                    }) { Text(stringResource(R.string.dollars_oauth)) }
+                    if (oauthFailed) Text(stringResource(R.string.dollars_oauth_failed), color = MaterialTheme.colorScheme.error)
                     Text(stringResource(R.string.dollars_token_hint))
                     SecretTextField(value = query, onValueChange = { query = it }, enabled = !state.working, label = stringResource(R.string.dollars_token),
                         showLabel = stringResource(R.string.dollars_show_token), hideLabel = stringResource(R.string.dollars_hide_token))
@@ -178,6 +199,7 @@ internal fun RoomPanel(
                 }
                 Panel.Options -> RoomSettings(state,
                     onAlert = { level -> edit { it.copy(alerts = level) } },
+                    onShare = { share -> edit { it.copy(sharePresence = share) } },
                     open = { panel = it },
                 )
                 Panel.Blocked -> {
@@ -187,15 +209,44 @@ internal fun RoomPanel(
                         TextButton(onClick = { edit { it.copy(blocked = it.blocked - id) } }) { Text(stringResource(R.string.dollars_unblock, user?.name.orEmpty(), id)) }
                     }
                 }
-                Panel.Attach -> {
-                    Text(stringResource(R.string.dollars_upload_notice))
-                    TextButton(onClick = { open(null); media.choosePhoto() }, enabled = state.connected) { Text(stringResource(R.string.dollars_choose_image)) }
-                    TextButton(onClick = { open(null); media.startVoice() }, enabled = state.connected) { Text(stringResource(R.string.dollars_record)) }
-                    TextButton(onClick = { edit { it.copy(masked = !it.masked) }; open(null) }) {
-                        Text(if (notes.masked) stringResource(R.string.dollars_unmask) else stringResource(R.string.dollars_mask))
-                    }
-                    if (!state.connected) TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_connect_media)) }
-                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RoomRevision(
+    row: DollarsMessage, state: DollarsState, snackbar: SnackbarHostState, event: (ChatEvent) -> Unit,
+    covered: Boolean, authorize: () -> Unit,
+) {
+    var draft by rememberSaveable(row.key) { mutableStateOf(row.content) }
+    if (covered) return
+    val stale = row.roomId?.let { state.history.valueOrNull()?.resolve(it)?.key } != row.key
+    fun close() = event(ChatEvent.BeginEdit(null))
+    PageModalSheet(onDismiss = ::close, fullHeight = false, growsWithContent = true, snackbar = snackbar) {
+        SheetTitleRow(title = {
+            Text(stringResource(R.string.dollars_edit_title), style = MaterialTheme.typography.titleLarge)
+        }, trailing = {
+            IconButton(onClick = ::close) { Icon(painterResource(R.drawable.close_24), stringResource(R.string.close)) }
+        })
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.dollars_edit_detail))
+            FormTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
+                enabled = !state.working, minLines = 3)
+            when {
+                stale -> Text(stringResource(R.string.dollars_edit_stale), color = MaterialTheme.colorScheme.error)
+                !state.authorized -> Button(onClick = authorize) { Text(stringResource(R.string.dollars_authorize)) }
+                else -> Button(
+                    enabled = !state.working && state.connected && draft.isNotBlank() && draft.trim() != row.content,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val quote = DollarsMessage.quotedId(row.body)?.let { "[quote=$it][/quote]" }.orEmpty()
+                        event(ChatEvent.Revise(row, quote + draft.trim()))
+                    },
+                ) { Text(stringResource(R.string.save)) }
             }
         }
     }

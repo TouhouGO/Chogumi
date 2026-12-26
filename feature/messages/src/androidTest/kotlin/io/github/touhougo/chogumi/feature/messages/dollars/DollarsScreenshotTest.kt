@@ -189,15 +189,15 @@ class DollarsScreenshotTest {
         captureThemes("-media")
         close.performClick()
         compose.onNodeWithContentDescription("添加到消息").performClick()
-        captureThemes("-attach")
-        close.performClick()
+        captureThemes("-attach", menu = true)
+        compose.onNodeWithText("标记文字剧透").performClick()
         compose.runOnIdle { page = state.copy(notes = state.notes.copy(masked = true)) }
         captureThemes("-masked")
         compose.runOnIdle { page = state }
         captureThemes("")
         compose.onNodeWithContentDescription("聊天室设置").performClick()
         captureThemes("-settings")
-        compose.onNodeWithText("贴贴授权").performClick()
+        compose.onNodeWithText("组件授权").performClick()
         captureThemes("-access")
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("我的收藏").performClick()

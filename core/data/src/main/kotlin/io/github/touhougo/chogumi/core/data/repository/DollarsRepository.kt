@@ -22,6 +22,10 @@ import io.github.touhougo.chogumi.core.network.api.ReDollarsApi
 import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -81,6 +85,7 @@ data class RoomNotes(
     val outbox: List<RoomPost> = emptyList(),
     val anchor: String? = null,
     val mentions: Map<String, Int> = emptyMap(),
+    val sharePresence: Boolean = false,
 ) {
     fun resumeIndex(rows: List<DollarsMessage>): Int {
         val savedIndex = rows.indexOfFirst { it.key == anchor }
@@ -100,6 +105,7 @@ data class RoomNotes(
         put("alerts", alerts)
         reply?.let { put("reply", it) }
         put("masked", masked)
+        put("sharePresence", sharePresence && enhanced == true)
         put("outbox", JsonArray(outbox.map(RoomPost::encode)))
     }.toString()
 
@@ -120,6 +126,7 @@ data class RoomNotes(
                 (o["mentions"] as? JsonObject).orEmpty().mapNotNull { (name, id) ->
                     id.jsonPrimitive.intOrNull?.let { name to it }
                 }.toMap(),
+                o["sharePresence"]?.jsonPrimitive?.booleanOrNull == true && o["enhanced"]?.jsonPrimitive?.booleanOrNull == true,
             )
         }
     }
@@ -137,17 +144,19 @@ internal fun DollarsRow.toRoomMessage(viewer: Int): DollarsMessage {
         siteId, uid, nickname, BgmWeb.dollarsAvatar(avatar), timestamp, body, uid == viewer,
         roomId, replyTo, reactions.mapValues { (_, reaction) ->
             DollarsReaction(reaction.code, reaction.nickname, BgmWeb.dollarsAvatar(reaction.avatar))
-        }, removed,
+        }, removed, edited,
     )
 }
 
 interface DollarsRoom {
     val viewer: Int
+    fun presence(share: Boolean, users: Flow<Set<Int>>): Flow<Set<Int>?>
+    suspend fun revise(message: DollarsMessage, replacement: String?): Outcome<Unit>
     suspend fun collection(subjectId: Int): Outcome<UserCollectionBo?>
     suspend fun notes(): Outcome<RoomNotes>
     suspend fun save(notes: RoomNotes): Outcome<Unit>
     suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean): Outcome<DollarsHistory>
-    suspend fun authorize(token: String): Outcome<Unit>
+    suspend fun authorize(token: String, oauth: Boolean): Outcome<Unit>
     fun disconnect()
     suspend fun react(id: Long, emoji: String): Outcome<Unit>
     suspend fun voice(address: String): Outcome<ByteArray>
@@ -205,13 +214,34 @@ class DollarsRepository(
         }
     }
 
-    override suspend fun authorize(token: String) = tokens.authenticatedOutcomeIn(owner) { _, accessToken ->
+    override suspend fun authorize(token: String, oauth: Boolean) = tokens.authenticatedOutcomeIn(owner) { _, accessToken ->
         if (token == accessToken || token.isEmpty() || token.any { it.isWhitespace() }) {
             Outcome.Failed(Failure.BadResponse)
-        } else outcomeOf { identity = token to api.authorize(token, viewer) }
+        } else outcomeOf {
+            val credential = if (oauth) api.exchange(token, viewer) else token
+            identity = credential to api.authorize(credential, viewer)
+        }
     }
 
     override fun disconnect() { identity = null }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun presence(share: Boolean, users: Flow<Set<Int>>): Flow<Set<Int>?> =
+        tokens.sessionFlow.flatMapLatest { session ->
+            if (owner.valueOrNull() != session || viewer <= 0) flowOf(null)
+            else api.presence.observe(viewer.takeIf { share }, users)
+        }
+
+    override suspend fun revise(message: DollarsMessage, replacement: String?) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
+        val token = identity?.first ?: return@authenticatedOutcomeIn Outcome.Failed(Failure.NotLoggedIn)
+        val id = message.roomId
+        if (id == null || id <= 0 || !message.mine || message.uid != viewer || message.removed || replacement?.isBlank() == true) {
+            return@authenticatedOutcomeIn Outcome.Failed(Failure.BadResponse)
+        }
+        outcomeOf {
+            if (replacement == null) api.withdraw(id, token) else api.edit(id, replacement, token)
+        }
+    }
 
     override suspend fun react(id: Long, emoji: String) = tokens.authenticatedOutcomeIn(owner) { _, _ ->
         outcomeOf {

@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
@@ -103,6 +104,7 @@ fun FormTextField(
     inDialog: Boolean = false,
     header: (@Composable () -> Unit)? = null,
     inputModifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
     supportingText: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
@@ -126,14 +128,14 @@ fun FormTextField(
             lineLimits = lineLimits,
             inputTransformation = inputTransformation,
             interactionSource = interactionSource,
-            shape = MaterialTheme.shapes.large,
+            shape = shape,
             colors = if (header == null) colors else colors.copy(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 disabledContainerColor = Color.Transparent, errorContainerColor = Color.Transparent,
             ),
         )
     }
-    val frame = modifier.formFieldRing(interactionSource, isError)
+    val frame = modifier.formFieldRing(interactionSource, isError, shape)
     if (header == null) {
         field(frame)
     } else {
@@ -145,7 +147,7 @@ fun FormTextField(
             focused -> colors.focusedContainerColor
             else -> colors.unfocusedContainerColor
         }
-        Column(frame.background(fill, MaterialTheme.shapes.large)) {
+        Column(frame.background(fill, shape)) {
             header()
             field(Modifier.fillMaxWidth())
         }
@@ -154,7 +156,11 @@ fun FormTextField(
 
 /** 聚焦（或出错）时四周的一圈描边：目标色改透明度淡入，不从 `Color.Transparent`（透明黑）插值。 */
 @Composable
-private fun Modifier.formFieldRing(interactionSource: MutableInteractionSource, isError: Boolean): Modifier {
+private fun Modifier.formFieldRing(
+    interactionSource: MutableInteractionSource,
+    isError: Boolean,
+    shape: Shape = MaterialTheme.shapes.large,
+): Modifier {
     val focused by interactionSource.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val ring by animateColorAsState(
@@ -166,7 +172,7 @@ private fun Modifier.formFieldRing(interactionSource: MutableInteractionSource, 
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "formTextFieldRing",
     )
-    return border(OutlinedTextFieldDefaults.FocusedBorderThickness, ring, MaterialTheme.shapes.large)
+    return border(OutlinedTextFieldDefaults.FocusedBorderThickness, ring, shape)
 }
 
 @Composable

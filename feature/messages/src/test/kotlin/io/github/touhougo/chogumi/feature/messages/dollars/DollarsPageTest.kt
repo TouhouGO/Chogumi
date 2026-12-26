@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
-import io.github.touhougo.chogumi.core.data.repository.DollarsRoom
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +37,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -125,7 +126,7 @@ class DollarsPageTest {
 
     private fun recreateWhileSaving(edit: String? = null) {
         val saved = CompletableDeferred<Unit>()
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = false, draft = "试发"))
             override suspend fun read(previous: DollarsHistory) = Outcome.Success(previous)
@@ -136,7 +137,7 @@ class DollarsPageTest {
             override suspend fun post(message: String) = Outcome.Success(Unit)
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")
@@ -285,9 +286,32 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 在线状态默认不分享_切换后反映当前选择() {
+        show(connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        val toggle = compose.onNodeWithText("分享在线状态")
+        toggle.performScrollTo().assertIsOff().performClick()
+        toggle.assertIsOn().performClick()
+        toggle.assertIsOff()
+    }
+
+    @Test
+    fun 自己的消息能编辑_撤回前确认且取消仍保留消息() {
+        show(DollarsMessage("mine", 42, "本人", null, 120, "保留原文", true, roomId = 91), connected = true, authorized = true)
+        compose.onNodeWithText("保留原文").performTouchInput { longClick() }
+        compose.onNodeWithText("编辑").assertIsDisplayed()
+        compose.onNodeWithText("撤回").performClick()
+        compose.onNodeWithText("从 Re:Dollars 撤回消息？").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("保留原文").assertIsDisplayed()
+    }
+
+    @Test
     fun 未授权的贴贴先请求授权() {
         show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33), connected = true)
         compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        compose.onNodeWithText("编辑").assertDoesNotExist()
+        compose.onNodeWithText("撤回").assertDoesNotExist()
         compose.onNodeWithContentDescription("bgm38").performClick()
         compose.onNodeWithText("组件独立授权").assertIsDisplayed()
         assertTrue(reactions.isEmpty())
@@ -297,7 +321,8 @@ class DollarsPageTest {
     fun 贴贴授权失败保留令牌_原样重试成功后关闭面板() {
         show(connected = true)
         compose.onNodeWithContentDescription("聊天室设置").performClick()
-        compose.onNodeWithText("贴贴授权").performClick()
+        compose.onNodeWithText("组件授权").performClick()
+        compose.onNodeWithText("通过 Bangumi 授权").assertExists()
         compose.onNode(hasSetTextAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
             .performTextInput("sample")
         compose.onNodeWithText("验证身份").performClick()
@@ -389,7 +414,7 @@ class DollarsPageTest {
         compose.onNodeWithText("图片与语音").performClick()
         compose.onNodeWithText("媒体").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("贴贴授权").assertIsDisplayed()
+        compose.onNodeWithText("组件授权").assertIsDisplayed()
     }
 
     @Test
@@ -895,9 +920,58 @@ class DollarsPageTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-w800dp-h1100dp")
+    fun 平板加号在输入框左侧_悬浮菜单选择附件后收起且保留草稿() {
+        val media = RoomMedia(ApplicationProvider.getApplicationContext())
+        var photos = 0
+        var recordings = 0
+        media.choosePhoto = { photos++ }
+        media.startVoice = { recordings++ }
+        show(connected = true, photo = media)
+        val add = compose.onNodeWithContentDescription("添加到消息")
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("继续写")
+        val before = field.fetchSemanticsNode().boundsInRoot
+        val anchor = add.fetchSemanticsNode().boundsInRoot
+        assertTrue(anchor.right <= before.left)
+        assertTrue(compose.onNodeWithContentDescription("表情").fetchSemanticsNode().boundsInRoot.center.x > before.center.x)
+        assertTrue(compose.onNodeWithContentDescription("发送").fetchSemanticsNode().boundsInRoot.left >= before.right)
+        add.performTouchInput { click() }
+        compose.onNode(isPopup()).assertExists()
+        compose.onNodeWithText("添加到消息").assertDoesNotExist()
+        compose.onNodeWithText("选择图片").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        assertEquals(before, field.fetchSemanticsNode().boundsInRoot)
+        add.performClick()
+        compose.onNodeWithText("录制语音").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        assertEquals(1, photos)
+        assertEquals(1, recordings)
+        compose.onNodeWithText("继续写").assertIsDisplayed()
+    }
+
+    @Test
+    fun 原站模式保留图片语音入口_可以切换剧透或前往连接() {
+        show()
+        val add = compose.onNodeWithContentDescription("添加到消息")
+        add.performClick()
+        compose.onNodeWithText("选择图片").assertIsNotEnabled()
+        compose.onNodeWithText("录制语音").assertIsNotEnabled()
+        compose.onNodeWithText("标记文字剧透").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        add.performClick()
+        compose.onNodeWithText("取消剧透标记").performClick()
+        add.performClick()
+        compose.onNodeWithText("连接组件以发送附件").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        compose.onNodeWithText("仅使用 Bangumi 原站").assertIsDisplayed()
+    }
+
+    @Test
     fun 长按只插入昵称_只在本次消息存储成功后清空输入() {
         show()
-        compose.onNodeWithText("公共聊天室，所有人可见").assertExists()
+        compose.onNodeWithText("Dollars").assertIsDisplayed()
+        compose.onNodeWithText("公共聊天室，所有人可见").assertDoesNotExist()
         val send = compose.onNodeWithContentDescription("发送")
         send.assertIsNotEnabled()
         compose.onNodeWithContentDescription("小野").performTouchInput { longClick() }
