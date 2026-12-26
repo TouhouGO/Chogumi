@@ -14,7 +14,7 @@
 | 失败与加载形态 | core:foundation 的 `Failure` / `Outcome` / `Load`；异常 → `Failure` 只在 core:network `toFailure()`，`Failure` → 文案只在 core:ui |
 | 进度写入（「+」、章节方格） | core:data 的 `EpTapCoordinator` → `ProgressOrchestrator`；协调器的应用级会话投影经 `TokenStore.recoveringSessions`，冷读失败后退避恢复 |
 | 仓库、缓存、DTO 映射 | core:data 的 `repository/`、`db/mapper/`（写入时刻显式传入） |
-| 探索页自定义模块的「继续浏览」 | core:model 的 `ShelfKey` 与 `ShelfVisit`，feature:explore 的 `WorksShelf`、`SearchViewModel`、`ShelfPositionEffect`，core:data 的 `ShelfBrowsing`（§1.1） |
+| 探索页作品模块的「继续浏览」 | core:model 的 `ShelfKey` 与 `ShelfVisit`，feature:explore 的 `WorksShelf`、`SearchViewModel`、`ShelfPositionEffect`，core:data 的 `ShelfBrowsing`（§1.1） |
 | 最近搜索的账号归属与后台清理 | core:data `SearchRepository`；`maintainRecentSearches` 清理失败时读取仍先认持久归属，下一次会话变化或记录搜索再清；会话本身读不出时退避重读（`TokenStore.recoveringSessions`），读出来之后接着清 |
 | 他人收藏与生涯统计 | core:data `OtherUserCollectionsCache` 按访问会话、对方用户名与作品分类共享数据。全量刷新成功后，较早的筛选结果不能再写回或供新读取复用，后来发起的筛选保留 |
 | 编辑器草稿 | core:reader `ComposerActions` 在点击发送时向 core:data `DraftRepository` 登记提交。任一页面在同账号、同种类、同对象上继续编辑，都使旧提交失去删除权，待写和已落盘的输入同样受保护 |
@@ -34,7 +34,7 @@
 | 刷新率 | core:model `RefreshRate`（档位从这块屏报的模式来，不写死）→ core:ui `requestRefreshRate`（窗口 `preferredDisplayModeId` 的唯一落点，AppActivity 调） |
 | 简单返回动画 | core:data `PreferencesRepository.simpleBack` → `ShellState.simpleBack` → `AppNavDisplay(simpleBack)` → `chogumiPredictivePopTransition`（开着时预测返回走普通返回的转场，唯一的分支处） |
 | 配色与明暗 | 来源（种子色、配色方案、系统取色）只经 core:ui `themeColorSource` → `appColorScheme`，App、小组件、对比度测试同一条路；十套方案的角色色是 `PresetSchemes.kt` 的静态表（对比度由 `PresetColorSchemeTest` 守）；主题模式 → 明暗只经 `ThemeMode.fixedDark` / `darkThemeOf` |
-| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`homeProgressGroups` 的首页待看数量 / 进度页默认分类 / 探索页搜索默认进入「全部」 / 自定义模块继续浏览、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
+| 设置项 | 分类名与图标只在 core:ui `SettingsSection`，分类 → 页面只在 feature:settings `SettingsPageScreen`；本地偏好加进 `PreferenceSettings.kt` 对应分类的组（`appearanceGroups`、`homeProgressGroups` 的首页待看数量 / 进度页默认分类 / 探索页搜索默认进入「全部」 / 作品模块继续浏览、`ratingsCommunityGroups` 的「公共评分 / 我的评分 / 社区」三组……；个人评分封面角标偏好经 `ShellState.personalCoverScores` → `LocalPersonalCoverScores` 独立提供，与 `AppFeatures` 正交），要读写服务端的设置另开 ViewModel（`ContentSettingsViewModel`），不加回一级菜单；一级菜单最上面自己那一行去个人资料页（`ProfileSettings.kt`，写入经 `UserRepository.editProfile`，§1.7） |
 | 从外面进来的链接（OAuth 回跳、别的应用里点开的 bgm.tv 网页） | app 的 `LinkActivity`（清单里唯一挂 VIEW 的入口；登记的域名与路径和 `inAppRoute` 由 `LinkManifestContractTest` 守）→ `AppActivity.handleLink`；应用里没有的页交给浏览器（`CustomTabUriHandler` 指名浏览器，不绕回自己） |
 | 桌面小组件 | feature:home 的 `widget/`：内容与首页同一个 `prepareSectionCandidates`（`WidgetWorksSource`）、热力图与生涯同一份统计、今日放送与本周追番与每日放送页同一个 `followedWorksOf` → `calendarWeek`（`WidgetCalendarSource`）；+1 只经 `EpTapCoordinator`（`ProgressOrigin.WIDGET`）；什么时候重画只经 `WidgetUpdates`；配色 `WidgetPalette` 经 `appColorScheme` |
 | 系统通知（设置 › 通知：社区提醒、放送提醒） | 发什么、撤什么、几点发只在 core:model `SystemNotifications.kt`（`noticeRoundOf`、`messageRoundOf`、`airingRemindersOf`、`airingScheduleOf`、`lastDailyMillisOf`、`nextDailyMillisOf`）；记账（社区提醒的基线与短信条数、今天发过的放送提醒）只在 core:data `SystemNoticeLedger`；通知类别、发与撤、点开的意图、系统设置页只在 core:ui `SystemNotices`；社区提醒的后台检查在 feature:community `notice/CommunityNotices`（WorkManager，按用户选的间隔），放送提醒在 feature:home `notice/AiringReminders`（读小组件同一份 `WidgetCalendarSource`，一个不精确闹钟加每小时的刷新），两者都由 `App.kt` 的 `watch` 跟着开关与账号；「看过了」经 `WidgetProgressActions.advanceEpisode`（`ProgressOrigin.NOTIFICATION`）。点开通知进 `AppActivity.handleIntent`：标已读、打开铃铛面板（`InboxRequests`）或那一页。设置页是 feature:settings `NotificationSettings.kt`（§2.8） |
@@ -58,9 +58,10 @@ Bangumi 服务端先按 `limit / offset` 切数据库结果集，再跳过查不
 某页与上一页完全相同（翻页没前进）按坏响应失败。只要前若干行时给 `maxRows`；后台取几十页时传一份 `permits`（几次取全共用，
 第一页也要先拿许可）限在途页数；要报进度时传 `progress`。不要再写第二份。
 
-「设置 → 首页、进度与探索 → 自定义模块继续浏览」默认关闭（`PreferencesRepository.exploreResume`）。
+「设置 → 首页、进度与探索 → 作品模块继续浏览」默认关闭（`PreferencesRepository.exploreResume`）。
 关闭时探索页不读取进度，箭头走普通搜索，已打开的结果页也停止记录。关闭不会删除未过期的进度。
-开启后仅自建作品模块（包括用图钉固定的筛选）带 `ShelfVisit` 进入结果页。箭头始终从头打开，有记录才在箭头左侧显示「继续浏览」。
+开启后，预设和自建作品模块（包括用图钉固定的筛选）带 `ShelfVisit` 进入结果页，本机记录有效期为 7 天。
+箭头始终从头打开，有记录才在箭头左侧显示「继续浏览」。排行榜、今日放送、番剧回顾等固定入口、方块和普通搜索不记录位置。
 按账号、分类、模块编号、筛选与生效排序、内容可见性匹配。改名、换样式不影响进度。只在原条件下滚动后记录首个可见作品，单纯打开不覆盖。
 恢复时按已存的作品 ID 顺序读 `subjects`，网格定位到该作品所在行。缺条目时提示并从头打开。第一次向后翻时重新请求上次的最后一批，
 对照作品顺序与下一游标。对不上就保留原列表并提供重新浏览，网络失败仍由原页脚重试。游标始终来自 `Pager` 取到的结果。

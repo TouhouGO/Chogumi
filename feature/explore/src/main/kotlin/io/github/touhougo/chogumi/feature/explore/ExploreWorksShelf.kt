@@ -88,7 +88,7 @@ internal fun WorksShelf(
     today: LocalDate,
     onSubjectClick: (Int) -> Unit,
     onOpenSearch: (criteria: SearchCriteria, title: String?, openFilters: Boolean) -> Unit,
-    onOpenCustomShelf: OpenCustomShelf,
+    onOpenShelfSearch: OpenShelfSearch,
     resumable: Set<ShelfKey>?,
     onOpenCalendar: () -> Unit,
     onArrange: () -> Unit,
@@ -105,13 +105,13 @@ internal fun WorksShelf(
         }
         is WorkShelfContent.Search -> {
             subtitle = null
-            val custom = source.custom
-            if (custom == null || resumable == null) {
+            val key = source.browsingKey
+            if (key == null || resumable == null) {
                 onArrowClick = { onOpenSearch(source.criteria, titleText, false) }
             } else {
-                fun open(resume: Boolean) = onOpenCustomShelf(source.criteria, titleText, ShelfVisit(custom.id, resume))
+                fun open(resume: Boolean) = onOpenShelfSearch(source.criteria, titleText, ShelfVisit(key.id, resume))
                 onArrowClick = { open(false) }
-                if (custom in resumable) onResume = { open(true) }
+                if (key in resumable) onResume = { open(true) }
             }
         }
     }

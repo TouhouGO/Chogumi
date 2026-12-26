@@ -24,7 +24,6 @@ import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TagFilter
-import io.github.touhougo.chogumi.core.model.WorkShelfContent
 import io.github.touhougo.chogumi.core.model.WorkShelfEntry
 import io.github.touhougo.chogumi.core.model.WorkShelfSource
 import io.github.touhougo.chogumi.core.model.defaultShelfLayout
@@ -32,6 +31,8 @@ import io.github.touhougo.chogumi.core.model.exploreEntriesFor
 import io.github.touhougo.chogumi.core.model.exploreShelvesFor
 import io.github.touhougo.chogumi.core.model.pinned
 import io.github.touhougo.chogumi.core.model.presetKey
+import io.github.touhougo.chogumi.core.model.presetShelfEntry
+import io.github.touhougo.chogumi.core.model.shelfPresetOf
 import io.github.touhougo.chogumi.core.model.withShelfName
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
 import java.time.LocalDate
@@ -73,7 +74,7 @@ class ExploreShelfHeaderTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
-                    onOpenCustomShelf = { _, _, _ -> },
+                    onOpenShelfSearch = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = actions,
                 )
@@ -96,12 +97,22 @@ class ExploreShelfHeaderTest {
     }
 
     @Test
-    fun 只有进度匹配的自建模块带继续浏览_原箭头独立且改名仍有效() {
+    fun 自建模块改名后仍能继续浏览_原箭头独立() {
         val seed = SearchCriteria(subjectType = anime, filters = SearchFilters(tags = listOf(TagFilter.Public("科幻"))))
         val stored = defaultShelfLayout(anime).pinned(anime, seed, "科幻动画")
         val custom = stored.filterIsInstance<WorkShelfEntry>().single { it.source is WorkShelfSource.Custom }
-        val key = ShelfKey(anime, custom.id, seed.presetKey())
-        val shelves = exploreShelvesFor(anime, today, stored.withShelfName(custom.id, "想看的科幻"))
+        assertBrowsing(custom, seed)
+    }
+
+    @Test
+    fun 预设模块改名后仍能继续浏览_原箭头独立() {
+        val preset = checkNotNull(shelfPresetOf(anime, "科幻"))
+        assertBrowsing(presetShelfEntry(preset), preset.criteria)
+    }
+
+    private fun assertBrowsing(entry: WorkShelfEntry, seed: SearchCriteria) {
+        val key = ShelfKey(anime, entry.id, seed.presetKey())
+        val shelves = exploreShelvesFor(anime, today, listOf(entry).withShelfName(entry.id, "想看的科幻"))
         val visits = mutableListOf<ShelfVisit>()
         val searches = mutableListOf<SearchCriteria>()
         val state = mutableStateOf(stateWith(shelves))
@@ -114,29 +125,34 @@ class ExploreShelfHeaderTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { criteria, _, _ -> searches += criteria },
-                    onOpenCustomShelf = { _, _, visit -> visits += visit },
+                    onOpenShelfSearch = { _, _, visit -> visits += visit },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )
             }
         }
-        compose.onNodeWithTag("explore_list_ANIME").performScrollToKey("works_${custom.id}_ANIME")
-        val header = hasAnyAncestor(hasTestTag("explore_shelf_${custom.id}"))
+        compose.onNodeWithTag("explore_list_ANIME").performScrollToKey("works_${entry.id}_ANIME")
+        val header = hasAnyAncestor(hasTestTag("explore_shelf_${entry.id}"))
         compose.onNodeWithText("继续浏览").assertDoesNotExist()
         compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
         assertEquals(listOf(seed), searches)
         assertEquals(emptyList<ShelfVisit>(), visits)
+        compose.runOnIdle { state.value = state.value.copy(resumable = emptySet()) }
+        compose.onNodeWithText("继续浏览").assertDoesNotExist()
+        compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
+        assertEquals(listOf(ShelfVisit(entry.id, false)), visits)
         compose.runOnIdle { state.value = state.value.copy(resumable = setOf(key.copy(preset = "其他条件"))) }
         compose.onNodeWithText("继续浏览").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.copy(resumable = setOf(key)) }
         compose.onAllNodesWithText("继续浏览").assertCountEquals(1)
         compose.onNodeWithText("继续浏览").performClick()
         compose.onNode(header and hasTestTag("section_header_arrow")).performClick()
-        assertEquals(listOf(ShelfVisit(custom.id, true), ShelfVisit(custom.id, false)), visits)
+        assertEquals(
+            listOf(ShelfVisit(entry.id, false), ShelfVisit(entry.id, true), ShelfVisit(entry.id, false)),
+            visits,
+        )
         compose.runOnIdle { state.value = state.value.copy(resumable = null) }
         compose.onNodeWithText("继续浏览").assertDoesNotExist()
-        val tagged = shelves.filterIsInstance<ExploreShelf.Works>().mapNotNull { (it.content as? WorkShelfContent.Search)?.custom }
-        assertEquals(listOf(key), tagged)
     }
 
     private fun longClickLabelled(label: String) = SemanticsMatcher("长按动作「$label」") {

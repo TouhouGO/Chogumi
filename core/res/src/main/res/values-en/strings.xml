@@ -353,8 +353,8 @@
     <string name="settings_progress_default_type">Default category on Progress</string>
     <string name="settings_explore_search_all">Explore search defaults to All</string>
     <string name="settings_explore_search_all_details">Tapping the Explore search bar searches across all types and shows search history</string>
-    <string name="settings_explore_resume">Continue browsing in custom sections</string>
-    <string name="settings_explore_resume_details">Save your place on this device for 7 days and resume from custom sections in Explore.</string>
+    <string name="settings_explore_resume">Continue browsing in Explore</string>
+    <string name="settings_explore_resume_details">Keep your place in preset and custom sections for 7 days on this device.</string>
     <string name="settings_display_scale">Display size</string>
     <string name="settings_display_scale_width">%1$d dp</string>
     <string name="settings_refresh_rate">Refresh rate</string>

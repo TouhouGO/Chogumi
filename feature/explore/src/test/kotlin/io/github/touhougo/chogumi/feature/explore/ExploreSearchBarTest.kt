@@ -89,7 +89,7 @@ class ExploreSearchBarTest {
                             onOpenSearch = { criteria, title, openFilters ->
                                 opened += Triple(criteria, title, openFilters)
                             },
-                            onOpenCustomShelf = { _, _, _ -> },
+                            onOpenShelfSearch = { _, _, _ -> },
                             onOpenCalendar = {},
                             arrangeActions = NoArrangeActions,
                         )
@@ -127,7 +127,7 @@ class ExploreSearchBarTest {
                             onOpenSearch = { criteria, title, openFilters ->
                                 opened += Triple(criteria, title, openFilters)
                             },
-                            onOpenCustomShelf = { _, _, _ -> },
+                            onOpenShelfSearch = { _, _, _ -> },
                             onOpenCalendar = {},
                             arrangeActions = NoArrangeActions,
                         )

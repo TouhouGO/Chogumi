@@ -361,8 +361,8 @@
     <string name="settings_progress_default_type">进度页默认分类</string>
     <string name="settings_explore_search_all">探索页搜索默认进入「全部」</string>
     <string name="settings_explore_search_all_details">点探索页顶部搜索框时不限定当前分类，可看搜索历史并跨分类搜索</string>
-    <string name="settings_explore_resume">自定义模块继续浏览</string>
-    <string name="settings_explore_resume_details">在本机记录探索页自定义作品模块的浏览位置，保留 7 天</string>
+    <string name="settings_explore_resume">作品模块继续浏览</string>
+    <string name="settings_explore_resume_details">在本机记录探索页预设和自定义作品模块的浏览位置，保留 7 天</string>
     <string name="settings_display_scale">界面大小</string>
     <string name="settings_display_scale_width">%1$d dp</string>
     <string name="settings_refresh_rate">刷新率</string>

@@ -92,13 +92,13 @@ class HomeProgressSettingsTest {
     }
 
     @Test
-    fun 自定义模块继续浏览默认关闭_点按写回偏好且不改变搜索范围() {
+    fun 作品模块继续浏览默认关闭_点按写回偏好且不改变搜索范围() {
         val preferences = newPreferences()
         val observed = AtomicReference<Boolean?>(null)
         resources.scope.launch { preferences.exploreResume.collect { observed.set(it) } }
         val koin = mountScreen(preferences)
         try {
-            val toggle = compose.onNode(hasText("自定义模块继续浏览") and isToggleable())
+            val toggle = compose.onNode(hasText("作品模块继续浏览") and isToggleable())
             awaitUi { observed.get() == false }
             toggle.performScrollTo().assertIsOff()
             toggle.performClick()

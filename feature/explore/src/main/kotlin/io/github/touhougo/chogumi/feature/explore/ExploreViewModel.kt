@@ -125,7 +125,7 @@ data class ExploreUiState(
     val arrange: ShelfArrangeState = ShelfArrangeState(),
     /** 点击顶部搜索框时是否默认进入「全部」分类（不限定 [selectedType]）：来自本地偏好。 */
     val searchAllByDefault: Boolean = false,
-    /** 关闭或尚未读到偏好时为 null。开启后只有自建作品模块能匹配这里的记录。 */
+    /** 关闭或尚未读到偏好时为 null。开启后按模块和筛选条件匹配已有记录。 */
     val resumable: Set<ShelfKey>? = null,
 ) {
     /** 当前分类的内容。 */

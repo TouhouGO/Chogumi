@@ -163,6 +163,17 @@ class ExploreShelfTest {
     }
 
     @Test
+    fun `五个分类的默认布局里只有预设作品货架带浏览记录键`() {
+        for (type in types) {
+            val presets = defaultShelfLayout(type).filterIsInstance<WorkShelfEntry>()
+                .filter { it.source is WorkShelfSource.Preset }
+            val keys = defaultShelves(type).filterIsInstance<ExploreShelf.Works>()
+                .mapNotNull { (it.content as? WorkShelfContent.Search)?.browsingKey }
+            assertEquals(type.name, presets.map { it.id }, keys.map { it.id })
+        }
+    }
+
+    @Test
     fun `默认布局里货架 id 不重复，也不撞近期热门`() {
         for (type in types) {
             val ids = defaultShelves(type).map { it.id }
@@ -239,7 +250,9 @@ class ExploreShelfTest {
         )
         val shelf = exploreShelvesFor(SubjectType.ANIME, today, listOf(entry)).last() as ExploreShelf.Works
         assertEquals(ExploreTitle.Named("打打杀杀"), shelf.title)
-        assertEquals(WorkShelfContent.Search(preset.criteria.copy(sort = SearchSort.RANK)), shelf.content)
+        val criteria = preset.criteria.copy(sort = SearchSort.RANK)
+        val key = ShelfKey(SubjectType.ANIME, entry.id, criteria.presetKey())
+        assertEquals(WorkShelfContent.Search(criteria, key), shelf.content)
         assertEquals(WorkShelfStyle.DECK, shelf.style)
 
         val unnamed = entry.copy(source = WorkShelfSource.Preset(preset.id, SearchSort.COLLECTS, name = null))

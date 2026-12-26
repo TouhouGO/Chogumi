@@ -248,7 +248,7 @@ internal fun appEntries(
                 onOpenSearch = { criteria, title, openFilters ->
                     navigate(exploreSearchRoute(criteria, title, openFilters))
                 },
-                onOpenCustomShelf = { criteria, title, shelf ->
+                onOpenShelfSearch = { criteria, title, shelf ->
                     navigate(exploreSearchRoute(criteria, title, openFilters = false, shelf = shelf))
                 },
                 onOpenCalendar = { navigate(exploreCalendarRoute()) },

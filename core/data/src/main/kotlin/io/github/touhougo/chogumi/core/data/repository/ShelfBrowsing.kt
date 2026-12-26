@@ -39,7 +39,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** 自建作品模块的浏览进度。只存顺序和游标，条目仍由 subjects 表提供，不改动收藏和观看状态。 */
+/** 预设与自建作品模块的浏览进度。只存顺序和游标，条目仍由 subjects 表提供，不改动收藏和观看状态。 */
 class ShelfBrowsing internal constructor(
     private val search: SearchRepository,
     preferences: DataStore<Preferences>,
@@ -75,7 +75,7 @@ class ShelfBrowsing internal constructor(
     }
 
     /**
-     * 一次从自建模块进入的浏览。只在 Pager 初次显示该条件时恢复，重试及再次提交从头取。
+     * 一次从预设或自建作品模块进入的浏览。只在 Pager 初次显示该条件时恢复，重试及再次提交从头取。
      * 最后一批可能是多页补取、过滤、去重的结果，必须保存这次请求的起点和服务端返回的下一游标。
      */
     inner class Reading internal constructor(

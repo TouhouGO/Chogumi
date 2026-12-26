@@ -98,7 +98,7 @@ internal fun appearanceGroups(state: PreferenceSettingsUiState, actions: Prefere
     )
 }
 
-/** 首页、进度与探索：首页待看数量、进度页默认分类、探索页搜索范围与自定义模块的浏览位置。 */
+/** 首页、进度与探索：首页待看数量、进度页默认分类、探索页搜索范围与作品模块的浏览位置。 */
 @Composable
 internal fun homeProgressGroups(state: PreferenceSettingsUiState, actions: PreferenceSettingsActions): List<SettingsGroup> = listOf(
     SettingsGroup(

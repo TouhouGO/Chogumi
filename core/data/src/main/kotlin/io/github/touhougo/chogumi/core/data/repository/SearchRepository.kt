@@ -68,7 +68,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 搜索仓库：一组条件的第一页存一份（探索页货架见 [firstPage]，搜索页见 [search]），仅自建货架另存浏览进度；
+ * 搜索仓库：一组条件的第一页存一份（探索页货架见 [firstPage]，搜索页见 [search]），预设与自建货架可另存浏览进度；
  * 条目落 subjects 表供详情页 SWR 命中。
  */
 class SearchRepository(

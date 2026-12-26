@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** 自建模块结果页。首个可见作品只在首次恢复时定位一次，详情返回交还给网格本身。 */
+/** 预设与自建作品模块的结果页。首个可见作品只在首次恢复时定位一次，详情返回交还给网格本身。 */
 data class ShelfPosition(val anchor: Int? = null, val changed: Boolean = false)
 
 data class SearchUiState(
@@ -173,7 +173,7 @@ class SearchViewModel(
         fetchFirstShown = { subjectPage(offset = 0, firstShown = true) },
     ) { offset -> subjectPage(offset, firstShown = false) }
 
-    // 只有明确从自建模块进入才会创建。普通搜索即便恰好命中图钉，也不能读写这个位置。
+    // 只有从预设或自建作品模块进入才会创建。普通搜索即便恰好命中图钉，也不能读写这个位置。
     private var reading: ShelfBrowsing.Reading? = null
 
     private suspend fun subjectPage(offset: Int, firstShown: Boolean): Outcome<PagedResult<SubjectBo>> {

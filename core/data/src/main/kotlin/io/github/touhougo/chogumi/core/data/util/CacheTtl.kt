@@ -32,7 +32,7 @@ object CacheTtl {
      */
     const val SEARCH_FIRST_PAGE = 30 * 60 * 1000L
 
-    /** 自建探索模块的本地浏览位置（7 天）。续取前另核对上次的末批。 */
+    /** 探索页作品模块的本地浏览位置（7 天）。续取前另核对上次的末批。 */
     const val SHELF_BROWSING = 7 * 24 * 60 * 60 * 1000L
 
     /**

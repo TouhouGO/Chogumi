@@ -65,7 +65,7 @@ class ExploreSkeletonScreenshotTest {
                             onTilesShown = { _, _, _ -> },
                             onSubjectClick = {},
                             onOpenSearch = { _, _, _ -> },
-                            onOpenCustomShelf = { _, _, _ -> },
+                            onOpenShelfSearch = { _, _, _ -> },
                             onOpenCalendar = {},
                             arrangeActions = NoArrangeActions,
                         )
@@ -112,7 +112,7 @@ class ExploreSkeletonScreenshotTest {
                                 onTilesShown = { _, _, _ -> },
                                 onSubjectClick = {},
                                 onOpenSearch = { _, _, _ -> },
-                                onOpenCustomShelf = { _, _, _ -> },
+                                onOpenShelfSearch = { _, _, _ -> },
                                 onOpenCalendar = {},
                                 arrangeActions = NoArrangeActions,
                             )

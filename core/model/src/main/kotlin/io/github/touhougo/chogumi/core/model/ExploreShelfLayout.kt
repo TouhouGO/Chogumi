@@ -25,7 +25,7 @@ sealed interface ShelfEntry {
     val hidden: Boolean
 }
 
-/** 仅从自建作品模块进入时携带。路由只保存入口与打开方式，结果列表不进系统存档。 */
+/** 开启继续浏览后，从预设或自建作品模块进入时携带。路由只保存入口与打开方式，结果列表不进系统存档。 */
 @Serializable
 data class ShelfVisit(val id: String, val resume: Boolean)
 
