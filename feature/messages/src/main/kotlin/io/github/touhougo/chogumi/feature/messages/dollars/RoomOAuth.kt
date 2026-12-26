@@ -20,10 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.touhougo.chogumi.core.foundation.BGM_SITE
 import java.net.URI
+import java.net.URLEncoder
 import java.util.UUID
 
-private const val BANGUMI = "https://bgm.tv"
 private const val AUTH = "https://auth.ry.mk"
 
 internal fun roomAuthDestination(url: String): Boolean {
@@ -32,7 +33,7 @@ internal fun roomAuthDestination(url: String): Boolean {
 }
 
 internal fun roomAuthStart(nonce: String) =
-    "$AUTH/api/auth/bangumi/start?mode=popup&client=re-dollars&origin=https%3A%2F%2Fbgm.tv&state=$nonce"
+    "$AUTH/api/auth/bangumi/start?mode=popup&client=re-dollars&origin=${URLEncoder.encode(BGM_SITE, "UTF-8")}&state=$nonce"
 
 @Composable
 internal fun RoomOAuth(onResult: (String?) -> Unit) {
@@ -79,7 +80,7 @@ private class AuthWindow(context: Context, private val result: (String?) -> Unit
 
         override fun onPageFinished(view: WebView, url: String) {
             if (view !== opener || done || port != null) return
-            if (url != "$BANGUMI/") return finish(null)
+            if (url.removeSuffix("/") != BGM_SITE) return finish(null)
             runCatching { begin() }.onFailure { finish(null) }
         }
     }
@@ -108,7 +109,7 @@ private class AuthWindow(context: Context, private val result: (String?) -> Unit
         popup.settings.domStorageEnabled = true
         addView(opener, 1, 1)
         addView(popup, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        opener.loadUrl("$BANGUMI/")
+        opener.loadUrl(BGM_SITE)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -143,7 +144,7 @@ private class AuthWindow(context: Context, private val result: (String?) -> Unit
         ) { ready ->
             if (!done && ready == "true") {
                 runCatching {
-                    opener.postWebMessage(WebMessage(nonce, arrayOf(channels[1])), Uri.parse(BANGUMI))
+                    opener.postWebMessage(WebMessage(nonce, arrayOf(channels[1])), Uri.parse(BGM_SITE))
                 }.onFailure { finish(null) }
             } else finish(null)
         }
