@@ -49,6 +49,7 @@ class ExploreRecompositionTest {
                         onTilesShown = { _, _, _ -> },
                         onSubjectClick = {},
                         onOpenSearch = { _, _, _ -> },
+                        onOpenCustomShelf = { _, _, _ -> },
                         onOpenCalendar = {},
                         arrangeActions = NoArrangeActions,
                     )

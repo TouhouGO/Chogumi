@@ -1,22 +1,21 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -36,13 +36,12 @@ import androidx.compose.ui.unit.dp
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.res.R
-import io.github.touhougo.chogumi.core.ui.composables.ExpandReveal
 import io.github.touhougo.chogumi.core.ui.composables.PressArea
 import io.github.touhougo.chogumi.core.ui.composables.RollingText
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiDimens
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 
-/** 阅读动作只占输入区上方的一行。按实际可用宽度收起文字，保留图标、计数和读屏名称。 */
+/** 每个按键自己画底色、轮廓和按压反馈。窄屏依次保留计数、图标与完整读屏名称。 */
 @Composable
 private fun ReadingAction(
     modifier: Modifier,
@@ -56,7 +55,15 @@ private fun ReadingAction(
     val color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val style = MaterialTheme.typography.labelLarge
     val measure = rememberTextMeasurer()
-    PressArea(onClick.takeIf { enabled }, CircleShape, modifier, role = Role.Button, onClickLabel = action) {
+    PressArea(
+        onClick = onClick.takeIf { enabled },
+        shape = CircleShape,
+        modifier = modifier.shadow(3.dp, CircleShape, clip = false),
+        color = MaterialTheme.colorScheme.raisedContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        role = Role.Button,
+        onClickLabel = action,
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
             val gap = ButtonDefaults.IconSpacing
             val available = constraints.maxWidth - with(LocalDensity.current) { (ButtonDefaults.IconSize + gap + 8.dp).roundToPx() }
@@ -101,33 +108,37 @@ internal fun RoomNavigation(state: DollarsState, rows: List<DollarsMessage>, rea
         unread = if (state.notes.alerts == 0) unread.size else 0,
     )
     val visible = last != null && actions.size > 0
-    ExpandReveal(visible) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(visible, enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) {
         // 收起时让图标、标签和背景一起淡出。旧动作立即停止响应，也不再向读屏报告。
         var previous by remember { mutableStateOf(actions) }
         if (visible) SideEffect { previous = actions }
         val shown = if (visible) actions else previous
-        Box(Modifier.fillMaxWidth().padding(horizontal = ChogumiDimens.ScreenPadding, vertical = 4.dp),
-            contentAlignment = Alignment.Center) {
+        // Scaffold 负责悬浮位置。透明间隙不接手势，消息能从按钮之间滑过。
+        BoxWithConstraints {
+            val gap = 12.dp
+            val gaps = gap * (shown.slots - 1)
+            val available = maxWidth - ChogumiDimens.ScreenPadding * 2
+            val width = ((available - gaps) / shown.slots).coerceIn(48.dp, 120.dp)
+            val button = Modifier.width(width)
             Row(
-                Modifier.widthIn(max = 144.dp * shown.slots).fillMaxWidth().heightIn(min = 48.dp)
-                    .background(MaterialTheme.colorScheme.raisedContainer, CircleShape)
+                Modifier.width(width * shown.slots + gaps)
                     .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (shown.mentions > 0) {
-                    ReadingAction(Modifier.weight(1f), visible, R.drawable.alternate_email_24,
+                    ReadingAction(button, visible, R.drawable.alternate_email_24,
                         stringResource(R.string.dollars_mention_count, shown.mentions), shown.mentions,
                         stringResource(R.string.dollars_next_mention)) { mentions.firstOrNull()?.let { reader.nextMention(it.key) } }
-                    if (shown.back || shown.latest) VerticalDivider(Modifier.height(18.dp))
                 }
                 if (shown.back) {
-                    ReadingAction(Modifier.weight(1f), visible, R.drawable.undo_24, stringResource(R.string.dollars_return_point),
+                    ReadingAction(button, visible, R.drawable.undo_24, stringResource(R.string.dollars_return_point),
                         onClick = reader::back)
-                    if (shown.latest) VerticalDivider(Modifier.height(18.dp))
                 }
                 if (shown.latest) {
                     val label = stringResource(R.string.dollars_latest)
-                    ReadingAction(Modifier.weight(1f), visible, R.drawable.arrow_downward_24,
+                    ReadingAction(button, visible, R.drawable.arrow_downward_24,
                         if (shown.unread > 0) stringResource(R.string.dollars_unread, shown.unread) else label,
                         shown.unread, label, reader::latest)
                 }

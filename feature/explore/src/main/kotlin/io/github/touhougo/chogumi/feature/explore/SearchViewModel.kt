@@ -7,14 +7,17 @@ import io.github.touhougo.chogumi.core.common.paging.Pager
 import io.github.touhougo.chogumi.core.common.viewmodel.StateViewModel
 import io.github.touhougo.chogumi.core.data.repository.ExploreLayoutRepository
 import io.github.touhougo.chogumi.core.data.repository.SearchRepository
+import io.github.touhougo.chogumi.core.data.repository.ShelfBrowsing
 import io.github.touhougo.chogumi.core.data.repository.TagCatalogRepository
 import io.github.touhougo.chogumi.core.data.util.launchWrite
 import io.github.touhougo.chogumi.core.data.util.storageAsLoad
 import io.github.touhougo.chogumi.core.foundation.AppTime
+import io.github.touhougo.chogumi.core.foundation.Outcome
 import io.github.touhougo.chogumi.core.foundation.failureOrNull
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.CollectionEditing
 import io.github.touhougo.chogumi.core.model.CollectionMarker
+import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.PinnedShelf
 import io.github.touhougo.chogumi.core.model.RelatedCharacterBo
 import io.github.touhougo.chogumi.core.model.RelatedPersonBo
@@ -26,6 +29,7 @@ import io.github.touhougo.chogumi.core.model.SearchScope
 import io.github.touhougo.chogumi.core.model.SearchSort
 import io.github.touhougo.chogumi.core.model.SearchValidation
 import io.github.touhougo.chogumi.core.model.SearchValidationError
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.TagCatalogEntry
 import io.github.touhougo.chogumi.core.model.TagFilter
@@ -36,6 +40,7 @@ import io.github.touhougo.chogumi.core.model.isPinnable
 import io.github.touhougo.chogumi.core.model.normalizeSearchCriteria
 import io.github.touhougo.chogumi.core.model.pinnedShelfOf
 import io.github.touhougo.chogumi.core.model.presetKey
+import io.github.touhougo.chogumi.core.res.R
 import io.github.touhougo.chogumi.core.ui.collection.PosterMarkController
 import io.github.touhougo.chogumi.core.ui.collection.PosterMarkState
 import java.time.LocalDate
@@ -46,6 +51,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/** 自建模块结果页。首个可见作品只在首次恢复时定位一次，详情返回交还给网格本身。 */
+data class ShelfPosition(val anchor: Int? = null, val changed: Boolean = false)
 
 data class SearchUiState(
     val form: SearchForm = SearchForm(),
@@ -73,6 +81,7 @@ data class SearchUiState(
     val pinned: PinnedShelf? = null,
     /** 名字栏是否处于就地改名状态（纯 UI 开关，不进表单）。 */
     val renaming: Boolean = false,
+    val shelfPosition: ShelfPosition? = null,
 )
 
 /**
@@ -102,6 +111,8 @@ interface SearchActions : FilterDraftActions {
     fun onFiltersSave()
     fun onRetry()
     fun loadMore()
+    fun onShelfRestored(generation: Long)
+    fun onShelfPosition(generation: Long, subjectId: Int)
     fun onHistoryClick(keyword: String)
     fun onClearHistory()
 
@@ -129,6 +140,7 @@ class SearchViewModel(
     criteria: SearchCriteria? = null,
     title: String? = null,
     openFilters: Boolean = false,
+    shelf: ShelfVisit? = null,
 ) : StateViewModel<SearchUiState>(SearchUiState()), SearchActions {
     private var filterRound = 0L
 
@@ -158,8 +170,44 @@ class SearchViewModel(
         read = { currentState.results },
         write = { f -> updateState { it.copy(results = f(it.results)) } },
         present = { fetched -> fetched.distinctBy(SubjectBo::id) },
-        fetchFirstShown = { searchRepository.search(currentState.form.applied, reuseFirstPage = true) },
-    ) { offset -> searchRepository.search(currentState.form.applied, offset = offset) }
+        fetchFirstShown = { subjectPage(offset = 0, firstShown = true) },
+    ) { offset -> subjectPage(offset, firstShown = false) }
+
+    // 只有明确从自建模块进入才会创建。普通搜索即便恰好命中图钉，也不能读写这个位置。
+    private var reading: ShelfBrowsing.Reading? = null
+
+    private suspend fun subjectPage(offset: Int, firstShown: Boolean): Outcome<PagedResult<SubjectBo>> {
+        val state = currentState
+        val criteria = state.form.applied
+        val visit = reading?.takeIf { state.shelfPosition != null }
+            ?: return searchRepository.search(criteria, offset, reuseFirstPage = firstShown)
+        val resuming = firstShown && visit.resume
+        val result = visit.page(offset, firstShown)
+        if (currentState.generation == state.generation && result is Outcome.Success) {
+            if (!visit.tracking) {
+                reading = null
+                updateState { it.copy(shelfPosition = null) }
+                return result
+            }
+            if (resuming && visit.anchor == null) failures.post(R.string.explore_resume_unavailable)
+            updateState {
+                it.copy(shelfPosition = ShelfPosition(if (firstShown) visit.anchor else it.shelfPosition?.anchor, visit.changed))
+            }
+        }
+        return result
+    }
+
+    override fun onShelfRestored(generation: Long) {
+        if (currentState.generation != generation) return
+        updateState { it.copy(shelfPosition = it.shelfPosition?.copy(anchor = null)) }
+    }
+
+    override fun onShelfPosition(generation: Long, subjectId: Int) {
+        val state = currentState
+        if (state.generation != generation || state.shelfPosition == null || state.results.isLoading) return
+        val write = reading?.save(state.results.items, subjectId) ?: return
+        viewModelScope.launch { write.await().failureOrNull()?.let { failures.post(it) } }
+    }
 
     private val characterResults = Pager(
         scope = viewModelScope,
@@ -206,6 +254,8 @@ class SearchViewModel(
             it.copy(
                 form = form,
                 generation = it.generation + 1,
+                shelfPosition = reading?.takeIf { visit -> !form.scope.isMono && visit.criteria == form.applied }
+                    ?.let { visit -> ShelfPosition(changed = visit.changed) },
                 validationErrors = emptyList(),
                 renaming = if (form.scope.isMono) false else it.renaming,
             )
@@ -358,10 +408,10 @@ class SearchViewModel(
         // 没有条件就是空搜索，什么都不发。
         criteria?.let { seeded ->
             when (val normalized = normalizeSearchCriteria(seeded)) {
-                is SearchValidation.Valid -> submit(
-                    SearchForm(applied = normalized.value, title = title),
-                    writeHistory = false,
-                )
+                is SearchValidation.Valid -> {
+                    reading = shelf?.let { searchRepository.shelfBrowsing.open(normalized.value, it) }
+                    submit(SearchForm(applied = normalized.value, title = title), writeHistory = false)
+                }
                 // 非法条件只显示错误，不发 HTTP
                 is SearchValidation.Invalid ->
                     updateState { it.copy(validationErrors = normalized.errors) }

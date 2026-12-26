@@ -160,13 +160,11 @@ internal fun DollarsPage(
             IconButton(enabled = state.canSearch, onClick = { panel = Panel.Search }) { Icon(painterResource(R.drawable.search_24), stringResource(R.string.dollars_search)) }
             IconButton(onClick = { panel = Panel.Options }) { Icon(painterResource(R.drawable.tune_24), stringResource(R.string.dollars_settings)) }
         },
+        floatingActionButton = { RoomNavigation(state, rows, reader) },
         bottomBar = {
             if (history != null || state.history == Load.Pending) {
                 Column {
-                    if (history != null) {
-                        RoomNavigation(state, rows, reader)
-                        RoomStatus(state, event)
-                    }
+                    if (history != null) RoomStatus(state, event)
                     val target = state.notes.reply?.let { history?.resolve(it) }?.takeUnless { it.uid in state.notes.blocked }
                     val mask = state.notes.masked
                     if (mask) RoomStrip(stringResource(R.string.dollars_spoiler_warning), stringResource(R.string.cancel)) { edit { it.copy(masked = false) } }

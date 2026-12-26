@@ -353,6 +353,8 @@
     <string name="settings_progress_default_type">Default category on Progress</string>
     <string name="settings_explore_search_all">Explore search defaults to All</string>
     <string name="settings_explore_search_all_details">Tapping the Explore search bar searches across all types and shows search history</string>
+    <string name="settings_explore_resume">Continue browsing in custom sections</string>
+    <string name="settings_explore_resume_details">Save your place on this device for 7 days and resume from custom sections in Explore.</string>
     <string name="settings_display_scale">Display size</string>
     <string name="settings_display_scale_width">%1$d dp</string>
     <string name="settings_refresh_rate">Refresh rate</string>
@@ -992,6 +994,9 @@
     <string name="gesture_tour_stats_text">Hold a stats module title to reorder, restyle, add or remove modules.</string>
     <string name="settings_gesture_tour">Tips</string>
     <string name="explore_arrange_title">Arrange sections</string>
+    <string name="explore_resume">Continue browsing</string>
+    <string name="explore_resume_changed">List updated. Start over</string>
+    <string name="explore_resume_unavailable">Saved position unavailable. Showing the list from the start.</string>
     <string name="explore_arrange_enter">Arrange sections</string>
     <string name="explore_arrange_add">Add section</string>
     <string name="arrange_done">Done</string>

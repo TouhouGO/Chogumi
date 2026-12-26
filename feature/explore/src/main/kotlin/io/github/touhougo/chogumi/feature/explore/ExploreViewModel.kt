@@ -24,6 +24,7 @@ import io.github.touhougo.chogumi.core.model.ExploreShelf
 import io.github.touhougo.chogumi.core.model.ExploreTile
 import io.github.touhougo.chogumi.core.model.SearchCriteria
 import io.github.touhougo.chogumi.core.model.ShelfEntry
+import io.github.touhougo.chogumi.core.model.ShelfKey
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TileDrawing
@@ -124,6 +125,8 @@ data class ExploreUiState(
     val arrange: ShelfArrangeState = ShelfArrangeState(),
     /** 点击顶部搜索框时是否默认进入「全部」分类（不限定 [selectedType]）：来自本地偏好。 */
     val searchAllByDefault: Boolean = false,
+    /** 关闭或尚未读到偏好时为 null。开启后只有自建作品模块能匹配这里的记录。 */
+    val resumable: Set<ShelfKey>? = null,
 ) {
     /** 当前分类的内容。 */
     val current: ExploreTypeContent get() = contents[selectedType] ?: ExploreTypeContent()
@@ -219,9 +222,13 @@ class ExploreViewModel(
             updateState { it.copy(layouts = ExploreLayout.forDay(it.today, layouts)) }
             loadAdded(currentState.selectedType)
         }
-        // 顶部搜索框默认是否进入「全部」分类：读不出时提示带重试，页面留着默认值（按当前分类进入）
-        follow(failures, { preferencesRepository.exploreSearchAll.storageAsLoad() }) { searchAll ->
-            updateState { it.copy(searchAllByDefault = searchAll) }
+        // 两个选项读同一份偏好。只发一次失败提示，重试时一起恢复订阅。
+        follow(failures, {
+            combine(preferencesRepository.exploreSearchAll, searchRepository.shelfBrowsing.available(appTime.now)) { all, keys ->
+                all to keys
+            }.storageAsLoad()
+        }) { (all, keys) ->
+            updateState { it.copy(searchAllByDefault = all, resumable = keys) }
         }
     }
 

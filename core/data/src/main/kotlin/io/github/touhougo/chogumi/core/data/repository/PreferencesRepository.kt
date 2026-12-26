@@ -211,6 +211,13 @@ class PreferencesRepository(
         prefs.edit { it[PreferenceKeys.EXPLORE_SEARCH_ALL] = value }
     }
 
+    /** 自定义模块的「继续浏览」。未设置时不记录、不恢复，也不显示入口。 */
+    val exploreResume: Flow<Boolean> = select { it[PreferenceKeys.EXPLORE_RESUME] ?: false }
+
+    suspend fun setExploreResume(value: Boolean) {
+        prefs.edit { it[PreferenceKeys.EXPLORE_RESUME] = value }
+    }
+
     /** 封面画质档位，缺省与未知值回落 [CoverQuality.DEFAULT]。 */
     val coverQuality: Flow<CoverQuality> = select { it.enumOr(PreferenceKeys.COVER_QUALITY, CoverQuality.DEFAULT) }
 

@@ -1,9 +1,15 @@
 package io.github.touhougo.chogumi.feature.messages.dollars
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,6 +29,7 @@ import io.github.touhougo.chogumi.core.model.DollarsMessage
 import io.github.touhougo.chogumi.core.ui.common.rememberLoginGate
 import io.github.touhougo.chogumi.core.ui.testing.PageSheetTestHost
 import io.github.touhougo.chogumi.core.ui.theme.ChogumiTheme
+import io.github.touhougo.chogumi.feature.messages.chat.ChatInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,6 +40,32 @@ import org.junit.runner.RunWith
 class DollarsBackdropTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun 禁用发送键的圆面不透出下方图案() {
+        val backdrop = mutableStateOf(Color.Black)
+        compose.setContent {
+            ChogumiTheme {
+                Box(Modifier.background(backdrop.value)) {
+                    ChatInput(rememberTextFieldState(), "公开发言…", enabled = true, send = rememberLoginGate(true) {}.guard { -> })
+                }
+            }
+        }
+        val send = compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+        fun centerPixels(): List<Color> {
+            val image = send.captureToImage().toPixelMap()
+            // 中间一半宽高落在圆内，避开抗锯齿边缘和圆形按钮外侧的触控留白。
+            return buildList {
+                for (y in image.height / 4 until image.height * 3 / 4) {
+                    for (x in image.width / 4 until image.width * 3 / 4) add(image[x, y])
+                }
+            }
+        }
+        val dark = centerPixels()
+        compose.runOnIdle { backdrop.value = Color.White }
+        val light = centerPixels()
+        assertEquals("更换背景后发送键内部像素不应变化", 0, dark.indices.count { dark[it] != light[it] })
+    }
 
     @Test
     fun 滚动消息时顶栏和聊天背景都留在原位() {

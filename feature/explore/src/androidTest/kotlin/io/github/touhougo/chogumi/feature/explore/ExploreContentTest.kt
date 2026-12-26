@@ -56,6 +56,7 @@ class ExploreContentTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
+                    onOpenCustomShelf = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )
@@ -119,6 +120,7 @@ class ExploreContentTest {
                     onTilesShown = { _, _, _ -> },
                     onSubjectClick = {},
                     onOpenSearch = { _, _, _ -> },
+                    onOpenCustomShelf = { _, _, _ -> },
                     onOpenCalendar = {},
                     arrangeActions = NoArrangeActions,
                 )

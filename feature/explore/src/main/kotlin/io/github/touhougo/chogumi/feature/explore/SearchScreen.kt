@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.ui.collection.PosterMarkHost
 import io.github.touhougo.chogumi.core.ui.composables.FailureNoticeEffect
 import org.koin.compose.viewmodel.koinViewModel
@@ -25,6 +26,7 @@ fun SearchScreen(
     criteria: SearchCriteria?,
     title: String?,
     openFilters: Boolean,
+    shelf: ShelfVisit?,
     isLoggedIn: Boolean,
     onLogin: () -> Unit,
     onSubjectClick: (Int) -> Unit,
@@ -33,7 +35,7 @@ fun SearchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val viewModel: SearchViewModel = koinViewModel { parametersOf(criteria, title, openFilters) }
+    val viewModel: SearchViewModel = koinViewModel { parametersOf(criteria, title, openFilters, shelf) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }

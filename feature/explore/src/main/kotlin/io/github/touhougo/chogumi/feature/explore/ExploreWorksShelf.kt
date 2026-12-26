@@ -45,6 +45,8 @@ import io.github.touhougo.chogumi.core.foundation.map
 import io.github.touhougo.chogumi.core.foundation.valueOrNull
 import io.github.touhougo.chogumi.core.model.ExploreShelf
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfKey
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectBo
 import io.github.touhougo.chogumi.core.model.WorkShelfContent
 import io.github.touhougo.chogumi.core.model.WorkShelfStyle
@@ -86,6 +88,8 @@ internal fun WorksShelf(
     today: LocalDate,
     onSubjectClick: (Int) -> Unit,
     onOpenSearch: (criteria: SearchCriteria, title: String?, openFilters: Boolean) -> Unit,
+    onOpenCustomShelf: OpenCustomShelf,
+    resumable: Set<ShelfKey>?,
     onOpenCalendar: () -> Unit,
     onArrange: () -> Unit,
 ) {
@@ -93,6 +97,7 @@ internal fun WorksShelf(
     val content = typeContent.worksOf(shelf)
     val subtitle: List<String>?
     val onArrowClick: () -> Unit
+    var onResume: (() -> Unit)? = null
     when (val source = shelf.content) {
         WorkShelfContent.TodayOnAir -> {
             subtitle = todayOnAirSubtitle(today, typeContent.todayOnAir.valueOrNull().orEmpty().size)
@@ -100,12 +105,19 @@ internal fun WorksShelf(
         }
         is WorkShelfContent.Search -> {
             subtitle = null
-            onArrowClick = { onOpenSearch(source.criteria, titleText, false) }
+            val custom = source.custom
+            if (custom == null || resumable == null) {
+                onArrowClick = { onOpenSearch(source.criteria, titleText, false) }
+            } else {
+                fun open(resume: Boolean) = onOpenCustomShelf(source.criteria, titleText, ShelfVisit(custom.id, resume))
+                onArrowClick = { open(false) }
+                if (custom in resumable) onResume = { open(true) }
+            }
         }
     }
     if (!content.shelfShown()) return
     Column(Modifier.testTag("explore_shelf_${shelf.id}")) {
-        ShelfHeader(title = titleText, onArrange = onArrange, subtitle = subtitle, onArrowClick = onArrowClick)
+        ShelfHeader(title = titleText, onArrange = onArrange, subtitle = subtitle, onArrowClick = onArrowClick, onResume = onResume)
         val subjects = if (sectionStateOf(content) == SectionState.LOADING) null else content.valueOrNull().orEmpty()
         WorksShelfBody(shelf.style, subjects, onSubjectClick)
     }

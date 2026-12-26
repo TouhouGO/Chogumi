@@ -22,6 +22,7 @@ import io.github.touhougo.chogumi.core.model.MonoType
 import io.github.touhougo.chogumi.core.model.MonoWorkBo
 import io.github.touhougo.chogumi.core.model.PagedResult
 import io.github.touhougo.chogumi.core.model.PersonCastFilter
+import io.github.touhougo.chogumi.core.model.ShelfKey
 import io.github.touhougo.chogumi.core.model.TileDrawing
 import io.github.touhougo.chogumi.core.model.TileLogo
 import io.github.touhougo.chogumi.core.data.repository.FakeCalendarDao
@@ -51,6 +52,7 @@ import io.github.touhougo.chogumi.core.model.SearchCriteria
 import io.github.touhougo.chogumi.core.model.SearchSort
 import io.github.touhougo.chogumi.core.model.SearchFilters
 import io.github.touhougo.chogumi.core.model.TagFilter
+import io.github.touhougo.chogumi.core.model.presetKey
 import io.github.touhougo.chogumi.core.model.withWorkShelfSaved
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TRENDING_SHELF_ID
@@ -279,6 +281,7 @@ class ExploreViewModelTest {
             FakeRecentSearchDao(),
             testNsfwFilter(resources),
             firstPageDao = firstPageDao,
+            preferences = preferencesRepository,
         )
         val calendarRepo = testCalendarRepository(
             resources,
@@ -312,6 +315,7 @@ class ExploreViewModelTest {
     fun `探索页跟随默认搜全部偏好并在读取失败后支持重试`() = runBlocking(main.dispatcher) {
         val prefs = FaultablePreferencesRepository(resources)
         prefs.repository.setExploreSearchAll(true)
+        prefs.repository.setExploreResume(true)
         prefs.failReads.set(true)
         val harness = createViewModel(preferencesRepository = prefs.repository)
         assertEquals(false, harness.vm.uiState.value.searchAllByDefault)
@@ -320,10 +324,23 @@ class ExploreViewModelTest {
 
         prefs.failReads.set(false)
         retry()
-        awaitUntil("重试后同步为默认进入全部") { harness.vm.uiState.value.searchAllByDefault }
+        awaitUntil("一次重试恢复探索页的两项偏好") {
+            val state = harness.vm.uiState.value
+            state.searchAllByDefault && state.resumable != null
+        }
 
         harness.preferencesRepo.setExploreSearchAll(false)
         awaitUntil("关闭偏好后同步回到默认关闭") { !harness.vm.uiState.value.searchAllByDefault }
+    }
+
+    @Test
+    fun 继续浏览默认关闭且跟随偏好即时切换() = runBlocking(main.dispatcher) {
+        val harness = createViewModel()
+        assertEquals(null, harness.vm.uiState.value.resumable)
+        harness.preferencesRepo.setExploreResume(true)
+        awaitUntil("启用且无记录") { harness.vm.uiState.value.resumable == emptySet<ShelfKey>() }
+        harness.preferencesRepo.setExploreResume(false)
+        awaitUntil("停用，不再从箭头记录位置") { harness.vm.uiState.value.resumable == null }
     }
 
     @Test
@@ -586,8 +603,9 @@ class ExploreViewModelTest {
         }
 
         val shelf = harness.vm.uiState.value.layoutOf(SubjectType.ANIME).shelves[1]
+        val key = ShelfKey(SubjectType.ANIME, id, criteria.presetKey())
         assertEquals(
-            ExploreShelf.Works(id, ExploreTitle.Named("我的特选"), WorkShelfContent.Search(criteria), WorkShelfStyle.POSTER_ROW),
+            ExploreShelf.Works(id, ExploreTitle.Named("我的特选"), WorkShelfContent.Search(criteria, key), WorkShelfStyle.POSTER_ROW),
             shelf,
         )
     }

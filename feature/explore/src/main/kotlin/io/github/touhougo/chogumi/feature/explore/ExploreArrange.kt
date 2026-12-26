@@ -2,11 +2,14 @@ package io.github.touhougo.chogumi.feature.explore
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +37,7 @@ import io.github.touhougo.chogumi.core.ui.composables.CoverStack
 import io.github.touhougo.chogumi.core.ui.composables.CoverStackSize
 import io.github.touhougo.chogumi.core.ui.composables.ReorderableList
 import io.github.touhougo.chogumi.core.ui.composables.SectionHeader
+import io.github.touhougo.chogumi.core.ui.composables.SeeAllArrowButton
 import io.github.touhougo.chogumi.core.ui.composables.SubjectPoster
 import io.github.touhougo.chogumi.core.ui.composables.SubjectPosterSkeletonBox
 
@@ -47,11 +51,20 @@ internal fun ShelfHeader(
     onArrange: () -> Unit,
     subtitle: List<String>? = null,
     onArrowClick: (() -> Unit)? = null,
+    onResume: (() -> Unit)? = null,
 ) {
     SectionHeader(
         title = title,
         subtitle = subtitle,
         onArrowClick = onArrowClick,
+        trailing = if (onResume != null && onArrowClick != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onResume) { Text(stringResource(R.string.explore_resume)) }
+                    SeeAllArrowButton(onClick = onArrowClick)
+                }
+            }
+        } else null,
         modifier = arrangeOnLongPress(onArrange, stringResource(R.string.explore_arrange_enter)),
     )
 }

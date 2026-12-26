@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.navigation3.runtime.NavKey
 import io.github.touhougo.chogumi.core.model.MonoType
 import io.github.touhougo.chogumi.core.model.SearchCriteria
+import io.github.touhougo.chogumi.core.model.ShelfVisit
 import io.github.touhougo.chogumi.core.model.SubjectType
 import io.github.touhougo.chogumi.core.model.TopicType
 import kotlinx.serialization.Serializable
@@ -75,6 +76,7 @@ sealed interface Route : NavKey {
         val criteria: SearchCriteria? = null,
         val title: String? = null,
         val openFilters: Boolean = false,
+        val shelf: ShelfVisit? = null,
     ) : Route
 
     /**

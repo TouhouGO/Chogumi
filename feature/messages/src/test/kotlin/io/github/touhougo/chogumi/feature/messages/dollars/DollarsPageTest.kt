@@ -50,6 +50,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.foundation.Load
@@ -538,7 +539,7 @@ class DollarsPageTest {
     }
 
     @Test
-    fun 引用提及和最新同处消息区外_发送区宽度与位置不动() {
+    fun 三个阅读按钮独立悬在消息上方_空隙可滑动且发送区不动() {
         val rows = timeline()
         show(rows = rows, read = rows[14].key, connected = true)
         fun field() = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
@@ -551,12 +552,28 @@ class DollarsPageTest {
             compose.onNodeWithContentDescription("回到最新"),
         ).map { it.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot }
         val stream = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("发言", substring = true)))
-        val lower = stream.fetchSemanticsNode().boundsInRoot.bottom
-        assertTrue(buttons.all { it.top >= lower && it.bottom <= before.top })
-        assertTrue(buttons.sortedBy { it.left }.zipWithNext().all { (a, b) -> a.right <= b.left })
+        val viewport = stream.fetchSemanticsNode().boundsInRoot
+        assertTrue("按钮要浮在消息上，列表底边 ${viewport.bottom}，按钮 $buttons",
+            buttons.all { it.top >= viewport.top && it.bottom <= viewport.bottom && it.bottom <= before.top })
+        assertTrue(buttons.zipWithNext().all { (a, b) -> a.right < b.left })
+        val gap = Offset((buttons[1].right + buttons[2].left) / 2, buttons[1].center.y) - viewport.topLeft
+        fun position() = stream.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val start = position()
+        stream.performTouchInput { swipe(gap, gap.copy(y = center.y)) }
+        assertTrue("从回位与最新之间起滑时，消息应跟手滚动", position() != start)
         compose.onNodeWithContentDescription("回到最新").performClick()
         compose.onNodeWithText("发言80").assertIsDisplayed()
         compose.onNodeWithContentDescription("回到刚才").assertDoesNotExist()
+    }
+
+    @Test
+    fun 回到最新单独出现时消息列表不缩短() {
+        show(rows = timeline(), connected = true)
+        val stream = compose.onNode(hasScrollToIndexAction())
+        val before = stream.fetchSemanticsNode().boundsInRoot
+        stream.performScrollToIndex(20)
+        compose.onNodeWithContentDescription("回到最新").assertIsDisplayed()
+        assertEquals("悬浮按钮不能给列表另占一行", before, stream.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test

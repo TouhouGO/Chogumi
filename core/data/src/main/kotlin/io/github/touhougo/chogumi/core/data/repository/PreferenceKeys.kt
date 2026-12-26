@@ -56,6 +56,9 @@ object PreferenceKeys {
     /** 探索页点顶部搜索框时默认进入「全部」分类（[PreferencesRepository.exploreSearchAll]）：没有这个键 = 关着（按当前分类进入）。 */
     val EXPLORE_SEARCH_ALL = booleanPreferencesKey("pref_explore_search_all")
 
+    /** 仅在用户主动开启后记录探索页自定义模块的浏览位置。 */
+    val EXPLORE_RESUME = booleanPreferencesKey("pref_explore_resume")
+
     /** 封面画质档位（`CoverQuality` 的名字）；读盘经 `PreferencesRepository` 的 `enumOr` 收敛。 */
     val COVER_QUALITY = stringPreferencesKey("pref_cover_quality")
 

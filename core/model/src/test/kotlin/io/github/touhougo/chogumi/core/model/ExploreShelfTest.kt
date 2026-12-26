@@ -256,7 +256,11 @@ class ExploreShelfTest {
             .let { it.copy(filters = it.filters.copy(airtime = SearchAirtime(2010, 2019))) }
         val entry = WorkShelfEntry("custom:1", WorkShelfSource.Custom(criteria, "十年代漫画"), WorkShelfStyle.TIMELINE)
         val shelf = exploreShelvesFor(SubjectType.BOOK, today, listOf(entry)).last() as ExploreShelf.Works
-        assertEquals(ExploreShelf.Works("custom:1", ExploreTitle.Named("十年代漫画"), WorkShelfContent.Search(criteria), WorkShelfStyle.TIMELINE), shelf)
+        val key = ShelfKey(SubjectType.BOOK, "custom:1", criteria.presetKey())
+        assertEquals(
+            ExploreShelf.Works("custom:1", ExploreTitle.Named("十年代漫画"), WorkShelfContent.Search(criteria, key), WorkShelfStyle.TIMELINE),
+            shelf,
+        )
     }
 
     @Test
