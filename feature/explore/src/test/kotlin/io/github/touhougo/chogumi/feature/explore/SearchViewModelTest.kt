@@ -495,7 +495,7 @@ class SearchViewModelTest {
         assertEquals(page - 1, arrow.uiState.value.results.items.size)
         assertEquals(arrow.uiState.value.results, normal.uiState.value.results)
         normal.onShelfPosition(normal.uiState.value.generation, 30)
-        arrow.onShelfPosition(arrow.uiState.value.generation, 0)
+        arrow.viewModelScope.coroutineContext.job.cancel()
 
         val vm = fixture.openShelf(criteria, ShelfVisit("custom:1", resume = true))
         awaitUntil("本地顺序已还原") { !vm.uiState.value.results.isLoading }
@@ -511,6 +511,29 @@ class SearchViewModelTest {
         assertEquals(listOf(0, page, page, 2 * page), fixture.requestedOffsets)
         assertEquals(page * 3 - 2, vm.uiState.value.results.items.size)
         assertFalse(vm.uiState.value.results.hasMore)
+    }
+
+    @Test
+    fun 滚回首排只清掉当前模块进度_再次下滑仍能继续浏览() = runBlocking(main.dispatcher) {
+        val fixture = makeViewModel(total = page)
+        val anime = typedTag("科幻", SubjectType.ANIME)
+        val book = typedTag("科幻", SubjectType.BOOK)
+        fixture.browse(anime, 30)
+        val vm = fixture.browse(book, 1060)
+        val state = vm.uiState.value
+        val jobs = vm.viewModelScope.coroutineContext.job.children.toSet()
+        vm.onShelfPosition(state.generation, state.results.items.first().id)
+        vm.viewModelScope.coroutineContext.job.children.filter { it !in jobs }.toList().joinAll()
+        assertEquals(
+            setOf(ShelfKey(SubjectType.ANIME, "custom:1", anime.presetKey())),
+            fixture.repository.shelfBrowsing.available(flowOf(fixture.clock.nowMillis())).first(),
+        )
+
+        vm.onShelfPosition(state.generation, 1040)
+        fixture.waitForRecord(book)
+        val reopened = fixture.openShelf(book, ShelfVisit("custom:1", resume = true))
+        awaitUntil("按新位置恢复") { !reopened.uiState.value.results.isLoading }
+        assertEquals(1040, reopened.uiState.value.shelfPosition?.anchor)
     }
 
     @Test
