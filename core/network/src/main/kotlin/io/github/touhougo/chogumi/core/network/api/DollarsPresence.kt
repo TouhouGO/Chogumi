@@ -91,6 +91,8 @@ class DollarsPresence(customizers: List<OkHttpCustomizer>) {
 
             suspend fun subscribe() {
                 val webSocket = subscription.await()
+                // open 只控制订阅推送，服务端的在线可见性只由 join 决定。
+                webSocket.send("""{"type":"presence","open":true}""")
                 presenceJoin(sharingUid)?.let { webSocket.send(it) }
                 users.collect { ids ->
                     synchronized(lock) {

@@ -156,7 +156,7 @@ interface DollarsRoom {
     suspend fun notes(): Outcome<RoomNotes>
     suspend fun save(notes: RoomNotes): Outcome<Unit>
     suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean): Outcome<DollarsHistory>
-    suspend fun authorize(token: String): Outcome<Unit>
+    suspend fun authorize(token: String, oauth: Boolean): Outcome<Unit>
     fun disconnect()
     suspend fun react(id: Long, emoji: String): Outcome<Unit>
     suspend fun voice(address: String): Outcome<ByteArray>
@@ -214,10 +214,13 @@ class DollarsRepository(
         }
     }
 
-    override suspend fun authorize(token: String) = tokens.authenticatedOutcomeIn(owner) { _, accessToken ->
+    override suspend fun authorize(token: String, oauth: Boolean) = tokens.authenticatedOutcomeIn(owner) { _, accessToken ->
         if (token == accessToken || token.isEmpty() || token.any { it.isWhitespace() }) {
             Outcome.Failed(Failure.BadResponse)
-        } else outcomeOf { identity = token to api.authorize(token, viewer) }
+        } else outcomeOf {
+            val credential = if (oauth) api.exchange(token, viewer) else token
+            identity = credential to api.authorize(credential, viewer)
+        }
     }
 
     override fun disconnect() { identity = null }

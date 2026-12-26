@@ -31,6 +31,83 @@ internal interface TestDollarsRoom : DollarsRoom {
 
 class DollarsViewModelTest {
     @Test
+    fun 仅前台分享_关闭时先断开旧连接_编辑失败保留输入并能重试和撤回() = runBlocking {
+        val main = TestMain()
+        main.install()
+        val own = message("原文", 1).copy(roomId = 101)
+        val other = message("别人的消息", 2, mine = false).copy(roomId = 102)
+        val modes = mutableListOf<Boolean>()
+        var closed = 0
+        var writes = 0
+        val room = object : TestDollarsRoom {
+            override val viewer = 42
+            override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = true, draft = "聊天草稿"))
+            override suspend fun collection(subjectId: Int) = Outcome.Success(null)
+            override suspend fun save(notes: RoomNotes) = Outcome.Success(Unit)
+            override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) =
+                Outcome.Success(DollarsHistory(listOf(own, other), connected = true))
+            override suspend fun authorize(token: String, oauth: Boolean): Outcome<Unit> {
+                assertTrue(oauth)
+                return Outcome.Success(Unit)
+            }
+            override fun disconnect() = Unit
+            override suspend fun react(id: Long, emoji: String) = error("未发送回应")
+            override suspend fun voice(address: String) = error("未请求语音")
+            override suspend fun upload(bytes: ByteArray, audio: Boolean) = error("未上传")
+            override suspend fun read(previous: DollarsHistory) = error("无需原站回读")
+            override suspend fun post(message: String) = error("不可发新消息")
+            override suspend fun revise(message: DollarsMessage, replacement: String?): Outcome<Unit> {
+                assertEquals(101L, message.roomId)
+                return if (++writes == 1) Outcome.Failed(Failure.Offline) else Outcome.Success(Unit)
+            }
+            override fun presence(share: Boolean, users: kotlinx.coroutines.flow.Flow<Set<Int>>) =
+                kotlinx.coroutines.flow.flow<Set<Int>?> {
+                    assertEquals(modes.size, closed)
+                    modes.add(share)
+                    try {
+                        emit(users.first())
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally { closed++ }
+                }
+        }
+        val model = DollarsViewModel(room)
+        try {
+            withTimeout(8_000) {
+                val watcher = launch(main.dispatcher) { model.watch() }
+                model.uiState.first { it.connected }
+                watcher.cancelAndJoin()
+                val socket = launch(main.dispatcher) { model.observePresence() }
+                model.uiState.first { it.online == setOf(7) }
+                suspend fun submit(event: ChatEvent) {
+                    withContext(main.dispatcher) { model.handle(event) }
+                    model.uiState.first { !it.working }
+                }
+                for (enabled in listOf(true, false)) {
+                    submit(ChatEvent.Edit { it.copy(sharePresence = enabled) })
+                    model.uiState.first { it.online != null && modes.last() == enabled }
+                }
+                socket.cancelAndJoin()
+                assertEquals(listOf(false, true, false), modes)
+                assertEquals(3, closed)
+                assertEquals(null, model.uiState.value.online)
+                submit(ChatEvent.Login("fixture", oauth = true))
+                submit(ChatEvent.BeginEdit(own))
+                submit(ChatEvent.Revise(own, "新正文"))
+                assertEquals(own, model.uiState.value.editing)
+                submit(ChatEvent.Revise(own, "新正文"))
+                val edited = requireNotNull(model.uiState.value.history.valueOrNull()?.resolve(101))
+                assertEquals("新正文", edited.body)
+                submit(ChatEvent.Revise(edited, null))
+                assertEquals(null, model.uiState.value.history.valueOrNull()?.resolve(101))
+                assertEquals("聊天草稿", model.uiState.value.notes.draft)
+                assertEquals(3, writes)
+            }
+        } finally {
+            main.uninstall(listOf(model.viewModelScope))
+        }
+    }
+
+    @Test
     fun 在线共享只在明确开启后保存_断开组件后不恢复() {
         assertFalse(RoomNotes.decode("{}").sharePresence)
         val shared = RoomNotes(enhanced = true, sharePresence = true)
@@ -145,7 +222,7 @@ class DollarsViewModelTest {
                 return Outcome.Failed(Failure.Storage)
             }
             override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")
@@ -201,7 +278,7 @@ class DollarsViewModelTest {
             override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = false))
             override suspend fun save(notes: RoomNotes) = Outcome.Success(Unit)
             override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")
@@ -276,7 +353,7 @@ class DollarsViewModelTest {
                 saved = notes.encode()
                 return Outcome.Success(Unit)
             }
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")
@@ -327,7 +404,7 @@ class DollarsViewModelTest {
             override suspend fun notes() = Outcome.Success(RoomNotes())
             override suspend fun save(notes: RoomNotes) = Outcome.Success(Unit)
             override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")

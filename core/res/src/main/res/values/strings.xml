@@ -1815,8 +1815,8 @@
     <string name="dollars_share_off">仅查看他人状态。开启后，在聊天室前台向组件分享你的用户编号。</string>
     <string name="dollars_share_wait">等待连接，暂未分享在线状态。</string>
     <string name="dollars_share_on">聊天室在前台时，其他人可以看到你在线。</string>
-    <string name="dollars_online_user">%1$s · 在线</string>
-    <string name="dollars_edited_time">已编辑 · %1$s</string>
+    <string name="dollars_online_user">在线</string>
+    <string name="dollars_edited_time">已编辑</string>
     <string name="dollars_edit">编辑</string>
     <string name="dollars_edit_title">编辑消息</string>
     <string name="dollars_edit_detail">仅修改 Re:Dollars 中的消息，Bangumi 原站仍保留原文。</string>

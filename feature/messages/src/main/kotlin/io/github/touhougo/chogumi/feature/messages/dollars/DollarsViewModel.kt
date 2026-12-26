@@ -59,7 +59,7 @@ internal sealed interface ChatEvent {
     class Edit(val change: (RoomNotes) -> RoomNotes) : ChatEvent
     class MediaFailure(val resource: Int) : ChatEvent
     class Subject(val id: Int) : ChatEvent
-    class Login(val token: String) : ChatEvent
+    class Login(val token: String, val oauth: Boolean = false) : ChatEvent
     class BeginEdit(val message: DollarsMessage?) : ChatEvent
     class Revise(val message: DollarsMessage, val replacement: String?) : ChatEvent
     class Reaction(val id: Long, val emoji: String) : ChatEvent
@@ -290,7 +290,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
             is ChatEvent.Revise -> return revise(event)
             is ChatEvent.Login -> {
                 if (currentState.notes.enhanced != true) return null
-                val result = room.authorize(event.token.trim())
+                val result = room.authorize(event.token.trim(), event.oauth)
                 if (result is Outcome.Failed) return result.failure
                 if (currentState.notes.enhanced != true) room.disconnect()
                 updateState { it.copy(authorized = it.notes.enhanced == true) }

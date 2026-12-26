@@ -48,6 +48,17 @@ class ReDollarsApi(private val client: HttpClient, customizers: List<OkHttpCusto
         return dollarsRowsOf(response.checked(), component = true)
     }
 
+    /** 用授权弹窗的一次结果换取组件专用令牌。网页会话和图片上传都不使用弹窗返回的凭据。 */
+    suspend fun exchange(token: String, viewer: Int): String {
+        val response = client.post("$base/auth/token-login") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("token", token) }.toString())
+        }
+        val result = roomJson(response.checked()) as? JsonObject ?: invalidRoom()
+        if (result.scalar("status") != "true" || (result["user"] as? JsonObject)?.scalar("id")?.toIntOrNull() != viewer) invalidRoom()
+        return result.scalar("token")?.takeIf { it.isNotBlank() && it.none(Char::isWhitespace) } ?: invalidRoom()
+    }
+
     suspend fun authorize(token: String, viewer: Int): String {
         val result = roomJson(client.get("$base/auth/me") { bearerAuth(token) }.checked()) as? JsonObject ?: invalidRoom()
         val user = result["user"] as? JsonObject

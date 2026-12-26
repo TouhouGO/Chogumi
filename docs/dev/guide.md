@@ -260,7 +260,10 @@ flowchart LR
 - 展开整条剧透后，懒列表按消息键保存这一行的展开状态。滚远再回来时行高保持不变，另一条相同正文的剧透、搜索摘要和引用仍隐藏原文。第一条贴贴出现或最后一条撤回时，`TimedContent` 在测量时决定时间跟哪一行排，正文保留在同一组合位置，已展开的剧透保持展开。
 - 发言先保存到按账号隔离的 `RoomNotes.outbox`，写入失败不发帖、不清稿。输入框与发送键分别控制，入队后可以继续发言。上传或写入期间，ViewModel 保留提交标识和输入原文。页面重建后仍能核对原文，入队成功只清掉未改动的文字。附件由原页面按文件实例核对。待发气泡保留引用，回读与移除待发记录同帧生效。每条按顺序在提交前再保存同文基线，回读键只能确认一条。未提交或明确拒绝时才能手动重发，结果未知时只能核对或结束跟踪。恢复会话时兼容单条待核对记录，任何记录都不自动补发。
 - 聊天室贴贴沿用 `COMMON_REACTIONS` 和 `ReactionPicker`，第一排与[组件快捷回应](https://github.com/maho0x/re-dollars-preact/blob/main/src/utils/constants.ts#L73)一致。组件的 `emoji` 字段传带括号的表情码（如 `(bgm67)`）。通过 `SmileyCatalog` 在贴贴编号和表情码之间转换，点已选项时发回原码取消。气泡通过 `SmileyImage` 显示表情并按原码计数，旧客户端发来的其他字符保留原文。短按切换，长按经 `reactionChipGestures` 和 `PeopleListSheet` 查看名单，可切换表情、点进主页。名单取组件返回的 UID、昵称和头像，不需要授权，不单独请求名单。只连原站时仍能提及、复制、收藏和屏蔽。
-- 回应须单独提供组件令牌，经 `/auth/me` 核对 UID，仅在本次聊天室内保留。验证失败时授权面板保留输入供修改或重试，成功后自动关闭，手动关闭会丢弃未验证的输入。图片与语音点击发送后才上传至 `up.ry.mk` 公开托管，正文使用 `[img]` 或 `[audio]`。语音仅在点播时从这两个 HTTPS 主机无凭据读取，禁止跳转，最多 4 MiB，无法播放时可自行打开链接。条目卡只读本账号本地收藏与进度。组件和托管请求不得附带 Bangumi 的网页凭据或 OAuth 令牌。
+- 组件授权可输入专用令牌，或使用 [RD OAuth](https://github.com/maho0x/re-dollars-preact/blob/main/src/utils/api/auth.ts)。`RoomOAuth` 在真实的 `bgm.tv` 主文档打开弹窗，校验来源、弹窗、消息类型和随机 state。授权结果经 `/auth/token-login` 换成组件令牌，再走与手动令牌相同的 `/auth/me` 核对 UID，仅在本次聊天室内存保留。手动验证失败保留输入，成功后关闭面板。没有授权仍可查看消息。
+- 只对有组件编号的本人消息显示编辑和撤回。操作前再查当前身份与原文。经 [组件消息接口](https://github.com/maho0x/re-dollars-backend/blob/main/src/services/messagesApi.ts) 修改或删除后按编号合入历史，保留原站副本摘要以防重叠回读。编辑保留引用并迁移本地收藏与阅读位置。撤回要求确认，不改原站发言或已上传的文件。
+- `DollarsPresence` 在聊天室前台且已连接组件时经 [WebSocket](https://github.com/maho0x/re-dollars-backend/blob/main/src/ws/hub.ts) 订阅其他人的在线状态。只在当前账号主动开启共享后发 `join`。匿名查询不发 `identify`、本人编号或令牌。`presence.open` 只启用推送，关闭共享必须销毁旧连接。离开前台、换号、断开组件也要取消。
+- 图片与语音点击发送后才上传至 `up.ry.mk` 公开托管，正文使用 `[img]` 或 `[audio]`。语音仅在点播时从这两个 HTTPS 主机无凭据读取，禁止跳转，最多 4 MiB，无法播放时可自行打开链接。条目卡只读本账号本地收藏与进度。组件和托管请求不得附带应用的 Bangumi 网页凭据或 OAuth 令牌。
 - 短信（开放接口没有）全部走网页，以网页为准。读页面（列表、会话）不先开账号页：每个网页都写着登录的是谁（`CHOBITS_UID`），
   是当前账号就用；不是、或页面回跳转，再开账号页确认（失效照常丢掉会话、要账号密码登录）。打开会话网页就算读过，读完重读未读短信。
   发信成没成看跳转：跳到 `/pm/conversation/{id}.chii` 就是发出去了（会话 id 取自那里），停在写信页时原因只认输入框旁 `span.alarm`
@@ -380,7 +383,7 @@ flowchart LR
   （推断：两次观察，没量出时长）：直连失败时绝不退回普通 SNI。
 - 同一线路上国内 DNS（运营商、223.5.5.5、119.29.29.29、114、doh.pub、阿里 DoH）给 bgm.tv 与 chii.in 都回假地址；dns.google、
   cloudflare-dns.com 的 DoH 连不上。所以边缘地址内置，不靠 DNS。
-- 直连只管 OkHttp 发往 bgm.tv（含子域名）的请求（接口客户端与图片加载）。应用里的 WebView（回帖的人机验证页）与浏览器（浏览器授权、打开网页）不经过它；
+- 直连只管 OkHttp 发往 bgm.tv（含子域名）的请求（接口客户端与图片加载）。应用里的 WebView（回帖人机验证、RD OAuth）与浏览器（浏览器授权、打开网页）不经过它；
   检查与下载更新发往 GitHub，也不经过它，设置 › 更新的「自动检查更新」下面写着这一点。
 
 ### 1.12 代理线路的事实
@@ -388,7 +391,7 @@ flowchart LR
 - 代理开着并连上时，应用里每个 OkHttp 请求（接口、网页会话、图片，所有主机，不只 bgm.tv）都经那个代理。类型只有 HTTP 与 SOCKS5，
   只收主机与端口，没有账号密码、订阅、HTTPS 代理。两种都由代理那边解析站点名：HTTP 代理收 CONNECT（https）或绝对地址（http），
   SOCKS5 收域名原样，本机 DNS 不经手 bgm.tv。
-- 应用里的 WebView（回帖的人机验证页）经 androidx.webkit 的 `ProxyController` 用同一个代理（WebView 太旧、不支持代理覆盖时跟系统）；
+- 应用里的 WebView（回帖人机验证、RD OAuth）经 androidx.webkit 的 `ProxyController` 用同一个代理（WebView 太旧、不支持代理覆盖时跟系统）；
   浏览器授权与「在浏览器打开」由浏览器自己联网，不经过它。
 - 「连接」先经填好的那一组对 `https://bgm.tv/` 发一次 HEAD，收到第一个 HTTP 响应就算连上（跳转也算，不跟着走）；试连期间换过线路
   （关掉代理、开直连再回来），那一次的结果不用。连上了才换过去，并把类型、主机、端口存进

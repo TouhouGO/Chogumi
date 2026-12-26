@@ -113,7 +113,7 @@ internal fun RoomPanel(
                     oauthFailed = token == null
                     if (token != null) {
                         loginRequested = true
-                        event(ChatEvent.Login(token))
+                        event(ChatEvent.Login(token, oauth = true))
                     }
                 }
             }

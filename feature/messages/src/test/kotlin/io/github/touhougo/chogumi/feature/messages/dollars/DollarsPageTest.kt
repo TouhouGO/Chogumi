@@ -37,6 +37,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -135,7 +137,7 @@ class DollarsPageTest {
             override suspend fun post(message: String) = Outcome.Success(Unit)
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun sync(history: DollarsHistory, older: Boolean, refresh: Boolean) = error("未开启组件")
-            override suspend fun authorize(token: String) = error("未授权")
+            override suspend fun authorize(token: String, oauth: Boolean) = error("未授权")
             override fun disconnect() = Unit
             override suspend fun react(id: Long, emoji: String) = error("未授权")
             override suspend fun voice(address: String) = error("未请求语音")
@@ -284,9 +286,32 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 在线状态默认不分享_切换后反映当前选择() {
+        show(connected = true)
+        compose.onNodeWithContentDescription("聊天室设置").performClick()
+        val toggle = compose.onNodeWithText("分享在线状态")
+        toggle.performScrollTo().assertIsOff().performClick()
+        toggle.assertIsOn().performClick()
+        toggle.assertIsOff()
+    }
+
+    @Test
+    fun 自己的消息能编辑_撤回前确认且取消仍保留消息() {
+        show(DollarsMessage("mine", 42, "本人", null, 120, "保留原文", true, roomId = 91), connected = true, authorized = true)
+        compose.onNodeWithText("保留原文").performTouchInput { longClick() }
+        compose.onNodeWithText("编辑").assertIsDisplayed()
+        compose.onNodeWithText("撤回").performClick()
+        compose.onNodeWithText("从 Re:Dollars 撤回消息？").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("保留原文").assertIsDisplayed()
+    }
+
+    @Test
     fun 未授权的贴贴先请求授权() {
         show(DollarsMessage("5", 7, "海盐", null, 100, "周末再看", false, roomId = 33), connected = true)
         compose.onNodeWithText("周末再看").performTouchInput { longClick() }
+        compose.onNodeWithText("编辑").assertDoesNotExist()
+        compose.onNodeWithText("撤回").assertDoesNotExist()
         compose.onNodeWithContentDescription("bgm38").performClick()
         compose.onNodeWithText("组件独立授权").assertIsDisplayed()
         assertTrue(reactions.isEmpty())

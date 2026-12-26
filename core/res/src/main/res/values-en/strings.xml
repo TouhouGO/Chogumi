@@ -1816,8 +1816,8 @@
     <string name="dollars_share_off">View only. Turn on to share your user ID while the chat is in the foreground.</string>
     <string name="dollars_share_wait">Waiting for a connection. Your status is not being shared.</string>
     <string name="dollars_share_on">Others can see you online while the chat is in the foreground.</string>
-    <string name="dollars_online_user">%1$s · Online</string>
-    <string name="dollars_edited_time">Edited · %1$s</string>
+    <string name="dollars_online_user">Online</string>
+    <string name="dollars_edited_time">Edited</string>
     <string name="dollars_edit">Edit</string>
     <string name="dollars_edit_title">Edit message</string>
     <string name="dollars_edit_detail">Only the Re:Dollars copy will change. The original remains on Bangumi.</string>

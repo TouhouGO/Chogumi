@@ -61,6 +61,7 @@ import io.github.touhougo.chogumi.core.ui.composables.SkeletonText
 import io.github.touhougo.chogumi.core.ui.theme.isDark
 import io.github.touhougo.chogumi.core.ui.theme.raisedContainer
 import io.github.touhougo.chogumi.feature.messages.chat.AvatarSize
+import io.github.touhougo.chogumi.core.ui.composables.MetaText
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleFrame
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleGap
 import io.github.touhougo.chogumi.feature.messages.chat.BubbleRowFrame
@@ -351,9 +352,13 @@ internal fun RoomBubble(
             ) {
                 TimedContent(author = {
                     if (!row.mine && line.starts) {
-                        val name = if (row.uid in state.online.orEmpty()) stringResource(R.string.dollars_online_user, row.name) else row.name
-                        Text(name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (row.uid in state.online.orEmpty()) {
+                            MetaText(parts = listOf(row.name, stringResource(R.string.dollars_online_user)), shrinkPart = 0,
+                                style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk())
+                        } else {
+                            Text(row.name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }, quote = {
                     if (row.replyTo != null) Quote(line.parent) { reader.follow(row.key, it) }
@@ -372,7 +377,7 @@ internal fun RoomBubble(
                 }, time = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (row.key in state.notes.saved) Text(stringResource(R.string.dollars_saved_label), style = MaterialTheme.typography.labelSmall)
-                        Text(if (row.edited) stringResource(R.string.dollars_edited_time, line.time) else line.time,
+                        MetaText(parts = listOf(if (row.edited) stringResource(R.string.dollars_edited_time) else "", line.time),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 })
