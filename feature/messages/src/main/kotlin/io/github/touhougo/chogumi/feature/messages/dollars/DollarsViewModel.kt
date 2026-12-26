@@ -17,6 +17,9 @@ import io.github.touhougo.chogumi.core.model.UserCollectionBo
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,6 +45,8 @@ internal data class DollarsState(
     val loaded: Boolean = false,
     val viewer: Int = 0,
     val authorized: Boolean = false,
+    val editing: DollarsMessage? = null,
+    val online: Set<Int>? = null,
     val working: Boolean = false,
     val progress: Map<Int, UserCollectionBo?> = emptyMap(),
 ) {
@@ -55,6 +60,8 @@ internal sealed interface ChatEvent {
     class MediaFailure(val resource: Int) : ChatEvent
     class Subject(val id: Int) : ChatEvent
     class Login(val token: String) : ChatEvent
+    class BeginEdit(val message: DollarsMessage?) : ChatEvent
+    class Revise(val message: DollarsMessage, val replacement: String?) : ChatEvent
     class Reaction(val id: Long, val emoji: String) : ChatEvent
     class Send(val text: String, val file: ByteArray? = null, val audio: Boolean = false, draft: String = text) : ChatEvent {
         val pending = PendingDraft(draft)
@@ -98,6 +105,20 @@ internal fun RoomNotes.reconciled(history: DollarsHistory): RoomNotes {
 internal fun DollarsMessage.addressedTo(viewer: Int, history: DollarsHistory) =
     !mine && (mentions(viewer) || replyTo?.let { history.resolve(it)?.mine } == true)
 
+internal fun DollarsState.canManage(row: DollarsMessage) =
+    connected && viewer > 0 && row.mine && row.uid == viewer && !row.removed && (row.roomId ?: 0) > 0
+
+// 文字也是本地消息键的一部分。用组件编号跟踪同一条消息，编辑后保留收藏和阅读位置。
+internal fun RoomNotes.afterRevision(old: DollarsMessage, updated: DollarsMessage): RoomNotes {
+    val key = updated.key.takeUnless { updated.removed }
+    return copy(
+        saved = if (old.key in saved) (saved - old.key) + listOfNotNull(key) else saved,
+        anchor = if (anchor == old.key) key else anchor,
+        read = if (read == old.key) key else read,
+        reply = if (updated.removed && reply == old.roomId) null else reply,
+    )
+}
+
 internal class DollarsViewModel(private val room: DollarsRoom) :
     StateViewModel<DollarsState>(DollarsState(viewer = room.viewer)) {
     val failures = FailureNotices()
@@ -105,9 +126,27 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
     private val storage = Mutex()
     private var cooldown = 0
 
+    /** 只由 RESUMED 页面收集。断开、切后台和更改共享开关都会先取消旧的连接。 */
+    suspend fun observePresence() {
+        val users = uiState.map { state ->
+            state.history.valueOrNull()?.messages.orEmpty().asSequence()
+                .filter { !it.removed && it.uid > 0 && it.uid !in state.notes.blocked && it.uid != state.viewer }
+                .map { it.uid }.toSet()
+        }.distinctUntilChanged()
+        uiState.map { it.notes.sharePresence.takeIf { _ -> it.connected } }.distinctUntilChanged().collectLatest { share ->
+            if (share == null) return@collectLatest
+            try {
+                room.presence(share, users).collect { online -> updateState { it.copy(online = online) } }
+            } finally {
+                updateState { it.copy(online = null) }
+            }
+        }
+    }
+
     private fun change(transform: (RoomNotes) -> RoomNotes) {
         val before = currentState.notes
-        val notes = transform(before)
+        val changed = transform(before)
+        val notes = if (changed.enhanced == true) changed else changed.copy(sharePresence = false)
         if (before == notes) return
         updateState { it.copy(notes = notes) }
         saveCurrent()
@@ -197,6 +236,11 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
 
     fun handle(event: ChatEvent) {
         when (event) {
+            is ChatEvent.BeginEdit -> {
+                if (event.message == null || currentState.canManage(event.message) && currentState.authorized) {
+                    updateState { it.copy(editing = event.message) }
+                }
+            }
             is ChatEvent.Edit -> {
                 val before = currentState.notes.enhanced
                 change(event.change)
@@ -225,7 +269,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
             }
             ChatEvent.Logout -> {
                 room.disconnect()
-                updateState { it.copy(authorized = false) }
+                updateState { it.copy(authorized = false, editing = null) }
             }
             else -> {
                 if (currentState.working) return
@@ -243,6 +287,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
 
     private suspend fun perform(event: ChatEvent): Failure? {
         when (event) {
+            is ChatEvent.Revise -> return revise(event)
             is ChatEvent.Login -> {
                 if (currentState.notes.enhanced != true) return null
                 val result = room.authorize(event.token.trim())
@@ -260,6 +305,38 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
             else -> Unit
         }
         return read(refresh = true)
+    }
+
+    private suspend fun revise(event: ChatEvent.Revise): Failure? {
+        val state = currentState
+        val original = event.message
+        val id = original.roomId ?: return Failure.BadResponse
+        val history = state.history.valueOrNull() ?: return Failure.Offline
+        val row = history.resolve(id) ?: return Failure.BadResponse
+        if (!state.authorized || !state.canManage(row) || row.key != original.key) return Failure.BadResponse
+        val content = event.replacement?.trim()
+        if (content != null && (content.isBlank() || state.editing?.key != row.key)) return Failure.BadResponse
+        val result = room.revise(row, content)
+        if (result is Outcome.Failed) {
+            if ((result.failure as? Failure.Http)?.status == 401) {
+                room.disconnect()
+                updateState { it.copy(authorized = false) }
+            }
+            return result.failure
+        }
+        // PUT/DELETE 即使针对首屏以外的历史也要立刻生效，不能只刷新最近一页。
+        val updated = if (content == null) row.copy(body = "", removed = true, reactions = emptyMap())
+            else row.copy(body = content, edited = true)
+        val next = history.merge(listOf(updated))
+        updateState {
+            it.copy(
+                history = Load.Ready(next),
+                notes = it.notes.afterRevision(row, updated),
+                editing = it.editing?.takeUnless { target -> target.roomId == id },
+            )
+        }
+        saveCurrent()
+        return null
     }
 
     suspend fun voice(address: String): ByteArray? {

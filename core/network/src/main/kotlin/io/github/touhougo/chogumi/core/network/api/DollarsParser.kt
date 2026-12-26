@@ -45,6 +45,7 @@ internal fun dollarsRowsOf(body: String, component: Boolean = false): List<Dolla
             obj.scalar("timestamp")?.toLongOrNull()?.takeIf { n -> n in 1..Long.MAX_VALUE / 1000 } ?: invalidRoom(),
             if (deleted) "" else text?.takeIf { value -> value.isString }?.content ?: invalidRoom(),
             obj.scalar("is_html") in listOf("true", "1"), room, obj.scalar("reply_to_id")?.toLongOrNull(), reactions, deleted,
+            edited = component && !deleted && !obj.scalar("edited_at").isNullOrBlank(),
         )
     }
 }

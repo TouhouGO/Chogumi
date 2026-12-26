@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import io.github.touhougo.chogumi.core.common.notice.FailureNotices
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.foundation.Load
@@ -75,7 +76,10 @@ fun DollarsScreen(
     val owner = LocalLifecycleOwner.current
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(owner, isLoggedIn, attempt, model, state.notes.enhanced) {
-        if (isLoggedIn) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.watch() }
+        if (isLoggedIn) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { model.observePresence() }
+            model.watch()
+        }
     }
     DollarsPage(state, model.failures, rememberLoginGate(isLoggedIn, onLogin), onBack, onUserClick, { attempt++ }, onSubject, model::handle, model::voice)
 }
@@ -271,6 +275,9 @@ internal fun DollarsPage(
                 }
             }
         }
+    }
+    state.editing?.let { message ->
+        RoomRevision(message, state, snackbar, event, covered = panel != null, authorize = { panel = Panel.Authorize })
     }
     panel?.let { page ->
         RoomPanel(page, state, rows, snackbar, event, open = { panel = it },

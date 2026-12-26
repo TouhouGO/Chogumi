@@ -351,7 +351,8 @@ internal fun RoomBubble(
             ) {
                 TimedContent(author = {
                     if (!row.mine && line.starts) {
-                        Text(row.name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
+                        val name = if (row.uid in state.online.orEmpty()) stringResource(R.string.dollars_online_user, row.name) else row.name
+                        Text(name, style = MaterialTheme.typography.labelLargeEmphasized, color = row.authorInk(),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }, quote = {
@@ -371,11 +372,12 @@ internal fun RoomBubble(
                 }, time = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (row.key in state.notes.saved) Text(stringResource(R.string.dollars_saved_label), style = MaterialTheme.typography.labelSmall)
-                        Text(line.time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (row.edited) stringResource(R.string.dollars_edited_time, line.time) else line.time,
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 })
             }
-            if (picker.withActions) RoomActions(picker, row, state, event, react, onReply, onMention)
+            if (picker.withActions) RoomActions(picker, row, state, event, react, onReply, onMention, onAuthorize)
         }
     }
 }

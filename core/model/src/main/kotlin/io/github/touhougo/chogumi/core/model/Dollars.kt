@@ -17,6 +17,7 @@ data class DollarsMessage(
     val parent: Long? = null,
     val reactions: Map<Int, DollarsReaction> = emptyMap(),
     val removed: Boolean = false,
+    val edited: Boolean = false,
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest("$timestamp:$uid:${id.length}:$id:$body".toByteArray()).toHexString()
@@ -75,19 +76,20 @@ data class DollarsHistory(
             if (i != null && room == null) continue
             if (i != null && !rows[i].removed) {
                 byKey.remove(rows[i].key)
-                if (row.removed && room != null) deleted[room] = rows[i].key
+                // 编辑后的正文不再匹配原站副本。只记第一次见到的原文摘要，连续编辑或撤回也不覆盖。
+                if (room != null && (row.removed || row.body != rows[i].body)) deleted.putIfAbsent(room, rows[i].key)
             }
             val index = i ?: rows.size
             if (room != null) {
                 byRoom[room] = index
-                if (!row.removed) deleted.remove(room)
+                if (!row.removed && row.key == deleted[room]) deleted.remove(room)
             }
             if (!row.removed) byKey[row.key] = index
             if (i == null) rows.add(row) else rows[i] = row
         }
         // 已知原文时只保留其摘要。未建立映射的删除记录遮住同一来源的原站副本，保留有独立组件编号的消息。
         val hidden = deleted.values.toSet()
-        val unmapped = rows.filter { it.removed && it.roomId !in deleted }.mapTo(mutableSetOf()) {
+        val unmapped = rows.filter { (it.removed || it.edited) && it.roomId !in deleted }.mapTo(mutableSetOf()) {
             Triple(it.id, it.uid, it.timestamp)
         }
         val sorted = rows.filterNot {

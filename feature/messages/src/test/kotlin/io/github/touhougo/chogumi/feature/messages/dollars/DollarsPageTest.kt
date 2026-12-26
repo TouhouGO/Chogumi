@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
-import io.github.touhougo.chogumi.core.data.repository.DollarsRoom
 import io.github.touhougo.chogumi.core.data.repository.RoomNotes
 import io.github.touhougo.chogumi.core.data.repository.RoomPost
 import androidx.compose.runtime.mutableIntStateOf
@@ -125,7 +124,7 @@ class DollarsPageTest {
 
     private fun recreateWhileSaving(edit: String? = null) {
         val saved = CompletableDeferred<Unit>()
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = false, draft = "试发"))
             override suspend fun read(previous: DollarsHistory) = Outcome.Success(previous)
@@ -297,7 +296,8 @@ class DollarsPageTest {
     fun 贴贴授权失败保留令牌_原样重试成功后关闭面板() {
         show(connected = true)
         compose.onNodeWithContentDescription("聊天室设置").performClick()
-        compose.onNodeWithText("贴贴授权").performClick()
+        compose.onNodeWithText("组件授权").performClick()
+        compose.onNodeWithText("通过 Bangumi 授权").assertExists()
         compose.onNode(hasSetTextAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
             .performTextInput("sample")
         compose.onNodeWithText("验证身份").performClick()
@@ -389,7 +389,7 @@ class DollarsPageTest {
         compose.onNodeWithText("图片与语音").performClick()
         compose.onNodeWithText("媒体").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("贴贴授权").assertIsDisplayed()
+        compose.onNodeWithText("组件授权").assertIsDisplayed()
     }
 
     @Test

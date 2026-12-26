@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +55,7 @@ private fun OptionGroup(options: List<Option>, open: (Panel) -> Unit) {
 }
 
 @Composable
-internal fun RoomSettings(state: DollarsState, onAlert: (Int) -> Unit, open: (Panel) -> Unit) {
+internal fun RoomSettings(state: DollarsState, onAlert: (Int) -> Unit, onShare: (Boolean) -> Unit, open: (Panel) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         OptionGroup(
             listOf(
@@ -86,11 +88,28 @@ internal fun RoomSettings(state: DollarsState, onAlert: (Int) -> Unit, open: (Pa
         }
         val options = buildList {
             add(Option(R.drawable.shield_24, stringResource(R.string.dollars_privacy), Panel.Consent, stringResource(status)))
-            if (state.connected || state.authorized) {
-                add(Option(R.drawable.mood_24, stringResource(R.string.dollars_reaction_access), Panel.Authorize,
+            if (state.notes.enhanced == true || state.authorized) {
+                add(Option(R.drawable.key_24, stringResource(R.string.dollars_reaction_access), Panel.Authorize,
                     stringResource(if (state.authorized) R.string.dollars_authorized else R.string.dollars_grant)))
             }
         }
         OptionGroup(options, open)
+        if (state.notes.enhanced == true) {
+            val share = state.notes.sharePresence
+            ListItem(
+                checked = share,
+                onCheckedChange = onShare,
+                leadingContent = { Icon(painterResource(if (share) R.drawable.visibility_24 else R.drawable.visibility_off_24), null) },
+                trailingContent = { Switch(checked = share, onCheckedChange = null) },
+                supportingContent = {
+                    Text(stringResource(when {
+                        !share -> R.string.dollars_share_off
+                        state.online == null -> R.string.dollars_share_wait
+                        else -> R.string.dollars_share_on
+                    }))
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.raisedContainer),
+            ) { Text(stringResource(R.string.dollars_share_presence)) }
+        }
     }
 }

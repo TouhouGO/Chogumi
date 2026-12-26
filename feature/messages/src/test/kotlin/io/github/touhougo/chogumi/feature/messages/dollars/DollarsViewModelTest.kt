@@ -23,7 +23,53 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
+internal interface TestDollarsRoom : DollarsRoom {
+    override fun presence(share: Boolean, users: kotlinx.coroutines.flow.Flow<Set<Int>>) =
+        kotlinx.coroutines.flow.emptyFlow<Set<Int>?>()
+    override suspend fun revise(message: DollarsMessage, replacement: String?): Outcome<Unit> = error("未请求修改")
+}
+
 class DollarsViewModelTest {
+    @Test
+    fun 在线共享只在明确开启后保存_断开组件后不恢复() {
+        assertFalse(RoomNotes.decode("{}").sharePresence)
+        val shared = RoomNotes(enhanced = true, sharePresence = true)
+        assertTrue(RoomNotes.decode(shared.encode()).sharePresence)
+        assertFalse(RoomNotes.decode(shared.copy(enhanced = false).encode()).sharePresence)
+    }
+
+    @Test
+    fun 编辑和撤回仅限当前账号的有效组件消息_原站回读不恢复旧正文() {
+        val site = message("原文", 1)
+        val old = site.copy(roomId = 11)
+        val history = DollarsHistory(connected = true).merge(listOf(old))
+        val state = DollarsState(Load.Ready(history), viewer = 42, notes = RoomNotes(enhanced = true))
+        assertTrue(state.canManage(old))
+        assertFalse(state.canManage(site))
+        assertFalse(state.canManage(old.copy(uid = 7)))
+        assertFalse(state.canManage(old.copy(removed = true)))
+        val edited = old.copy(body = "修改", edited = true)
+        val next = history.merge(listOf(edited)).merge(listOf(site))
+        assertEquals(listOf(edited), next.messages)
+        val notes = RoomNotes(saved = setOf(old.key), anchor = old.key, reply = 11).afterRevision(old, edited)
+        assertEquals(setOf(edited.key), notes.saved)
+        assertEquals(edited.key, notes.anchor)
+        val removed = edited.copy(body = "", removed = true)
+        val after = notes.afterRevision(edited, removed)
+        assertTrue(after.saved.isEmpty())
+        assertEquals(null, after.reply)
+        assertTrue(next.merge(listOf(removed)).merge(listOf(site)).messages.all { it.removed })
+    }
+
+    @Test
+    fun 授权页面只放行指定的安全来源() {
+        assertTrue(roomAuthDestination(roomAuthStart("test")))
+        assertTrue(roomAuthDestination("https://bgm.tv/oauth/authorize"))
+        assertFalse(roomAuthDestination("https://bgm.tv.example.org/"))
+        assertFalse(roomAuthDestination("https://bgm.tv@other.example/"))
+        assertFalse(roomAuthDestination("http://auth.ry.mk/"))
+    }
+
     @Test
     fun 恢复翻阅位置不影响未读且草稿保留提及对象() {
         val rows = listOf(message("前", 1), message("后", 2), message("新", 3))
@@ -88,7 +134,7 @@ class DollarsViewModelTest {
         val storing = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         var posts = 0
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun notes() = Outcome.Success(RoomNotes())
@@ -149,7 +195,7 @@ class DollarsViewModelTest {
         val started = CompletableDeferred<Unit>()
         val proceed = CompletableDeferred<Unit>()
         val posts = mutableListOf<String>()
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun notes() = Outcome.Success(RoomNotes(enhanced = false))
@@ -222,7 +268,7 @@ class DollarsViewModelTest {
         val receipt = message("好", 200).copy(id = "101", roomId = 101)
         var saved = RoomNotes(enhanced = true).encode()
         var posts = 0
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun notes() = Outcome.Success(RoomNotes.decode(saved))
@@ -275,7 +321,7 @@ class DollarsViewModelTest {
         main.install()
         var reads = 0
         var posts = 0
-        val room = object : DollarsRoom {
+        val room = object : TestDollarsRoom {
             override val viewer = 42
             override suspend fun collection(subjectId: Int) = Outcome.Success(null)
             override suspend fun notes() = Outcome.Success(RoomNotes())

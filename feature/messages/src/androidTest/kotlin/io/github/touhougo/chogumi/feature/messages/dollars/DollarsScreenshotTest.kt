@@ -197,7 +197,7 @@ class DollarsScreenshotTest {
         captureThemes("")
         compose.onNodeWithContentDescription("聊天室设置").performClick()
         captureThemes("-settings")
-        compose.onNodeWithText("贴贴授权").performClick()
+        compose.onNodeWithText("组件授权").performClick()
         captureThemes("-access")
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("我的收藏").performClick()

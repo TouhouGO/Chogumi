@@ -29,11 +29,13 @@ internal fun RoomActions(
     react: ((String) -> Unit)?,
     onReply: (DollarsMessage) -> Unit,
     onMention: (DollarsMessage) -> Unit,
+    onAuthorize: () -> Unit,
 ) {
     val copy = rememberTextCopier()
     val other = row.uid > 0 && !row.mine
     val saved = row.key in state.notes.saved
     var blocking by remember(row.key) { mutableStateOf(false) }
+    var withdrawing by remember(row.key) { mutableStateOf(false) }
     val current = row.reactions[state.viewer]?.code
     val message = buildList {
         if (react != null) {
@@ -50,7 +52,14 @@ internal fun RoomActions(
             event(ChatEvent.Edit { it.copy(saved = if (saved) it.saved - row.key else it.saved + row.key) })
         })
     }
-    val person = if (other) listOf(
+    val person = if (state.canManage(row)) listOf(
+        ReactionMenuAction(stringResource(R.string.dollars_edit), R.drawable.edit_24) {
+            if (state.authorized) event(ChatEvent.BeginEdit(row)) else onAuthorize()
+        },
+        ReactionMenuAction(stringResource(R.string.dollars_withdraw), R.drawable.undo_24) {
+            if (state.authorized) withdrawing = true else onAuthorize()
+        },
+    ) else if (other) listOf(
         ReactionMenuAction(stringResource(R.string.dollars_block), R.drawable.block_24) { blocking = true },
     ) else emptyList()
     ReactionPicker(
@@ -66,6 +75,19 @@ internal fun RoomActions(
         },
         actionGroups = listOf(message, person),
     )
+    if (withdrawing) {
+        ConfirmDialog(
+            target = row,
+            title = stringResource(R.string.dollars_withdraw_title),
+            text = stringResource(R.string.dollars_withdraw_detail),
+            confirmLabel = stringResource(R.string.dollars_withdraw),
+            confirmEnabled = state.canManage(row) && state.authorized && !state.working,
+            destructive = true,
+            icon = R.drawable.undo_24,
+            onDismiss = { withdrawing = false },
+            onConfirm = { event(ChatEvent.Revise(it, null)) },
+        )
+    }
     if (blocking) {
         ConfirmDialog(
             target = row,

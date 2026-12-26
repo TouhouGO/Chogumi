@@ -3,11 +3,14 @@ package io.github.touhougo.chogumi.core.network.api
 import io.github.touhougo.chogumi.core.foundation.Failure
 import io.github.touhougo.chogumi.core.foundation.FailureException
 import io.github.touhougo.chogumi.core.network.model.web.DollarsRow
+import io.github.touhougo.chogumi.core.network.OkHttpCustomizer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
+import io.ktor.client.request.delete
+import io.ktor.client.request.put
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
@@ -27,7 +30,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** 无 Cookie、无自动认证、不跟随重定向的线路客户端。只接收本次显式授权的组件令牌。 */
-class ReDollarsApi(private val client: HttpClient) {
+class ReDollarsApi(private val client: HttpClient, customizers: List<OkHttpCustomizer> = emptyList()) {
+    val presence = DollarsPresence(customizers)
     private val base = "https://rd.ry.mk/api/v1"
 
     private suspend fun HttpResponse.checked(): String {
@@ -49,6 +53,22 @@ class ReDollarsApi(private val client: HttpClient) {
         val user = result["user"] as? JsonObject
         if (result.scalar("status") != "true" || user?.scalar("id")?.toIntOrNull() != viewer) invalidRoom()
         return user.scalar("nickname").orEmpty()
+    }
+
+    suspend fun edit(id: Long, content: String, token: String) {
+        if (id <= 0 || content.isBlank()) invalidRoom()
+        val response = client.put("$base/messages/$id") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("content", content.trim()) }.toString())
+        }
+        if ((roomJson(response.checked()) as? JsonObject)?.scalar("status") != "true") invalidRoom()
+    }
+
+    suspend fun withdraw(id: Long, token: String) {
+        if (id <= 0) invalidRoom()
+        val response = client.delete("$base/messages/$id") { bearerAuth(token) }
+        if ((roomJson(response.checked()) as? JsonObject)?.scalar("status") != "true") invalidRoom()
     }
 
     suspend fun react(id: Long, viewer: Int, nickname: String, emoji: String, token: String) {
