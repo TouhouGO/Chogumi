@@ -121,7 +121,7 @@ class DollarsViewModelTest {
                 val watcher = launch(main.dispatcher) { model.watch() }
                 model.uiState.first { it.history.valueOrNull() != null }
                 watcher.cancelAndJoin()
-                withContext(main.dispatcher) { model.send("试发") }
+                withContext(main.dispatcher) { model.handle(ChatEvent.Send("试发")) }
                 storing.await()
                 val waiting = model.uiState.value.notes
                 withContext(main.dispatcher) { model.handle(ChatEvent.Edit { it.copy(alerts = 2) }) }
@@ -177,7 +177,7 @@ class DollarsViewModelTest {
                 val watch = launch(main.dispatcher) { model.watch() }
                 model.uiState.first { it.history is Load.Ready }
                 watch.cancelAndJoin()
-                withContext(main.dispatcher) { model.send("第一条") }
+                withContext(main.dispatcher) { model.handle(ChatEvent.Send("第一条")) }
                 started.await()
                 val second = ChatEvent.Send("第二条")
                 withContext(main.dispatcher) {
@@ -185,7 +185,7 @@ class DollarsViewModelTest {
                     model.handle(second)
                 }
                 withContext(main.dispatcher) {
-                    assertEquals(second.id, model.uiState.value.persisted, "第二条不应等待第一条回读")
+                    assertEquals(second.pending.id, model.uiState.value.persisted, "第二条不应等待第一条回读")
                     assertEquals(listOf("第一条"), posts)
                     model.handle(ChatEvent.Edit { it.copy(draft = "第三条", reply = 123L) })
                 }
@@ -249,7 +249,7 @@ class DollarsViewModelTest {
                 val watch = launch(main.dispatcher) { model.watch() }
                 model.uiState.first { it.connected }
                 watch.cancelAndJoin()
-                withContext(main.dispatcher) { model.send("好") }
+                withContext(main.dispatcher) { model.handle(ChatEvent.Send("好")) }
                 val awaiting = model.uiState.first { it.notes.outbox.singleOrNull()?.seen != null && it.activePosts.isEmpty() }
                 val restored = RoomNotes.decode(saved)
                 assertEquals(awaiting.notes, restored)
@@ -309,8 +309,8 @@ class DollarsViewModelTest {
                 model.uiState.first { it.history.valueOrNull() != null }
                 watch.cancelAndJoin()
                 withContext(main.dispatcher) {
-                    model.send("正文")
-                    model.send("正文")
+                    model.handle(ChatEvent.Send("正文"))
+                    model.handle(ChatEvent.Send("正文"))
                 }
                 val completed = model.uiState.first { it.sent == 1 && !it.sending }
                 assertTrue(completed.persisted != null)

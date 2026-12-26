@@ -26,9 +26,14 @@ import kotlinx.coroutines.withContext
 /** 仅标识本次提交，状态中不持有附件或编辑框。重试和回执都不生成新的清稿信号。 */
 internal class SubmissionId
 
+/** 上传或保存期间跨页面重建保留输入原文。完成后只保留提交标识。 */
+internal class PendingDraft(val body: String) {
+    val id = SubmissionId()
+}
+
 internal data class DollarsState(
     val history: Load<DollarsHistory> = Load.Pending,
-    val sending: Boolean = false,
+    val submitting: PendingDraft? = null,
     val activePosts: Set<String> = emptySet(),
     val failedSubmission: SubmissionId? = null,
     val sent: Int = 0,
@@ -40,6 +45,7 @@ internal data class DollarsState(
     val working: Boolean = false,
     val progress: Map<Int, UserCollectionBo?> = emptyMap(),
 ) {
+    val sending get() = submitting != null
     val canSearch get() = history.valueOrNull() != null
     val connected get() = notes.enhanced == true && history.valueOrNull()?.connected == true
 }
@@ -50,8 +56,8 @@ internal sealed interface ChatEvent {
     class Subject(val id: Int) : ChatEvent
     class Login(val token: String) : ChatEvent
     class Reaction(val id: Long, val emoji: String) : ChatEvent
-    class Send(val text: String, val file: ByteArray? = null, val audio: Boolean = false) : ChatEvent {
-        val id = SubmissionId()
+    class Send(val text: String, val file: ByteArray? = null, val audio: Boolean = false, draft: String = text) : ChatEvent {
+        val pending = PendingDraft(draft)
     }
     data object Logout : ChatEvent
     data object Older : ChatEvent
@@ -129,7 +135,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
             mentions = if (mentions == original.mentions) emptyMap() else mentions,
         )
         if (!persist(currentState.notes.staged())) return@withLock false
-        updateState { it.copy(notes = it.notes.staged(), persisted = id, sending = false, activePosts = it.activePosts + post.id) }
+        updateState { it.copy(notes = it.notes.staged(), persisted = id, submitting = null, activePosts = it.activePosts + post.id) }
         true
     }
 
@@ -207,7 +213,7 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                     if (entry != null) updateState { it.copy(progress = it.progress + (event.id to entry)) }
                 }
             }
-            is ChatEvent.Send -> send(event.text, event.file, event.audio, id = event.id)
+            is ChatEvent.Send -> send(event)
             is ChatEvent.Retry -> {
                 val post = currentState.notes.outbox.firstOrNull { it.id == event.id } ?: return
                 if (post.seen != null || post.id in currentState.activePosts) return
@@ -261,17 +267,21 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
         return room.voice(address).valueOrNull()?.takeIf { currentState.connected }
     }
 
-    fun send(text: String, file: ByteArray? = null, audio: Boolean = false, id: SubmissionId = SubmissionId()) {
+    private fun send(event: ChatEvent.Send) {
         val state = currentState
+        val text = event.text
+        val file = event.file
+        val pending = event.pending
+        val id = pending.id
         if (state.sending || state.history !is Load.Ready || text.isBlank() && file == null || file != null && !state.connected) {
             updateState { it.copy(failedSubmission = id) }
             return
         }
-        updateState { it.copy(sending = true) }
+        updateState { it.copy(submitting = pending) }
         viewModelScope.launch {
             val post = try {
                 val tag = if (file != null) {
-                    when (val upload = room.upload(file, audio)) {
+                    when (val upload = room.upload(file, event.audio)) {
                         is Outcome.Success -> upload.value
                         is Outcome.Failed -> {
                             failures.post(upload.failure)
@@ -280,10 +290,10 @@ internal class DollarsViewModel(private val room: DollarsRoom) :
                     }
                 } else ""
                 val entry = RoomPost(listOf(text.trim(), tag).filter(String::isNotBlank).joinToString("\n"))
-                if (!prepare(entry, state.notes, id)) return@launch
+                if (!prepare(entry, state.notes.copy(draft = pending.body), id)) return@launch
                 entry
             } finally {
-                if (currentState.persisted !== id) updateState { it.copy(sending = false, failedSubmission = id) }
+                if (currentState.persisted !== id) updateState { it.copy(submitting = null, failedSubmission = id) }
             }
             deliver(post)
         }

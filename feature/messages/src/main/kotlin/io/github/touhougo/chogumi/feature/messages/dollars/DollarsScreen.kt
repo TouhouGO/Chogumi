@@ -77,7 +77,7 @@ fun DollarsScreen(
     DollarsPage(state, model.failures, rememberLoginGate(isLoggedIn, onLogin), onBack, onUserClick, { attempt++ }, onSubject, model::handle, model::voice)
 }
 
-private class SubmittedDraft(val id: SubmissionId, val body: String, val file: ByteArray?)
+private class SubmittedDraft(val pending: PendingDraft, val file: ByteArray?)
 
 internal enum class Panel { Options, Search, Attach, Authorize, Consent, Blocked, Saved, Media }
 
@@ -136,17 +136,18 @@ internal fun DollarsPage(
             snapshotFlow { body.text.toString() }.collect { draft -> edit { it.copy(draft = draft) } }
         }
     }
-    var submitted by remember { mutableStateOf<SubmittedDraft?>(null) }
+    // 页面重建后仍按提交时的输入原文核对。附件只属于原页面，不能清掉新选的文件。
+    var submitted by remember { mutableStateOf(state.submitting?.let { SubmittedDraft(it, null) }) }
     LaunchedEffect(state.persisted, state.failedSubmission) {
         val draft = submitted ?: return@LaunchedEffect
-        if (draft.id === state.persisted) {
-            if (draft.body == body.text.toString()) {
+        if (draft.pending.id === state.persisted) {
+            if (draft.pending.body == body.text.toString()) {
                 body.clearText()
                 mentionIds = emptyMap()
             }
             if (draft.file != null && draft.file === media.bytes) media.clear()
             submitted = null
-        } else if (draft.id === state.failedSubmission) {
+        } else if (draft.pending.id === state.failedSubmission) {
             submitted = null
         }
     }
@@ -191,8 +192,8 @@ internal fun DollarsPage(
                                     val raw = typed.trim().let { if (state.connected) encodeMentions(it, mentionIds) else it }
                                     val text = if (mask && raw.isNotBlank()) "[mask]$raw[/mask]" else raw
                                     val quote = target?.let { "[quote=${it.roomId}][/quote]" }.orEmpty()
-                                    val submission = ChatEvent.Send(quote + text, media.bytes, media.audio)
-                                    submitted = SubmittedDraft(submission.id, typed, submission.file)
+                                    val submission = ChatEvent.Send(quote + text, media.bytes, media.audio, draft = typed)
+                                    submitted = SubmittedDraft(submission.pending, submission.file)
                                     event(submission)
                                 }
                             }

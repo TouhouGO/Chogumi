@@ -53,6 +53,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -83,10 +84,10 @@ class DollarsPageTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val sending = androidx.compose.runtime.mutableStateOf(false)
+    private val submitting = androidx.compose.runtime.mutableStateOf<PendingDraft?>(null)
     private val sent = mutableIntStateOf(0)
     private val persisted = androidx.compose.runtime.mutableStateOf<SubmissionId?>(null)
-    private var submitted: SubmissionId? = null
+    private var submitted: PendingDraft? = null
     private val outgoing = mutableListOf<String>()
     private val profiles = mutableListOf<String>()
     private val reactions = mutableListOf<Pair<Long, String>>()
@@ -98,12 +99,12 @@ class DollarsPageTest {
         field.performClick().performTextInput("我先说")
         val send = compose.onNodeWithContentDescription("发送")
         send.performTouchInput { click() }
-        sending.value = true
+        submitting.value = requireNotNull(submitted)
         field.assertIsEnabled().assertIsFocused()
         send.assertIsNotEnabled()
         field.performTextInput("还有下文")
-        persisted.value = requireNotNull(submitted)
-        sending.value = false
+        persisted.value = requireNotNull(submitted).id
+        submitting.value = null
         field.assertIsFocused()
         compose.onNodeWithText("我先说还有下文").assertExists()
         send.performClick()
@@ -112,6 +113,15 @@ class DollarsPageTest {
 
     @Test
     fun 待发送记录写入期间重建页面_写入成功后清掉已提交的文字() {
+        recreateWhileSaving()
+    }
+
+    @Test
+    fun 待发送记录写入期间改稿再重建页面_写入成功后保留新文字() {
+        recreateWhileSaving("下一条")
+    }
+
+    private fun recreateWhileSaving(edit: String? = null) {
         val saved = CompletableDeferred<Unit>()
         val room = object : DollarsRoom {
             override val viewer = 42
@@ -150,12 +160,18 @@ class DollarsPageTest {
                 }
             }
             compose.onNodeWithContentDescription("发送").performClick()
+            if (edit != null) compose.onNode(hasSetTextAction()).performTextReplacement(edit)
             compose.runOnIdle { page.intValue++ }
-            compose.onNode(hasSetTextAction() and hasText("试发")).assertExists()
+            compose.onNode(hasSetTextAction() and hasText(edit ?: "试发")).assertExists()
             compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
             compose.runOnIdle { saved.complete(Unit) }
             compose.onNode(hasSetTextAction() and hasText("试发")).assertDoesNotExist()
-            compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+            if (edit == null) {
+                compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+            } else {
+                compose.onNode(hasSetTextAction() and hasText(edit)).assertExists()
+                compose.onNodeWithContentDescription("发送").assertIsEnabled()
+            }
         } finally {
             saved.complete(Unit)
             model.viewModelScope.cancel()
@@ -536,7 +552,7 @@ class DollarsPageTest {
         show(connected = true, photo = media)
         compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), byteArrayOf(1, 2, 3)) }
         compose.onNodeWithContentDescription("发送").performClick()
-        val first = requireNotNull(submitted)
+        val first = requireNotNull(submitted).id
         persisted.value = first
         compose.waitForIdle()
         assertEquals(null, media.bytes)
@@ -544,7 +560,7 @@ class DollarsPageTest {
         compose.onNodeWithContentDescription("发送").performClick()
         val next = byteArrayOf(7, 8, 9)
         compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), next) }
-        persisted.value = requireNotNull(submitted)
+        persisted.value = requireNotNull(submitted).id
         compose.waitForIdle()
         assertTrue(media.bytes === next)
     }
@@ -555,7 +571,7 @@ class DollarsPageTest {
         show(connected = true, photo = media)
         compose.onNodeWithText("公开发言…").performTextInput("相同文字")
         compose.onNodeWithContentDescription("发送").performClick()
-        persisted.value = requireNotNull(submitted)
+        persisted.value = requireNotNull(submitted).id
         compose.onNodeWithText("公开发言…").performTextInput("相同文字")
         val next = byteArrayOf(4, 5, 6)
         compose.runOnIdle { media.attachPhoto(Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888), next) }
@@ -799,7 +815,7 @@ class DollarsPageTest {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
-                        DollarsState(Load.Ready(history), sent = sent.intValue, sending = sending.value, viewer = 42, persisted = persisted.value,
+                        DollarsState(Load.Ready(history), sent = sent.intValue, submitting = submitting.value, viewer = 42, persisted = persisted.value,
                             notes = notes.value, authorized = authorized),
                         failures = remember { FailureNotices() },
                         gate = rememberLoginGate(true) {},
@@ -810,7 +826,7 @@ class DollarsPageTest {
                         onSubject = {},
                         event = {
                             if (it is ChatEvent.Send) {
-                                submitted = it.id
+                                submitted = it.pending
                                 outgoing += it.text
                             }
                             if (it is ChatEvent.Reaction) reactions += it.id to it.emoji
@@ -852,7 +868,7 @@ class DollarsPageTest {
         send.performClick()
         assertEquals(listOf("@小野 周六\n\n好呀"), outgoing)
         compose.onNodeWithText(outgoing.single()).assertExists()
-        persisted.value = submitted
+        persisted.value = submitted?.id
         send.assertIsNotEnabled()
         compose.onNodeWithText("公开发言…").assertExists()
     }
