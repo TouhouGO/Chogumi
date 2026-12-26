@@ -77,15 +77,15 @@ data class DollarsHistory(
             if (i != null && !rows[i].removed) {
                 val previous = rows[i]
                 byKey.remove(previous.key)
-                // 首次加载时可能已经编辑过。此时无法从旧版本推断原文，仍需按来源去重。
-                if (room != null && !previous.edited && (row.removed || row.body != previous.body)) {
+                // 只从未编辑的旧消息记原文。两次轮询之间可能已改回原文，只留下编辑标记。
+                if (room != null && !previous.edited && (row.edited || row.removed || row.body != previous.body)) {
                     deleted.putIfAbsent(room, previous.key)
                 }
             }
             val index = i ?: rows.size
             if (room != null) {
                 byRoom[room] = index
-                if (!row.removed && row.key == deleted[room]) deleted.remove(room)
+                if (!row.edited && !row.removed && row.key == deleted[room]) deleted.remove(room)
             }
             if (!row.removed) byKey[row.key] = index
             if (i == null) rows.add(row) else rows[i] = row
