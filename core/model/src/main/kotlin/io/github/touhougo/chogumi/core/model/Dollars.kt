@@ -95,7 +95,10 @@ data class DollarsHistory(
         }.sortedBy { it.timestamp }
         val next = if (older) sorted else sorted.takeLast(maxOf(500, messages.size))
         if (deleted.isNotEmpty()) deleted.keys.retainAll(next.mapNotNull { it.roomId }.toSet())
-        return if (next == messages && deleted == deletedKeys) this else copy(messages = next, deletedKeys = deleted)
+        // 最早一条一旦被挤出窗口，用户就可以重新向前翻。重叠批次去重不算裁剪。
+        val reached = oldestReached && next.size == sorted.size
+        if (next == messages && deleted == deletedKeys && reached == oldestReached) return this
+        return copy(messages = next, deletedKeys = deleted, oldestReached = reached)
     }
 
     private fun DollarsMessage.matchesPost(wire: String) = mine && !removed && body.trim() == wire

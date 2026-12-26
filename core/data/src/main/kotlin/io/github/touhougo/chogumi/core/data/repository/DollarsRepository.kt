@@ -199,10 +199,9 @@ class DollarsRepository(
             val before = if (older) history.messages.mapNotNull { it.roomId }.minOrNull() else null
             val after = if (older || refresh || !history.connected || ++updates % 10 == 0) null else history.cursor
             val batch = api.timeline(after, before)
-            merge(history, batch, older).copy(
-                connected = true,
-                oldestReached = if (older || history.cursor == null) batch.size < 100 else history.oldestReached,
-            )
+            // 只有首批和向前翻页能判断是否到头。合并时若裁掉了旧消息，以裁剪后的边界为准。
+            val base = if (older || history.cursor == null) history.copy(oldestReached = batch.size < 100) else history
+            merge(base, batch, older).copy(connected = true)
         }
     }
 
