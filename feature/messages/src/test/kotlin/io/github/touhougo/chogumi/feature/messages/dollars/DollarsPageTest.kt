@@ -895,9 +895,58 @@ class DollarsPageTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-w800dp-h1100dp")
+    fun 平板加号在输入框左侧_悬浮菜单选择附件后收起且保留草稿() {
+        val media = RoomMedia(ApplicationProvider.getApplicationContext())
+        var photos = 0
+        var recordings = 0
+        media.choosePhoto = { photos++ }
+        media.startVoice = { recordings++ }
+        show(connected = true, photo = media)
+        val add = compose.onNodeWithContentDescription("添加到消息")
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("继续写")
+        val before = field.fetchSemanticsNode().boundsInRoot
+        val anchor = add.fetchSemanticsNode().boundsInRoot
+        assertTrue(anchor.right <= before.left)
+        assertTrue(compose.onNodeWithContentDescription("表情").fetchSemanticsNode().boundsInRoot.center.x > before.center.x)
+        assertTrue(compose.onNodeWithContentDescription("发送").fetchSemanticsNode().boundsInRoot.left >= before.right)
+        add.performTouchInput { click() }
+        compose.onNode(isPopup()).assertExists()
+        compose.onNodeWithText("添加到消息").assertDoesNotExist()
+        compose.onNodeWithText("选择图片").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        assertEquals(before, field.fetchSemanticsNode().boundsInRoot)
+        add.performClick()
+        compose.onNodeWithText("录制语音").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        assertEquals(1, photos)
+        assertEquals(1, recordings)
+        compose.onNodeWithText("继续写").assertIsDisplayed()
+    }
+
+    @Test
+    fun 原站模式保留图片语音入口_可以切换剧透或前往连接() {
+        show()
+        val add = compose.onNodeWithContentDescription("添加到消息")
+        add.performClick()
+        compose.onNodeWithText("选择图片").assertIsNotEnabled()
+        compose.onNodeWithText("录制语音").assertIsNotEnabled()
+        compose.onNodeWithText("标记文字剧透").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        add.performClick()
+        compose.onNodeWithText("取消剧透标记").performClick()
+        add.performClick()
+        compose.onNodeWithText("连接组件以发送附件").performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        compose.onNodeWithText("仅使用 Bangumi 原站").assertIsDisplayed()
+    }
+
+    @Test
     fun 长按只插入昵称_只在本次消息存储成功后清空输入() {
         show()
-        compose.onNodeWithText("公共聊天室，所有人可见").assertExists()
+        compose.onNodeWithText("Dollars").assertIsDisplayed()
+        compose.onNodeWithText("公共聊天室，所有人可见").assertDoesNotExist()
         val send = compose.onNodeWithContentDescription("发送")
         send.assertIsNotEnabled()
         compose.onNodeWithContentDescription("小野").performTouchInput { longClick() }

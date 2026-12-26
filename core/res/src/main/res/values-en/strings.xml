@@ -1777,9 +1777,8 @@
     <string name="episode_open_page">Open as page</string>
     <string name="settings_comment_sort">Comment sort</string>
     <string name="comment_sort_remember">Last chosen</string>
-    <string name="dollars_title">Re:Dollars</string>
+    <string name="dollars_title">Dollars</string>
     <string name="dollars_open">Dollars public chat</string>
-    <string name="dollars_public">Public chat visible to everyone</string>
     <string name="dollars_hint">Post publicly…</string>
     <string name="dollars_empty">No messages yet</string>
     <string name="dollars_mic_denied">Microphone access is off. You can still send text.</string>

@@ -81,10 +81,12 @@ fun AppMenuItem(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
         text = { Text(text) },
+        enabled = enabled,
         leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
         onClick = {
             onDismiss()

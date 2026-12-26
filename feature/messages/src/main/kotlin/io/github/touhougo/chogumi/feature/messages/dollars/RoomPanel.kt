@@ -54,7 +54,6 @@ internal fun RoomPanel(
     root: Panel,
     state: DollarsState,
     rows: List<DollarsMessage>,
-    media: RoomMedia,
     snackbar: SnackbarHostState,
     event: (ChatEvent) -> Unit,
     open: (Panel?) -> Unit,
@@ -92,7 +91,6 @@ internal fun RoomPanel(
             Panel.Consent -> stringResource(if (nested) R.string.dollars_privacy else R.string.dollars_connect)
             Panel.Authorize -> stringResource(R.string.dollars_authorize)
             Panel.Options -> stringResource(R.string.dollars_settings)
-            Panel.Attach -> stringResource(R.string.dollars_add)
             Panel.Blocked -> stringResource(R.string.dollars_blocked)
             else -> stringResource(R.string.dollars_search)
         }
@@ -186,15 +184,6 @@ internal fun RoomPanel(
                         val user = state.history.valueOrNull()?.messages?.firstOrNull { it.uid == id }
                         TextButton(onClick = { edit { it.copy(blocked = it.blocked - id) } }) { Text(stringResource(R.string.dollars_unblock, user?.name.orEmpty(), id)) }
                     }
-                }
-                Panel.Attach -> {
-                    Text(stringResource(R.string.dollars_upload_notice))
-                    TextButton(onClick = { open(null); media.choosePhoto() }, enabled = state.connected) { Text(stringResource(R.string.dollars_choose_image)) }
-                    TextButton(onClick = { open(null); media.startVoice() }, enabled = state.connected) { Text(stringResource(R.string.dollars_record)) }
-                    TextButton(onClick = { edit { it.copy(masked = !it.masked) }; open(null) }) {
-                        Text(if (notes.masked) stringResource(R.string.dollars_unmask) else stringResource(R.string.dollars_mask))
-                    }
-                    if (!state.connected) TextButton(onClick = { open(Panel.Consent) }) { Text(stringResource(R.string.dollars_connect_media)) }
                 }
             }
         }

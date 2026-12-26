@@ -1776,9 +1776,8 @@
     <string name="episode_open_page">展开为页面</string>
     <string name="settings_comment_sort">评论排序</string>
     <string name="comment_sort_remember">记忆上次</string>
-    <string name="dollars_title">Re:Dollars</string>
+    <string name="dollars_title">Dollars</string>
     <string name="dollars_open">Dollars 公共聊天室</string>
-    <string name="dollars_public">公共聊天室，所有人可见</string>
     <string name="dollars_hint">公开发言…</string>
     <string name="dollars_empty">还没有发言</string>
     <string name="dollars_mic_denied">麦克风权限未开启，可继续发送文字</string>
@@ -1841,7 +1840,7 @@
     <string name="dollars_blocked_count">已屏蔽用户（%1$d）</string>
     <string name="dollars_none_blocked">没有屏蔽的用户</string>
     <string name="dollars_unblock">解除屏蔽　%1$s #%2$d</string>
-    <string name="dollars_upload_notice">点发送才会把附件公开上传至 up.ry.mk。剧透标记仅遮住文字。</string>
+    <string name="dollars_upload_notice">发送时，附件将公开上传至 up.ry.mk。剧透只遮住文字。</string>
     <string name="dollars_choose_image">选择图片</string>
     <string name="dollars_record">录制语音</string>
     <string name="dollars_unmask">取消剧透标记</string>

@@ -227,9 +227,6 @@ internal fun TimedContent(
     }
 }
 
-@Composable
-private fun ownBubbleColor() = lerp(MaterialTheme.colorScheme.raisedContainer, MaterialTheme.colorScheme.primaryContainer, 0.54f)
-
 /** 新消息、待发和加载占位共用分组间距、组尾头像、圆角和底色。 */
 @Composable
 internal fun RoomRow(
@@ -252,7 +249,7 @@ internal fun RoomRow(
             topStart = if (starts) wide.topStart else joined,
             bottomStart = if (ends) MaterialTheme.shapes.small.bottomStart else joined,
         )
-        content(shape, if (mine) ownBubbleColor() else MaterialTheme.colorScheme.raisedContainer)
+        content(shape, if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.raisedContainer)
     }
 }
 

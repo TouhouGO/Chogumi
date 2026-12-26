@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -192,6 +193,14 @@ internal class RoomMedia(private val context: Context) {
             }
         }
         if (bytes == null && !recording) return
+        if (bytes != null) {
+            Text(
+                stringResource(R.string.dollars_upload_notice),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             photo?.let { Image(it.asImageBitmap(), stringResource(R.string.dollars_photo), Modifier.size(64.dp)) }
             if (recording) TextButton(onClick = { scope.launch { stop() } }) { Text(stringResource(R.string.dollars_stop_recording, elapsed)) }

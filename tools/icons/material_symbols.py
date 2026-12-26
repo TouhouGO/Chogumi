@@ -112,6 +112,7 @@ ICONS: dict[str, tuple[str, bool]] = {
     "lock": ("lock", False),
     "mail": ("mail", False),
     "menu_book": ("menu_book", False),
+    "mic": ("mic", False),
     "mood": ("mood", False),
     "mood_filled": ("mood", True),
     "more_vert": ("more_vert", False),
