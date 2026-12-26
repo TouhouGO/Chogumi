@@ -63,6 +63,7 @@ internal fun RoomPanel(
     var panel by remember(root) { mutableStateOf(root) }
     var closing by remember(root) { mutableStateOf(false) }
     var query by remember(panel) { mutableStateOf("") }
+    var loginRequested by remember(panel) { mutableStateOf(false) }
     val initialFilter = when (panel) {
         Panel.Search -> 0
         Panel.Saved -> 2
@@ -82,7 +83,9 @@ internal fun RoomPanel(
     }
     val keyboardOpen = WindowInsets.isImeVisible
     val fullHeight = initialFilter != null && state.canSearch && (keyboardOpen || scrollable)
-    PageModalSheet(onDismiss = ::dismiss, fullHeight = fullHeight, growsWithContent = true, hideRequested = closing, snackbar = snackbar) {
+    // 仅本次面板发起的授权成功后自动收起。验证失败保留输入，已授权时仍能打开面板断开连接。
+    val verified = loginRequested && state.authorized
+    PageModalSheet(onDismiss = ::dismiss, fullHeight = fullHeight, growsWithContent = true, hideRequested = closing || verified, snackbar = snackbar) {
         val nested = root != panel
         BackHandler(enabled = nested) { panel = root }
         val title = when (panel) {
@@ -162,9 +165,16 @@ internal fun RoomPanel(
                     }
                 } else {
                     Text(stringResource(R.string.dollars_token_hint))
-                    SecretTextField(value = query, onValueChange = { query = it }, label = stringResource(R.string.dollars_token),
+                    SecretTextField(value = query, onValueChange = { query = it }, enabled = !state.working, label = stringResource(R.string.dollars_token),
                         showLabel = stringResource(R.string.dollars_show_token), hideLabel = stringResource(R.string.dollars_hide_token))
-                    Button(modifier = Modifier.fillMaxWidth(), enabled = query.isNotBlank() && !state.working, onClick = { event(ChatEvent.Login(query)); closing = true }) { Text(stringResource(R.string.dollars_verify)) }
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = query.isNotBlank() && !state.working,
+                        onClick = {
+                            loginRequested = true
+                            event(ChatEvent.Login(query))
+                        },
+                    ) { Text(stringResource(R.string.dollars_verify)) }
                 }
                 Panel.Options -> RoomSettings(state,
                     onAlert = { level -> edit { it.copy(alerts = level) } },
