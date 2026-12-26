@@ -75,9 +75,12 @@ data class DollarsHistory(
             val i = room?.let(byRoom::get) ?: if (row.removed) null else byKey[row.key]
             if (i != null && room == null) continue
             if (i != null && !rows[i].removed) {
-                byKey.remove(rows[i].key)
-                // 编辑后的正文不再匹配原站副本。只记第一次见到的原文摘要，连续编辑或撤回也不覆盖。
-                if (room != null && (row.removed || row.body != rows[i].body)) deleted.putIfAbsent(room, rows[i].key)
+                val previous = rows[i]
+                byKey.remove(previous.key)
+                // 首次加载时可能已经编辑过。此时无法从旧版本推断原文，仍需按来源去重。
+                if (room != null && !previous.edited && (row.removed || row.body != previous.body)) {
+                    deleted.putIfAbsent(room, previous.key)
+                }
             }
             val index = i ?: rows.size
             if (room != null) {
@@ -87,7 +90,7 @@ data class DollarsHistory(
             if (!row.removed) byKey[row.key] = index
             if (i == null) rows.add(row) else rows[i] = row
         }
-        // 已知原文时只保留其摘要。未建立映射的删除记录遮住同一来源的原站副本，保留有独立组件编号的消息。
+        // 编辑或撤回后，已知原文时只遮住对应摘要，否则按来源遮住原站副本。保留有独立组件编号的消息。
         val hidden = deleted.values.toSet()
         val unmapped = rows.filter { (it.removed || it.edited) && it.roomId !in deleted }.mapTo(mutableSetOf()) {
             Triple(it.id, it.uid, it.timestamp)
