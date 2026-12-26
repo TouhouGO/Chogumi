@@ -8,6 +8,19 @@ import org.junit.Test
 
 class DollarsMessageTest {
     @Test
+    fun 已到最早一条的历史被新消息挤出后能再次向前加载() {
+        fun row(id: Long) = DollarsMessage("$id", 42, "小野", null, id, "消息$id", false, roomId = id)
+        val all = DollarsHistory((1L..500L).map(::row), connected = true, oldestReached = true)
+        assertEquals(all, all.merge(listOf(row(500))))
+        val trimmed = all.merge(listOf(row(501)))
+        assertEquals(2L, trimmed.messages.first().roomId)
+        assertFalse(trimmed.oldestReached)
+        val restored = trimmed.merge(listOf(row(1)), older = true)
+        assertEquals(1L, restored.messages.first().roomId)
+        assertEquals(501L, restored.cursor)
+    }
+
+    @Test
     fun 删除通知能遮住原站副本并挡住重叠回读() {
         val site = DollarsMessage("reuse", 42, "小野", null, 100, "已删除", true)
         val other = site.copy(uid = 43)
