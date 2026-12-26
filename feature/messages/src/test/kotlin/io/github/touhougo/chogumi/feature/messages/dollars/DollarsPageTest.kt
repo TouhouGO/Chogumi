@@ -484,6 +484,20 @@ class DollarsPageTest {
     }
 
     @Test
+    fun 展开剧透后收到第一条贴贴再撤回_正文保持展开() {
+        val message = DollarsMessage("abc", 7, "海盐", null, 100, "[mask]有人到了站台[/mask]", false, roomId = 33)
+        val observed = androidx.compose.runtime.mutableStateOf(DollarsHistory(listOf(message), connected = true))
+        showHistory(observed)
+        compose.onNodeWithText("剧透内容，点按查看").performClick()
+        compose.onNodeWithText("有人到了站台").assertIsDisplayed()
+        val reacted = message.copy(reactions = mapOf(53 to DollarsReaction("(bgm67)", "薄荷")))
+        observed.value = DollarsHistory(listOf(reacted), connected = true)
+        compose.onNodeWithText("有人到了站台").assertIsDisplayed()
+        observed.value = DollarsHistory(listOf(message), connected = true)
+        compose.onNodeWithText("有人到了站台").assertIsDisplayed()
+    }
+
+    @Test
     fun 展开的剧透滚出列表再回来仍然展开_同文的另一条仍遮挡() {
         val row = DollarsMessage("last", 7, "海盐", null, 201, "[mask]站台上多了一个人[/mask]", false)
         show(rows = listOf(row.copy(id = "first", timestamp = 99)) + timeline() + row)
@@ -790,21 +804,25 @@ class DollarsPageTest {
         compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
     }
 
-    @Test
-    fun 读引用时来新消息_可以选择回原位也可以直接看新消息() {
-        val rows = timeline()
-        val observed = androidx.compose.runtime.mutableStateOf(DollarsHistory(rows, connected = true))
+    private fun showHistory(observed: androidx.compose.runtime.State<DollarsHistory>) {
+        val lastRead = observed.value.messages.last().key
         compose.setContent {
             ChogumiTheme {
                 PageSheetTestHost {
                     DollarsPage(
                         DollarsState(Load.Ready(observed.value), viewer = 42, loaded = true,
-                            notes = RoomNotes(enhanced = true, read = rows.last().key)),
+                            notes = RoomNotes(enhanced = true, read = lastRead)),
                         remember { FailureNotices() }, rememberLoginGate(true) {}, {}, {}, {}, {}, {},
                     )
                 }
             }
         }
+    }
+
+    @Test
+    fun 读引用时来新消息_可以选择回原位也可以直接看新消息() {
+        val observed = androidx.compose.runtime.mutableStateOf(DollarsHistory(timeline(), connected = true))
+        showHistory(observed)
         compose.onNodeWithText("发言3", substring = true).performClick()
         compose.onNodeWithContentDescription("回到最新").assertDoesNotExist()
         val arrive = DollarsMessage("81", 9, "青柠", null, 190, "刚到的新消息", false)
