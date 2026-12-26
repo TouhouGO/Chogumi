@@ -161,11 +161,13 @@ class ShelfBrowsing internal constructor(
         fun save(items: List<SubjectBo>, firstVisible: Int): Deferred<Outcome<Unit>>? {
             val session = owner ?: return null
             val tail = boundary ?: return null
-            if (changed || items.isEmpty() || items.first().id == firstVisible) return null
+            if (changed || items.isEmpty()) return null
             val visible = visibility
             val time = clock.nowMillis()
             return enqueue(session) {
                 if (filter.showNsfw() != visible) return@enqueue
+                // 未滚动的页面不会调用 save。主动回到首排时，按写入顺序撤掉上一次停留的位置。
+                if (items.first().id == firstVisible) return@enqueue removeRecord(session, visible)
                 val ids = items.map { it.id }
                 if (firstVisible !in ids) return@enqueue
                 val record = Record(key, session.viewerId, visible, firstVisible, ids, tail, time)
@@ -177,9 +179,16 @@ class ShelfBrowsing internal constructor(
             }
         }
 
-        private fun forget(session: AccountSession) = enqueue(session) {
+        private fun forget(session: AccountSession) {
+            val visible = visibility
+            enqueue(session) { removeRecord(session, visible) }
+        }
+
+        private suspend fun removeRecord(session: AccountSession, visible: Boolean) {
             store.edit { prefs ->
-                prefs[RECORDS] = Json.encodeToString(prefs.records().filterNot { it.key == key && it.viewer == session.viewerId })
+                val entries = prefs.records()
+                val others = entries.filterNot { it.key == key && it.viewer == session.viewerId && it.visibility == visible }
+                if (others.size != entries.size) prefs[RECORDS] = Json.encodeToString(others)
             }
         }
 
