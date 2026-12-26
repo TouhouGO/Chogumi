@@ -17,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -37,6 +38,8 @@ class DollarsViewModelTest {
         val own = message("原文", 1).copy(roomId = 101)
         val other = message("别人的消息", 2, mine = false).copy(roomId = 102)
         val modes = mutableListOf<Boolean>()
+        // 重连前后在线名单相同，StateFlow 可能合并中间的 null。单独等待每条连接发出首帧。
+        val snapshots = Channel<Boolean>(Channel.BUFFERED)
         var closed = 0
         var writes = 0
         val room = object : TestDollarsRoom {
@@ -66,6 +69,7 @@ class DollarsViewModelTest {
                     modes.add(share)
                     try {
                         emit(users.first())
+                        snapshots.send(share)
                         kotlinx.coroutines.awaitCancellation()
                     } finally { closed++ }
                 }
@@ -77,14 +81,16 @@ class DollarsViewModelTest {
                 model.uiState.first { it.connected }
                 watcher.cancelAndJoin()
                 val socket = launch(main.dispatcher) { model.observePresence() }
-                model.uiState.first { it.online == setOf(7) }
+                assertFalse(snapshots.receive())
+                assertEquals(setOf(7), model.uiState.value.online)
                 suspend fun submit(event: ChatEvent) {
                     withContext(main.dispatcher) { model.handle(event) }
                     model.uiState.first { !it.working }
                 }
                 for (enabled in listOf(true, false)) {
                     submit(ChatEvent.Edit { it.copy(sharePresence = enabled) })
-                    model.uiState.first { it.online != null && modes.last() == enabled }
+                    assertEquals(enabled, snapshots.receive())
+                    assertEquals(setOf(7), model.uiState.value.online)
                 }
                 socket.cancelAndJoin()
                 assertEquals(listOf(false, true, false), modes)
